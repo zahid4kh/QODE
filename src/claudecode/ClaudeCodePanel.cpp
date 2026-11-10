@@ -88,6 +88,29 @@ QString str(const QJsonObject &o, const char *key)
     return o.value(QLatin1String(key)).toString();
 }
 
+// Context windows the CLI reported (result.modelUsage), by model id and by picker choice ("" = Default, "opus", …).
+// The id never says whether the account gets 1M ("claude-opus-5-5" on a 1M plan), so this is the only source
+// before the first result of a process: opening a saved conversation, starting a session, changing the model.
+int knownContextWindow(const QString &model)
+{
+    const QJsonObject known = QJsonDocument::fromJson(SettingsManager::instance().claudeCode(QStringLiteral("contextWindows")).toUtf8()).object();
+    return known.value(model).toInt();
+}
+
+void rememberContextWindow(const QStringList &models, int window)
+{
+    SettingsManager &s = SettingsManager::instance();
+    QJsonObject known = QJsonDocument::fromJson(s.claudeCode(QStringLiteral("contextWindows")).toUtf8()).object();
+    bool changed = false;
+    for (const QString &m : models)
+        if (known.value(m).toInt() != window) {
+            known.insert(m, window);
+            changed = true;
+        }
+    if (changed)
+        s.setClaudeCode(QStringLiteral("contextWindows"), QString::fromUtf8(QJsonDocument(known).toJson(QJsonDocument::Compact)));
+}
+
 // "claude-opus-5-5" -> "Opus 5.5"; anything else as it is.
 QString prettyModel(const QString &id)
 {
@@ -1596,8 +1619,13 @@ void ClaudeCodePanel::onResult(const QJsonObject &o)
     const QJsonObject usage = o.value(QStringLiteral("modelUsage")).toObject();
     for (auto it = usage.begin(); it != usage.end(); ++it)
         if (it.key() == m_model || m_model.startsWith(it.key()) || usage.size() == 1) {
-            if (const int window = it.value().toObject().value(QStringLiteral("contextWindow")).toInt(); window > 0)
+            if (const int window = it.value().toObject().value(QStringLiteral("contextWindow")).toInt(); window > 0) {
                 m_contextWindow = window;
+                QStringList ids{it.key(), SettingsManager::instance().claudeCode(QStringLiteral("model"))};
+                if (!m_model.isEmpty())
+                    ids << m_model;
+                rememberContextWindow(ids, window);
+            }
             break;
         }
     updateMeter();
@@ -2565,8 +2593,12 @@ int ClaudeCodePanel::contextWindow() const
 {
     if (m_contextWindow > 0)
         return m_contextWindow;
+    // Not reported by this process yet: what the CLI reported for this model before, else a guess from the id.
     const QString model = m_model.isEmpty() ? SettingsManager::instance().claudeCode(QStringLiteral("model")) : m_model;
-    return model.endsWith(QLatin1String("[1m]")) ? 1000000 : 200000;
+    if (const int known = knownContextWindow(model); known > 0)
+        return known;
+    const int guess = model.endsWith(QLatin1String("[1m]")) ? 1000000 : 200000;
+    return m_contextUsed > guess ? 1000000 : guess; // a conversation already past 200k cannot have a 200k window
 }
 
 void ClaudeCodePanel::updateMeter()

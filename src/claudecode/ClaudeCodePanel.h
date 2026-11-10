@@ -145,7 +145,7 @@ private:
     void closeMentions();
     void updatePickers();
     void updateStats();
-    int contextWindow() const; // of the conversation's model: reported by the CLI, else 1M for "[1m]" ids, else 200k
+    int contextWindow() const; // of the conversation's model: reported by the CLI, else the last one it reported for that model, else a guess
     void updateMeter();
     void compactConversation(); // the meter was clicked: /compact, queued while a turn runs
     void scheduleProjectChanged();

@@ -87,6 +87,8 @@ SOURCES += \
     src/project/GradleProject.cpp \
     src/project/ProjectModel.cpp \
     src/project/PythonEnv.cpp \
+    src/project/PythonProject.cpp \
+    src/project/CargoProject.cpp \
     src/media/MarkdownPreview.cpp \
     src/media/CodeImage.cpp \
     src/media/CodeImageDialog.cpp \
@@ -363,6 +365,8 @@ HEADERS += \
     src/project/GradleProject.h \
     src/project/ProjectModel.h \
     src/project/PythonEnv.h \
+    src/project/PythonProject.h \
+    src/project/CargoProject.h \
     src/media/MarkdownPreview.h \
     src/media/CodeImage.h \
     src/media/CodeImageDialog.h \

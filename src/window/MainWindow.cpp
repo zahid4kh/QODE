@@ -37,7 +37,9 @@
 #include "project/ProjectFiles.h"
 #include "project/ProjectManager.h"
 #include "project/ProjectTemplates.h"
+#include "project/CargoProject.h"
 #include "project/PythonEnv.h"
+#include "project/PythonProject.h"
 #include "project/QmakeProject.h"
 #include "project/VersionCatalog.h"
 #include "refactor/MoveController.h"
@@ -1152,6 +1154,27 @@ static QString detectedRunCommand(const QString &root, QString *note, QList<QPai
             *note = MainWindow::tr("Qt project <b>%1</b> detected: this command builds it with qmake in <b>build/</b> and runs the result.")
                         .arg(qmake.proFileName().toHtmlEscaped());
         return qmake.runCommand();
+    }
+    const CargoProject cargo = CargoProject::detect(root);
+    if (cargo.isValid()) {
+        if (note)
+            *note = MainWindow::tr("Rust %1 <b>%2</b> detected (Cargo): <b>%3</b> is the suggested run command. Pick another configuration below if it fits better.")
+                        .arg(cargo.isWorkspace() ? MainWindow::tr("workspace") : MainWindow::tr("package"), cargo.name().toHtmlEscaped(),
+                             cargo.runCommand().toHtmlEscaped());
+        if (configs)
+            for (const CargoProject::Config &c : cargo.configs())
+                configs->append({c.name, c.command});
+        return cargo.runCommand();
+    }
+    const PythonProject python = PythonProject::detect(root);
+    if (python.isValid()) {
+        if (note)
+            *note = MainWindow::tr("Python %1 detected: <b>%2</b> is the suggested run command (it uses <b>%3</b>). Pick another configuration below if it fits better.")
+                        .arg(python.kind().toHtmlEscaped(), python.runCommand().toHtmlEscaped(), python.interpreter().toHtmlEscaped());
+        if (configs)
+            for (const PythonProject::Config &c : python.configs())
+                configs->append({c.name, c.command});
+        return python.runCommand();
     }
     return {};
 }

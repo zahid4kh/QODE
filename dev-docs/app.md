@@ -105,7 +105,7 @@ Telling the user every folder, file, registry key and PATH entry QODE or its ins
 
 ## dialogs
 
-new project / new file / unsaved-changes dialogs. `RunConfigDialog` edits the per-file-type run command (`SettingsManager::runCommand`, keyed by extension; `{file}`/`{dir}`/`{name}`/`{project}` are expanded and quoted); `MainWindow::runCurrentFile` (F5 / toolbar play button) saves, shows the terminal and types the command into the shell via `Terminal::runCommand`.
+new project / new file / unsaved-changes dialogs. `RunConfigDialog` edits the per-file-type run command (`SettingsManager::runCommand`, keyed by extension; `{file}`/`{dir}`/`{name}`/`{project}` are expanded and quoted); `MainWindow::runCurrentFile` (F5 / toolbar play button) saves, shows the terminal and types the command into the shell via `Terminal::runCommand`. `detectedRunCommand` (MainWindow.cpp) proposes a project-wide command and fills the dialog's preset list from the first detector that recognises the project: `JvmProject` ([jvm.md](jvm.md)), `QmakeProject` (a qmake app), `CargoProject` (a `Cargo.toml` at the root: `cargo run`, `--release`, `--bin x` for each binary when there are several and no `default-run`, `--example x`, then test / check / clippy / build; a library alone puts `cargo test` first), then `PythonProject` ([python.md](python.md)). `CargoProject::cargoExecutable` also looks in `$CARGO_HOME/bin` and `~/.cargo/bin`, where rustup installs, since a desktop session may not have that on PATH yet.
 
 ## project templates
 

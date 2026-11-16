@@ -95,7 +95,7 @@ void InlineClient::send()
 
 void InlineClient::onReadyRead()
 {
-    if (!m_reply)
+    if (!m_reply || !m_reply->isOpen()) // closed once aborted
         return;
     const QByteArray chunk = m_reply->readAll();
     if (m_raw.size() < 256 * 1024)

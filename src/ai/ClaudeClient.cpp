@@ -267,7 +267,7 @@ void ClaudeClient::send()
         m_reply = nullptr;
         Result r;
         r.httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QByteArray raw = reply->readAll();
+        const QByteArray raw = reply->isOpen() ? reply->readAll() : QByteArray(); // closed once aborted
         const QJsonObject o = QJsonDocument::fromJson(raw).object();
         if (m_cancelled || reply->error() == QNetworkReply::OperationCanceledError) {
             r.error = QStringLiteral("Cancelled");

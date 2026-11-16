@@ -144,7 +144,7 @@ void GeminiClient::send()
 
         Result r;
         r.httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QByteArray raw = reply->readAll();
+        const QByteArray raw = reply->isOpen() ? reply->readAll() : QByteArray(); // closed once aborted
         const QJsonObject json = QJsonDocument::fromJson(raw).object();
 
         if (m_cancelled || reply->error() == QNetworkReply::OperationCanceledError) {

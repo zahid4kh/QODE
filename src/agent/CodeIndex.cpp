@@ -679,11 +679,11 @@ void CodeIndex::pump()
         if (gen != m_generation)
             return;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QJsonObject body = QJsonDocument::fromJson(reply->readAll()).object();
-        if (reply->error() == QNetworkReply::OperationCanceledError) {
+        if (reply->error() == QNetworkReply::OperationCanceledError) { // aborted: closed, nothing to read
             emit statusChanged();
             return;
         }
+        const QJsonObject body = QJsonDocument::fromJson(reply->readAll()).object();
         if (status == 200) {
             const QJsonArray embeddings = body.value("embeddings").toArray();
             for (int i = 0; i < keys.size() && i < embeddings.size(); ++i) {

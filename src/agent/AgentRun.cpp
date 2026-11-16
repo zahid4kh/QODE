@@ -278,7 +278,7 @@ void AgentRun::send()
 
 void AgentRun::onReadyRead()
 {
-    if (!m_reply)
+    if (!m_reply || !m_reply->isOpen()) // closed once aborted (Stop)
         return;
     const QByteArray chunk = m_reply->readAll();
     if (m_raw.size() < 512 * 1024)

@@ -3,6 +3,7 @@
 #include "platform/AppPaths.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -281,6 +282,71 @@ QString uvExecutable()
             return fi.absoluteFilePath();
     }
     return {};
+}
+
+QString rustupExecutable()
+{
+    const QString onPath = QStandardPaths::findExecutable(QStringLiteral("rustup"));
+    if (!onPath.isEmpty())
+        return onPath;
+    QStringList dirs;
+    const QString cargoHome = qEnvironmentVariable("CARGO_HOME");
+    if (!cargoHome.isEmpty())
+        dirs << cargoHome + QStringLiteral("/bin");
+    dirs << QDir::homePath() + QStringLiteral("/.cargo/bin");
+    for (const QString &dir : std::as_const(dirs)) {
+        const QFileInfo fi(dir + QStringLiteral("/rustup") + Platform::exeSuffix());
+        if (fi.isFile() && fi.isExecutable())
+            return fi.absoluteFilePath();
+    }
+    return {};
+}
+
+QString rustAnalyzerExecutable()
+{
+    // The menu and every opened file ask: remember the answer for a few seconds (an install clears it by expiring).
+    static QString cached;
+    static QElapsedTimer age;
+    if (age.isValid() && age.elapsed() < 3000 && (cached.isEmpty() || QFileInfo::exists(cached)))
+        return cached;
+    age.start();
+    cached.clear();
+    const QString rustup = rustupExecutable();
+    if (!rustup.isEmpty()) {
+        QProcess p;
+        p.setStandardInputFile(QProcess::nullDevice());
+        p.start(rustup, {QStringLiteral("which"), QStringLiteral("rust-analyzer")});
+        if (p.waitForFinished(5000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0) {
+            const QString path = QDir::fromNativeSeparators(Platform::decodeOutput(p.readAllStandardOutput()).trimmed());
+            if (QFileInfo(path).isFile())
+                cached = path;
+        } else if (p.state() != QProcess::NotRunning) {
+            p.kill();
+            p.waitForFinished(1000);
+        }
+        return cached; // with rustup, a rust-analyzer elsewhere on PATH is most likely its proxy
+    }
+    cached = QStandardPaths::findExecutable(QStringLiteral("rust-analyzer"));
+    return cached;
+}
+
+bool rustSrcInstalled()
+{
+    const QString ra = rustAnalyzerExecutable();
+    if (ra.isEmpty())
+        return true;
+    // rustup: <toolchain>/bin/rust-analyzer, the sources in <toolchain>/lib/rustlib/src/rust/library.
+    QDir sysroot(QFileInfo(QFileInfo(ra).canonicalFilePath()).absolutePath());
+    if (sysroot.cdUp() && sysroot.exists(QStringLiteral("lib/rustlib/src/rust/library")))
+        return true;
+    // Otherwise ask rustc (a distribution's rust-analyzer next to its rustc and rust-src packages).
+    QProcess p;
+    p.setStandardInputFile(QProcess::nullDevice());
+    p.start(QStringLiteral("rustc"), {QStringLiteral("--print"), QStringLiteral("sysroot")});
+    if (!p.waitForFinished(5000) || p.exitCode() != 0)
+        return false;
+    const QString root = QDir::fromNativeSeparators(Platform::decodeOutput(p.readAllStandardOutput()).trimmed());
+    return QFileInfo::exists(root + QStringLiteral("/lib/rustlib/src/rust/library"));
 }
 
 namespace {
@@ -612,6 +678,34 @@ const QList<LspServerSpec> &all()
             "with LSP > Ruff > Download and Set Up (the same install as the Python server).\n\n"
             "By hand: pipx install ruff (or pip install ruff), and make sure \"ruff\" is on your PATH.");
         l.append(ruff);
+
+        // Rust: rust-analyzer, a rustup component (`rustup component add rust-analyzer rust-src`). Found through rustup,
+        // not PATH: ~/.cargo/bin/rust-analyzer is rustup's proxy and fails while the component is missing.
+        LspServerSpec rust;
+        rust.id = QStringLiteral("rust");
+        rust.displayName = QStringLiteral("Rust (rust-analyzer)");
+        rust.executables = {QStringLiteral("rust-analyzer")};
+        rust.extensions = {QStringLiteral("rs")};
+        rust.locator = &rustAnalyzerExecutable;
+        rust.wantsConfiguration = true; // section "rust-analyzer": the same settings as the initialization options
+        rust.installHelp = windows ? QStringLiteral(
+            "The Rust language server is rust-analyzer: errors from cargo check on save, completion, hover, go to definition, "
+            "find references, rename, inlay hints and code actions.\n\n"
+            "It is a rustup component, not part of rustc or cargo. In a terminal:\n\n"
+            "    rustup component add rust-analyzer rust-src\n\n"
+            "rust-src is the standard library's source: without it rust-analyzer cannot resolve anything from std.\n\n"
+            "No rustup yet: winget install Rustlang.Rustup (or https://rustup.rs). Rust's default Windows toolchain also needs "
+            "the Visual Studio C++ build tools.")
+                                   : QStringLiteral(
+            "The Rust language server is rust-analyzer: errors from cargo check on save, completion, hover, go to definition, "
+            "find references, rename, inlay hints and code actions.\n\n"
+            "It is a rustup component, not part of rustc or cargo. In a terminal:\n\n"
+            "    rustup component add rust-analyzer rust-src\n\n"
+            "rust-src is the standard library's source: without it rust-analyzer cannot resolve anything from std. The "
+            "rust-analyzer in ~/.cargo/bin is only rustup's proxy and does not run until the component is added.\n\n"
+            "No rustup yet: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh (see https://rustup.rs). A "
+            "rust-analyzer from your distribution on PATH works too when rustup is not installed.");
+        l.append(rust);
         return l;
     }();
     return specs;
@@ -649,6 +743,10 @@ QString locate(const LspServerSpec &spec, const QString &configuredPath)
     if (!configuredPath.isEmpty()) {
         const QFileInfo fi(configuredPath);
         return fi.isFile() && fi.isExecutable() ? fi.absoluteFilePath() : QString();
+    }
+    if (spec.locator) {
+        const QString found = spec.locator();
+        return found.isEmpty() ? managedExecutable(spec) : found;
     }
     for (const QString &name : spec.executables) {
         const QString exact = QStandardPaths::findExecutable(name);

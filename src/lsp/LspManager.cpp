@@ -39,6 +39,25 @@
 namespace {
 constexpr int kMaxRestarts = 2;
 constexpr int kChangeDelayMs = 200;
+// rust-analyzer's settings: sent as initialization options and again whenever it asks for the section "rust-analyzer".
+// Every inlay hint class is on: MainWindow::requestHints keeps the kinds the user turned on.
+QJsonObject rustSettings()
+{
+    auto on = [](bool b) { return QJsonObject{{QStringLiteral("enable"), b}}; };
+    return QJsonObject{
+        // cargo check on save (clippy is slower and is one Run Configuration preset away).
+        {QStringLiteral("checkOnSave"), true},
+        {QStringLiteral("check"), QJsonObject{{QStringLiteral("command"), QStringLiteral("check")}}},
+        {QStringLiteral("cargo"), QJsonObject{{QStringLiteral("buildScripts"), on(true)}}},
+        {QStringLiteral("procMacro"), on(true)},
+        {QStringLiteral("inlayHints"), QJsonObject{{QStringLiteral("typeHints"), on(true)},
+                                                   {QStringLiteral("chainingHints"), on(true)},
+                                                   {QStringLiteral("parameterHints"), on(true)},
+                                                   {QStringLiteral("closingBraceHints"), on(false)}}},
+        // The ▶ Run / Debug lenses are VS Code commands the client carries out; QODE does not run them (yet).
+        {QStringLiteral("lens"), QJsonObject{{QStringLiteral("run"), on(false)}, {QStringLiteral("debug"), on(false)}}}};
+}
+
 // Settings for servers that ask workspace/configuration (ESLint, Tailwind CSS). Everything else gets null = defaults.
 QJsonValue configurationFor(const QString &serverId, const QJsonObject &item, const QString &root)
 {
@@ -108,6 +127,8 @@ QJsonValue configurationFor(const QString &serverId, const QJsonObject &item, co
                            {QStringLiteral("hints.lambda.return"), types},
                            {QStringLiteral("hints.lambda.receivers.parameters"), types}};
     }
+    if (serverId == QLatin1String("rust"))
+        return section == QLatin1String("rust-analyzer") ? QJsonValue(rustSettings()) : QJsonValue::Null;
     if (serverId == QLatin1String("tailwindcss")) {
         if (section == QLatin1String("editor"))
             return QJsonObject{{QStringLiteral("tabSize"), SettingsManager::instance().tabSize()}};
@@ -312,6 +333,8 @@ void LspManager::startServer(Server &s, const QString &rootPath)
                 break;
             }
     }
+    if (s.spec->id == QLatin1String("rust"))
+        options = rustSettings();
     // kotlin-lsp only lists its "Run" / "Debug" lenses over main functions when the client says it runs them.
     if (s.spec->id == QLatin1String("kotlin"))
         options.insert(QStringLiteral("runMainCodeLens"), true);

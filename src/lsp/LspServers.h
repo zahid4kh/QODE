@@ -32,6 +32,9 @@ struct LspServerSpec {
     QHash<QString, QString> languageIds; // extension -> LSP language id when it differs from `id`
     // A file without an extension whose `#!` line names one of these (bash, sh …) is handled too, under languageIds[""].
     QStringList interpreters;
+    // Finds the server when PATH is not the answer (rust-analyzer: rustup puts a proxy on PATH that fails while its
+    // component is missing). Used instead of the PATH lookup; empty = not found.
+    QString (*locator)() = nullptr;
 
     // LSP language id for a file ("c", "cpp", ...), or an empty string.
     QString languageId(const QString &path) const;
@@ -73,6 +76,14 @@ QString npmExecutable(); // next to node, else PATH
 QString pythonExecutable();
 // Astral's uv (PATH, then ~/.local/bin and ~/.cargo/bin); empty when it is not installed.
 QString uvExecutable();
+// rustup (PATH, then $CARGO_HOME/bin, ~/.cargo/bin); empty when it is not installed.
+QString rustupExecutable();
+// The real rust-analyzer: with rustup, `rustup which rust-analyzer` (the component of the default toolchain; the proxy in
+// ~/.cargo/bin answers "Unknown binary" until it is added), else rust-analyzer on PATH. Empty when there is none.
+QString rustAnalyzerExecutable();
+// Whether the standard library's source (rustup's rust-src component) is next to that rust-analyzer: without it the
+// server cannot resolve anything from std. True when unknown (no rust-analyzer found).
+bool rustSrcInstalled();
 const QList<LspServerSpec> &all();
 const LspServerSpec *forFile(const QString &path); // the main server (never a companion)
 // The companions that handle this file and are relevant to the project at `root`.

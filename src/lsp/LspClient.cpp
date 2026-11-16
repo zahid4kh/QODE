@@ -136,6 +136,11 @@ LspClient::LspClient(const QString &program, const QStringList &arguments, const
         };
         if (!m_initOptions.isEmpty())
             params.insert(QStringLiteral("initializationOptions"), m_initOptions);
+        if (!m_experimental.isEmpty()) {
+            QJsonObject caps = params.value(QStringLiteral("capabilities")).toObject();
+            caps.insert(QStringLiteral("experimental"), m_experimental);
+            params.insert(QStringLiteral("capabilities"), caps);
+        }
         request(QStringLiteral("initialize"), params, [this](const QJsonValue &result, const QJsonObject &error) {
             if (!error.isEmpty()) {
                 fail(error.value(QStringLiteral("message")).toString());

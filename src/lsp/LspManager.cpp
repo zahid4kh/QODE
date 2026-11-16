@@ -54,8 +54,9 @@ QJsonObject rustSettings()
                                                    {QStringLiteral("chainingHints"), on(true)},
                                                    {QStringLiteral("parameterHints"), on(true)},
                                                    {QStringLiteral("closingBraceHints"), on(false)}}},
-        // The ▶ Run / Debug lenses are VS Code commands the client carries out; QODE does not run them (yet).
-        {QStringLiteral("lens"), QJsonObject{{QStringLiteral("run"), on(false)}, {QStringLiteral("debug"), on(false)}}}};
+        // ▶ Run / Run Test(s) over main and tests: rust-analyzer.runSingle, which MainWindow::runCodeLens turns into the cargo
+        // command in the terminal. Debug lenses need a native debugger QODE does not have.
+        {QStringLiteral("lens"), QJsonObject{{QStringLiteral("run"), on(true)}, {QStringLiteral("debug"), on(false)}}}};
 }
 
 // Settings for servers that ask workspace/configuration (ESLint, Tailwind CSS). Everything else gets null = defaults.
@@ -387,6 +388,10 @@ void LspManager::startServer(Server &s, const QString &rootPath)
     s.progress.clear();
     updateProgressState(s);
     s.client = new LspClient(program, args, rootPath, options, this);
+    // rust-analyzer only sends its run lenses to a client that says it carries out rust-analyzer.runSingle.
+    if (s.spec->id == QLatin1String("rust"))
+        s.client->setExperimentalCapabilities(QJsonObject{
+            {QStringLiteral("commands"), QJsonObject{{QStringLiteral("commands"), QJsonArray{QStringLiteral("rust-analyzer.runSingle")}}}}});
     if (s.spec->wantsConfiguration) {
         const QString id = s.spec->id;
         s.client->setConfigurationProvider([id, rootPath](const QJsonObject &item) { return configurationFor(id, item, rootPath); });

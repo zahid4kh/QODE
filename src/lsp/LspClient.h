@@ -48,6 +48,8 @@ public:
     // Answers workspace/configuration: called once per requested item ({scopeUri, section}); advertised to the server
     // only when set. Without it every item is answered with null (server defaults).
     void setConfigurationProvider(std::function<QJsonValue(const QJsonObject &item)> provider) { m_configuration = std::move(provider); }
+    // capabilities.experimental of the initialize request (rust-analyzer: the client commands it may put in lenses).
+    void setExperimentalCapabilities(const QJsonObject &experimental) { m_experimental = experimental; }
     // Answers the server's workspace/applyEdit (WorkspaceEdit in, true when every change was applied).
     void setApplyEditHandler(std::function<bool(const QJsonObject &edit)> handler) { m_applyEdit = std::move(handler); }
 
@@ -66,7 +68,7 @@ private:
 
     QProcess *m_proc;
     QString m_root;
-    QJsonObject m_initOptions, m_capabilities;
+    QJsonObject m_initOptions, m_capabilities, m_experimental;
     State m_state = State::Idle;
     QByteArray m_buffer;
     bool m_parsing = false;

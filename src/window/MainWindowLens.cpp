@@ -4,6 +4,7 @@
 
 #include "editor/CodeEditor.h"
 #include "editor/Document.h"
+#include "editor/EditorManager.h"
 #include "jvm/JvmTools.h"
 #include "lsp/JarSource.h"
 #include "lsp/LspManager.h"
@@ -13,6 +14,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStatusBar>
 #include <QTextBlock>
@@ -24,6 +26,39 @@ const QString kRunTest = QStringLiteral("qode.runTest"); // {class, method ("" =
 const QString kRunMain = QStringLiteral("qode.runMain"); // {class, debug}
 // kotlin-lsp's "Run" / "Debug" over a main function: {mainClass, uri, noDebug}. QODE lists its own for the same line.
 const QString kKotlinRunMain = QStringLiteral("intellij.jvm.runMain");
+// rust-analyzer's ▶ Run / Run Test(s): one runnable {label, kind: "cargo", args: {cwd, cargoArgs, executableArgs, …}}.
+const QString kRustRunSingle = QStringLiteral("rust-analyzer.runSingle");
+
+// The shell line for a rust-analyzer runnable: cargo <cargoArgs> [-- <executableArgs>], from its cwd. Empty when it is
+// not a cargo runnable.
+QString cargoCommand(const QJsonObject &runnable, QString *cwd)
+{
+    const QJsonObject args = runnable.value(QStringLiteral("args")).toObject();
+    if (runnable.value(QStringLiteral("kind")).toString() != QLatin1String("cargo") || args.isEmpty())
+        return {};
+    auto quote = [](const QString &s) {
+        static const QRegularExpression safe(QStringLiteral("^[A-Za-z0-9_./:=+@%-]+$"));
+        if (safe.match(s).hasMatch())
+            return s;
+        QString q = s;
+        q.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        return QLatin1Char('\'') + q + QLatin1Char('\'');
+    };
+    QStringList parts{args.value(QStringLiteral("overrideCargo")).toString(QStringLiteral("cargo"))};
+    if (parts.first().isEmpty())
+        parts.first() = QStringLiteral("cargo");
+    for (const char *key : {"cargoArgs", "cargoExtraArgs"}) // cargoExtraArgs: older rust-analyzer versions
+        for (const QJsonValue &v : args.value(QLatin1String(key)).toArray())
+            parts << quote(v.toString());
+    const QJsonArray exe = args.value(QStringLiteral("executableArgs")).toArray();
+    if (!exe.isEmpty()) {
+        parts << QStringLiteral("--");
+        for (const QJsonValue &v : exe)
+            parts << quote(v.toString());
+    }
+    *cwd = args.value(QStringLiteral("cwd")).toString(args.value(QStringLiteral("workspaceRoot")).toString());
+    return parts.join(QLatin1Char(' '));
+}
 
 LspCodeLens localLens(int line, const QString &title, const QString &command, const QJsonObject &argument)
 {
@@ -140,6 +175,18 @@ void MainWindow::runCodeLens(Document *doc, CodeEditor *ed, const LspCodeLens &l
     }
     if (cmd == kKotlinRunMain) {
         runMain(doc, arg.value(QStringLiteral("mainClass")).toString(), !arg.value(QStringLiteral("noDebug")).toBool());
+        return;
+    }
+    if (cmd == kRustRunSingle) {
+        QString cwd;
+        const QString line = cargoCommand(arg, &cwd);
+        if (line.isEmpty()) {
+            statusBar()->showMessage(tr("QODE cannot run “%1”").arg(arg.value(QStringLiteral("label")).toString()), 5000);
+            return;
+        }
+        if (!m_editors->saveAll())
+            return;
+        runInTerminal(line, cwd);
         return;
     }
     // [uri, position, locations]: jdtls' java.show.references / java.show.implementations, VS Code's

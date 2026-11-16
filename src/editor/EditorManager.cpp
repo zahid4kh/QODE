@@ -1048,7 +1048,9 @@ void EditorManager::prepareForSave(Document *doc, bool automatic, const QString 
         m_lspFixer(doc);
 
     if (s.formatOnSave() && !whileTyping && !path.isEmpty()) {
-        if (Formatter::isAvailable(path)) {
+        if (Formatter::prefersServer(path) && path == doc->filePath() && formatWithLsp(doc)) {
+            // done by the language server (rust-analyzer); the external tool is the fallback below
+        } else if (Formatter::isAvailable(path)) {
             const QString before = doc->text();
             const Formatter::Result r = Formatter::format(path, before);
             if (r.ok)
@@ -1111,7 +1113,7 @@ bool EditorManager::formatCurrent()
         return false;
     }
     const QString before = d->text();
-    if (!Formatter::isAvailable(d->filePath()) && formatWithLsp(d)) {
+    if ((Formatter::prefersServer(d->filePath()) || !Formatter::isAvailable(d->filePath())) && formatWithLsp(d)) {
         emit statusMessage(d->text() == before ? tr("Already formatted (language server)") : tr("Formatted with the language server"));
         return true;
     }

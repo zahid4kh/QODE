@@ -13,6 +13,9 @@ struct Result {
     QString tool;  // e.g. "clang-format"
 };
 
+// True when the language server should format this file type when one serves it, before any external tool: Rust, where
+// rust-analyzer runs rustfmt with the crate's edition and rustfmt.toml. The external tool stays the fallback.
+bool prefersServer(const QString &filePath);
 // True when some installed formatter handles this file type.
 bool isAvailable(const QString &filePath);
 // Human readable list of the tools that could format this file type, for "not installed" messages.

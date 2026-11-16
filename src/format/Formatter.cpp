@@ -2,7 +2,10 @@
 
 #include "lsp/LspServers.h"
 
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QList>
 #include <QProcess>
 #include <QStandardPaths>
@@ -25,7 +28,25 @@ QStringList prettierArgs(const QString &p) { return {QStringLiteral("--stdin-fil
 QStringList blackArgs(const QString &) { return {QStringLiteral("-q"), QStringLiteral("-")}; }
 QStringList ruffArgs(const QString &p) { return {QStringLiteral("format"), QStringLiteral("--stdin-filename"), p, QStringLiteral("-")}; }
 QStringList noArgs(const QString &) { return {}; }
-QStringList rustfmtArgs(const QString &) { return {QStringLiteral("--emit"), QStringLiteral("stdout")}; }
+// rustfmt formats stdin without knowing the crate, so it assumes edition 2015 (async, dyn, let-else … then fail to
+// parse): take the edition from the nearest Cargo.toml (a workspace member's own, else the workspace's).
+QStringList rustfmtArgs(const QString &p)
+{
+    QStringList args{QStringLiteral("--emit"), QStringLiteral("stdout")};
+    static const QRegularExpression edition(QStringLiteral(R"re(^\s*edition\s*=\s*"(\d{4})")re"), QRegularExpression::MultilineOption);
+    QDir dir = QFileInfo(p).absoluteDir();
+    for (int depth = 0; depth < 12; ++depth) {
+        QFile f(dir.filePath(QStringLiteral("Cargo.toml")));
+        if (f.open(QIODevice::ReadOnly)) {
+            const auto m = edition.match(QString::fromUtf8(f.read(64 * 1024)));
+            if (m.hasMatch())
+                return args << QStringLiteral("--edition") << m.captured(1);
+        }
+        if (!dir.cdUp())
+            break;
+    }
+    return args;
+}
 QStringList styluaArgs(const QString &) { return {QStringLiteral("-")}; }
 
 // In order of preference for a file type.
@@ -80,6 +101,11 @@ const Tool *find(const QString &filePath, QString *exe)
 }
 
 } // namespace
+
+bool prefersServer(const QString &filePath)
+{
+    return QFileInfo(filePath).suffix().compare(QLatin1String("rs"), Qt::CaseInsensitive) == 0;
+}
 
 bool isAvailable(const QString &filePath)
 {

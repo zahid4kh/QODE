@@ -235,6 +235,8 @@ signals:
     // The Kotlin / Java server started in a Gradle project whose Gradle no installed JDK runs, or whose toolchain is not
     // installed: its import fails, so it knows none of the project's classes (JdkScanner::needsOf says what is missing).
     void gradleJdkMissing(const QString &serverName);
+    // rust-analyzer started without rustup's rust-src component: it cannot resolve anything from std.
+    void rustSrcMissing();
 
 private:
     struct Server {

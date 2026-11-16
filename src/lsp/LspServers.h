@@ -16,8 +16,9 @@ struct LspServerSpec {
     QString installHelp;    // shown when the executable is missing
     // How QODE can set the server up itself: Download = Kotlin's archive (LspInstaller), Npm = `npm install` into a private
     // folder (NpmInstaller), Jdtls = the Eclipse JDT language server's archive (JdtlsInstaller), Pip = a private virtual
-    // environment with `pip install` / `uv pip install` (PipInstaller); shared by every server with the same managedId.
-    enum class Installer { None, Download, Npm, Jdtls, Pip };
+    // environment with `pip install` / `uv pip install` (PipInstaller), Rustup = `rustup component add` (RustupInstallDialog;
+    // nothing in QODE's folders); shared by every server with the same managedId.
+    enum class Installer { None, Download, Npm, Jdtls, Pip, Rustup };
     Installer installer = Installer::None;
     bool installable = false; // installer != None
     QString managedId;        // folder under <data>/QODE-AGENTIC/lsp/ (defaults to id)

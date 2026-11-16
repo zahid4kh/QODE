@@ -304,10 +304,11 @@ QString rustupExecutable()
 
 QString rustAnalyzerExecutable()
 {
-    // The menu and every opened file ask: remember the answer for a few seconds (an install clears it by expiring).
+    // The menu and every opened file ask: remember a found binary for a few seconds. "Not found" is asked again every
+    // time, so a server set up a moment ago is seen at once.
     static QString cached;
     static QElapsedTimer age;
-    if (age.isValid() && age.elapsed() < 3000 && (cached.isEmpty() || QFileInfo::exists(cached)))
+    if (age.isValid() && age.elapsed() < 3000 && !cached.isEmpty() && QFileInfo::exists(cached))
         return cached;
     age.start();
     cached.clear();
@@ -687,11 +688,14 @@ const QList<LspServerSpec> &all()
         rust.executables = {QStringLiteral("rust-analyzer")};
         rust.extensions = {QStringLiteral("rs")};
         rust.locator = &rustAnalyzerExecutable;
+        rust.installer = LspServerSpec::Installer::Rustup;
+        rust.installable = true;
         rust.wantsConfiguration = true; // section "rust-analyzer": the same settings as the initialization options
         rust.installHelp = windows ? QStringLiteral(
             "The Rust language server is rust-analyzer: errors from cargo check on save, completion, hover, go to definition, "
             "find references, rename, inlay hints and code actions.\n\n"
-            "It is a rustup component, not part of rustc or cargo. In a terminal:\n\n"
+            "It is a rustup component, not part of rustc or cargo. Easiest: LSP > Rust > Download and Set Up, which runs this "
+            "(or run it in a terminal):\n\n"
             "    rustup component add rust-analyzer rust-src\n\n"
             "rust-src is the standard library's source: without it rust-analyzer cannot resolve anything from std.\n\n"
             "No rustup yet: winget install Rustlang.Rustup (or https://rustup.rs). Rust's default Windows toolchain also needs "
@@ -699,7 +703,8 @@ const QList<LspServerSpec> &all()
                                    : QStringLiteral(
             "The Rust language server is rust-analyzer: errors from cargo check on save, completion, hover, go to definition, "
             "find references, rename, inlay hints and code actions.\n\n"
-            "It is a rustup component, not part of rustc or cargo. In a terminal:\n\n"
+            "It is a rustup component, not part of rustc or cargo. Easiest: LSP > Rust > Download and Set Up, which runs this "
+            "(or run it in a terminal):\n\n"
             "    rustup component add rust-analyzer rust-src\n\n"
             "rust-src is the standard library's source: without it rust-analyzer cannot resolve anything from std. The "
             "rust-analyzer in ~/.cargo/bin is only rustup's proxy and does not run until the component is added.\n\n"

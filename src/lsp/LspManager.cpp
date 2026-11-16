@@ -333,8 +333,11 @@ void LspManager::startServer(Server &s, const QString &rootPath)
                 break;
             }
     }
-    if (s.spec->id == QLatin1String("rust"))
+    if (s.spec->id == QLatin1String("rust")) {
         options = rustSettings();
+        if (!LspServers::rustSrcInstalled())
+            emit rustSrcMissing();
+    }
     // kotlin-lsp only lists its "Run" / "Debug" lenses over main functions when the client says it runs them.
     if (s.spec->id == QLatin1String("kotlin"))
         options.insert(QStringLiteral("runMainCodeLens"), true);

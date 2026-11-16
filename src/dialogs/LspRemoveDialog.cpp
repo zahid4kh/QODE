@@ -127,6 +127,8 @@ LspRemoveDialog::LspRemoveDialog(const QString &serverId, QWidget *parent) : QDi
         buildNpm();
     else if (spec && spec->installer == LspServerSpec::Installer::Pip)
         buildPip();
+    else if (spec && spec->installer == LspServerSpec::Installer::Rustup)
+        buildRustup();
     else
         buildSystem();
 }
@@ -370,6 +372,32 @@ void LspRemoveDialog::buildPip()
     m_primary->setText(tr("Remove"));
     m_primary->setDefault(true);
     connect(m_primary, &QPushButton::clicked, this, &LspRemoveDialog::startManaged);
+}
+
+// --- rust-analyzer (a rustup component) -----------------------------------------------------------------
+
+void LspRemoveDialog::buildRustup()
+{
+    m_command = QStringLiteral("rustup component remove rust-analyzer");
+    m_intro->setText(tr("<b>Remove rust-analyzer</b>. It is a rustup component of your default toolchain, so rustup removes it; "
+                        "QODE can type the command into its terminal. rust-src (the standard library's source) stays: other "
+                        "tools use it too, and <b>rustup component remove rust-src</b> removes it if you want."));
+    log(QStringLiteral("# %1").arg(tr("Remove the rust-analyzer component")));
+    log(QStringLiteral("$ %1").arg(m_command));
+    m_secondary->setText(tr("Copy Command"));
+    m_primary->setText(tr("Run in QODE Terminal"));
+    m_primary->setDefault(true);
+    m_close->setText(tr("Close"));
+    connect(m_secondary, &QPushButton::clicked, this, [this] {
+        QApplication::clipboard()->setText(m_command);
+        m_secondary->setText(tr("Copied"));
+    });
+    connect(m_primary, &QPushButton::clicked, this, [this] {
+        emit removalStarting(); // stop the server before its binary goes away
+        emit terminalCommandRequested(m_command);
+        askRestart(tr("rustup is removing rust-analyzer in the QODE terminal. Restart QODE afterwards so the LSP menu "
+                      "shows it as not installed?"));
+    });
 }
 
 // --- A system package (clangd) -------------------------------------------------------------------------

@@ -14,6 +14,7 @@
 #include "dialogs/NpmInstallDialog.h"
 #include "dialogs/PackagesDialog.h"
 #include "dialogs/PipInstallDialog.h"
+#include "dialogs/RustupInstallDialog.h"
 #include "dialogs/ReferencesDialog.h"
 #include "dialogs/UnusedImportsDialog.h"
 #include "editor/CodeEditor.h"
@@ -41,6 +42,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QPainter>
 #include <QPixmap>
 #include <QPointer>
@@ -706,6 +708,11 @@ bool MainWindow::installLspServer(const QString &serverId)
         if (dlg.exec() != QDialog::Accepted)
             return false;
         what = tr("Java language server");
+    } else if (spec->installer == LspServerSpec::Installer::Rustup) {
+        RustupInstallDialog dlg(this);
+        if (dlg.exec() != QDialog::Accepted)
+            return false;
+        what = tr("Rust language server");
     } else {
         LspInstallDialog dlg(this);
         if (dlg.exec() != QDialog::Accepted)
@@ -718,6 +725,26 @@ bool MainWindow::installLspServer(const QString &serverId)
         m_lsp->setServerPath(s->id, {});
     statusBar()->showMessage(tr("%1 installed").arg(what), 5000);
     return true;
+}
+
+// rust-analyzer runs without rust-src but understands nothing from std: offer the setup (it adds both components) once per
+// session.
+void MainWindow::offerRustSrc()
+{
+    if (m_rustSrcOffered)
+        return;
+    m_rustSrcOffered = true;
+    QMessageBox box(QMessageBox::Warning, tr("Rust standard library source missing"),
+                    tr("rust-analyzer is running, but rustup's rust-src component (the standard library's source) is not "
+                       "installed, so nothing from std resolves: no completion or types for String, Vec, println! …"),
+                    QMessageBox::NoButton, this);
+    QPushButton *setUp = LspServers::rustupExecutable().isEmpty() ? nullptr : box.addButton(tr("Set Up…"), QMessageBox::AcceptRole);
+    box.addButton(setUp ? tr("Not Now") : tr("OK"), QMessageBox::RejectRole);
+    if (!setUp)
+        box.setInformativeText(tr("Install your distribution's rust-src package, then restart the server."));
+    box.exec();
+    if (setUp && box.clickedButton() == setUp)
+        installLspServer(QStringLiteral("rust")); // restarts the server when it succeeds
 }
 
 void MainWindow::removeLspServer(const QString &serverId)

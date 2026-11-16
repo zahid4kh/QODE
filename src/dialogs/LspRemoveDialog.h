@@ -13,6 +13,7 @@ class QPushButton;
 // - A server QODE downloaded itself (Kotlin, Java) is deleted step by step (each command and its result is shown).
 // - The web servers and the Bash server (each installed with npm into its own private folder) are deleted the same way, and so are the Python
 //   tools (basedpyright and ruff in one private virtual environment).
+// - rust-analyzer is a rustup component: the dialog shows `rustup component remove rust-analyzer` and can run it in the terminal.
 // - A system package (clangd) needs administrator rights, so the dialog shows the package manager commands and can
 //   type them into QODE's terminal, where the user enters the password.
 // Either way the dialog ends by asking to restart QODE (restartRequested).
@@ -41,6 +42,7 @@ private:
     void buildManaged();
     void buildNpm();
     void buildPip();
+    void buildRustup();
     void buildSystem();
     void buildSystemWindows(const QString &resolved);
     void startManaged();

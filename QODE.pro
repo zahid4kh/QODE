@@ -235,6 +235,7 @@ SOURCES += \
     src/dialogs/LspRemoveDialog.cpp \
     src/dialogs/NpmInstallDialog.cpp \
     src/dialogs/PipInstallDialog.cpp \
+    src/dialogs/RustupInstallDialog.cpp \
     src/dialogs/PackagesDialog.cpp \
     src/editor/Language.cpp \
     src/editor/SyntaxHighlighter.cpp \
@@ -496,6 +497,7 @@ HEADERS += \
     src/dialogs/LspRemoveDialog.h \
     src/dialogs/NpmInstallDialog.h \
     src/dialogs/PipInstallDialog.h \
+    src/dialogs/RustupInstallDialog.h \
     src/dialogs/PackagesDialog.h \
     src/editor/Language.h \
     src/editor/SyntaxHighlighter.h \

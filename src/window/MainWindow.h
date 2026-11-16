@@ -260,6 +260,7 @@ private:
     // The Kotlin / Java server cannot import the Gradle build (no installed JDK runs its Gradle, or its toolchain is
     // missing): explains it once per project and session and offers a JDK download or a Gradle upgrade.
     void offerJdkFix(const QString &serverName);
+    void offerRustSrc();
     // Downloads Eclipse Temurin `major` into ~/.jdks (JdkInstaller) with a progress dialog; with `useForProject` it
     // becomes the project JDK and the Java / Kotlin servers restart with it.
     void downloadJdk(int major, bool useForProject);
@@ -457,6 +458,7 @@ private:
     QHash<CodeEditor *, QVector<LspColor>> m_colorData; // the colour literals behind each editor's swatches
     QHash<Document *, qint64> m_colorAsked;            // when colours were last requested for a document (throttle)
     bool m_lspHintShown = false;
+    bool m_rustSrcOffered = false;
     QTimer *m_venvTimer = nullptr;    // notices a virtual environment created or deleted outside QODE
     QString m_activeVenv;             // last venv seen by updatePythonUi
     QPointer<PackagesDialog> m_pkgDialog;

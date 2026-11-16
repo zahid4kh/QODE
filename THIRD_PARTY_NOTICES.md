@@ -28,12 +28,15 @@ QODE itself is released under the [MIT License](LICENSE), copyright © 2026 Zahi
   | `spring.svg`, `springboot.svg` | Spring, Spring Boot | Broadcom Inc. |
   | `claude.svg`, `claudecode.svg` | Claude, Claude Code | Anthropic PBC |
   | `gemini.svg` | Google Gemini | Google LLC |
+  | `rust.svg` | Rust | Rust Foundation (used to refer to the Rust language, per the Rust Foundation's trademark policy) |
 
   As JetBrains' brand guidelines require:
 
   > Copyright © 2026 JetBrains s.r.o. Kotlin and the Kotlin logo are trademarks of JetBrains s.r.o.
   >
   > Copyright © 2026 JetBrains s.r.o. Ktor and the Ktor logo are trademarks of JetBrains s.r.o.
+
+- **Python logo** (`resources/new-icons/python.svg`), from the Python Software Foundation's logo page (<https://www.python.org/community/logos/>), with its drop shadow removed. "Python" and the Python logos are trademarks or registered trademarks of the Python Software Foundation; QODE uses the logo only to mark the Python project template and is not endorsed by the Foundation.
 
 ## Qt
 

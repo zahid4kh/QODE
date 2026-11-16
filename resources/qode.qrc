@@ -16,6 +16,8 @@
         <file>new-icons/springboot.svg</file>
         <file>new-icons/ktor.svg</file>
         <file>new-icons/kotlin.svg</file>
+        <file>new-icons/python.svg</file>
+        <file>new-icons/rust.svg</file>
         <file>new-icons/bug.svg</file>
         <file>new-icons/step-over.svg</file>
         <file>new-icons/step-into.svg</file>
@@ -203,6 +205,25 @@
         <file>templates/cpp-console/files/src/greeting.cpp</file>
         <file>templates/cpp-console/files/src/main.cpp</file>
         <file>templates/cpp-console/files/tests/test_main.cpp</file>
+        <file>templates/python-app/template.json</file>
+        <file>templates/python-app/files/README.md</file>
+        <file>templates/python-app/files/dot_gitignore</file>
+        <file>templates/python-app/files/main.py</file>
+        <file>templates/python-app/files/pyproject.toml</file>
+        <file>templates/python-app/files/requirements.txt</file>
+        <file>templates/python-app/files/__nameId__/__init__.py</file>
+        <file>templates/python-app/files/__nameId__/__main__.py</file>
+        <file>templates/python-app/files/tests/__init__.py</file>
+        <file>templates/python-app/files/tests/test_greeting.py</file>
+        <file>templates/rust-cargo/template.json</file>
+        <file>templates/rust-cargo/files/Cargo.toml</file>
+        <file>templates/rust-cargo/files/README.md</file>
+        <file>templates/rust-cargo/files/dot_gitignore</file>
+        <file>templates/rust-cargo/files/rustfmt.toml</file>
+        <file>templates/rust-cargo/files/examples/demo.rs</file>
+        <file>templates/rust-cargo/files/src/lib.rs</file>
+        <file>templates/rust-cargo/files/src/main.rs</file>
+        <file>templates/rust-cargo/files/tests/greeting.rs</file>
         <file>templates/c-console/template.json</file>
         <file>templates/c-console/files/CMakeLists.txt</file>
         <file>templates/c-console/files/README.md</file>

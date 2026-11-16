@@ -99,6 +99,7 @@ private:
 
     void newWindow();
     void newProject();
+    bool createProjectVenv(const QString &root);
     void openProject();
     void openProjectPath(const QString &path);
     bool closeProject();

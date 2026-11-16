@@ -12,9 +12,11 @@ language server and packages.
 
 **Run**: `project/PythonProject::detect` (the last detector in `MainWindow::detectedRunCommand`, see [app.md](app.md)) recognises a root with pyproject.toml / setup.py / setup.cfg / requirements.txt or `.py` files and proposes, best first: `-m pkg` for each top-level package with a `__main__.py`, `main.py` / `app.py` / `run.py` / `cli.py` / `__main__.py`, `manage.py runserver`, the `[project.scripts]` of pyproject.toml that the venv has installed, then the tests (`-m pytest` when the venv has pytest, `-m unittest`). The commands start with the active venv's interpreter by path (`.venv/bin/python`), else `Platform::pythonCommand`, so they do not depend on the terminal having activated the venv. The per-file `.py` preset (`RunConfigDialog::presets`) stays `python3 {file}`, which runs in the venv when the terminal activated it.
 
+**New project**: the Python Application template (`resources/templates/python-app`, [app.md](app.md)) checks the system Python (`PythonProject::systemPython`: path and version, asked once per process) and whether it can make a venv (`systemCanMakeVenv`: `import venv, ensurepip`), and creates `.venv` with `PackageManager::createVenv` before the project opens. A venv made by uv has no pip; the README says to use `uv pip` there.
+
 ## Linux and Windows
 
 - **venvs:** `bin/python` on Linux, `Scripts\python.exe` on Windows. Use `Platform::venvBinDir` / `venvProgram`.
 - **Interpreter:** `Platform::pythonInterpreter` gives `python3` on Linux. On Windows it asks `py -3` first and never uses the `WindowsApps\python.exe` Store stub, which opens the Store instead of running.
 - **pip:** always `python -m pip`. Read output with `Platform::decodeOutput`.
-- **Run commands:** the venv interpreter is `.venv/Scripts/python.exe` on Windows (`PythonProject`); cmd gets it with backslashes through `ShellSyntax`. Tried on Linux only.
+- **Run commands and the template:** the venv interpreter is `.venv/Scripts/python.exe` on Windows (`venvPython`, `PythonProject`); cmd gets it with backslashes through `ShellSyntax`. The template and the run detection were tried on Linux only.

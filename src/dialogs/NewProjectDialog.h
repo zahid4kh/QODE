@@ -50,7 +50,8 @@ private:
     QFormLayout *m_form;
     QLineEdit *m_name;
     QLineEdit *m_location;
-    QLabel *m_requirement;
+    QLabel *m_found;       // the toolchain QODE found for this template (Python, Rust), muted
+    QLabel *m_requirement; // what is missing, in the warning colour
     QCheckBox *m_git;
     QLabel *m_hint;
     QPushButton *m_create;

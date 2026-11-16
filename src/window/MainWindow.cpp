@@ -40,6 +40,7 @@
 #include "project/CargoProject.h"
 #include "project/PythonEnv.h"
 #include "project/PythonProject.h"
+#include "python/PackageManager.h"
 #include "project/QmakeProject.h"
 #include "project/VersionCatalog.h"
 #include "refactor/MoveController.h"
@@ -76,7 +77,9 @@
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QEventLoop>
 #include <QProcess>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -771,14 +774,58 @@ void MainWindow::newProject()
         if (!git.waitForFinished(5000) || git.exitCode() != 0)
             QMessageBox::warning(this, tr("Git"), tr("The project was created, but \"git init\" failed."));
     }
+    // Before the project opens, so its terminals, language server and Python Packages button find the environment.
+    QString runCommand = made.runCommand;
+    if (made.createVenv && !createProjectVenv(dest)) {
+        ProjectTemplates::Values v = dlg.values();
+        v.insert(tpl->venvOption, QStringLiteral("false"));
+        runCommand = ProjectTemplates::runCommand(*tpl, v);
+    }
     if (!m_projects->openProject(dest, &err)) {
         QMessageBox::warning(this, tr("Unable to open project"), err);
         return;
     }
-    if (!made.runCommand.isEmpty())
-        SettingsManager::instance().setRunCommand(kProjectRunKey, made.runCommand);
+    if (!runCommand.isEmpty())
+        SettingsManager::instance().setRunCommand(kProjectRunKey, runCommand);
     for (const QString &file : made.openFiles)
         m_editors->openFile(file);
+}
+
+// <root>/.venv for a new project (uv when installed, else python -m venv), with a busy dialog that can skip it. False
+// when there is none afterwards (failed or skipped); a half-made folder is removed again.
+bool MainWindow::createProjectVenv(const QString &root)
+{
+    PackageManager pm;
+    pm.setEnvironment(root, QString());
+    QProgressDialog progress(tr("Creating the virtual environment (.venv) with %1…").arg(pm.usesUv() ? QStringLiteral("uv") : QStringLiteral("python -m venv")),
+                             tr("Skip"), 0, 0, this);
+    progress.setWindowTitle(tr("New Project"));
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(300);
+    QEventLoop loop;
+    bool ok = false;
+    QString error;
+    connect(&pm, &PackageManager::operationFinished, &loop, [&](bool success, const QString &, const QString &why) {
+        ok = success;
+        error = why;
+        loop.quit();
+    });
+    connect(&progress, &QProgressDialog::canceled, &pm, &PackageManager::cancel);
+    pm.createVenv(QStringLiteral(".venv"));
+    if (pm.isBusy())
+        loop.exec();
+    const bool cancelled = progress.wasCanceled();
+    progress.reset();
+    const QString dir = QDir(root).filePath(QStringLiteral(".venv"));
+    if (ok && !PythonEnv::venvPython(root, QStringLiteral(".venv")).isEmpty())
+        return true;
+    if (QFileInfo::exists(dir))
+        Platform::removeTree(dir);
+    if (!cancelled)
+        QMessageBox::warning(this, tr("Virtual environment"),
+                             tr("The project was created, but its virtual environment was not.\n\n%1\n\nYou can create it later with "
+                                "View > Tool Panels > Python Packages.").arg(error.isEmpty() ? tr("The .venv folder has no Python in it.") : error));
+    return false;
 }
 
 void MainWindow::openProject()

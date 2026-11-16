@@ -5,6 +5,8 @@
 #include "lsp/LspServers.h"
 #include "platform/AppPaths.h"
 #include "platform/Platform.h"
+#include "project/CargoProject.h"
+#include "project/PythonProject.h"
 #include "settings/Icons.h"
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
@@ -110,6 +112,10 @@ NewProjectDialog::NewProjectDialog(const QString &defaultLocation, QWidget *pare
     m_form->addRow(tr("Location:"), locRow);
     m_staticRows = m_form->rowCount();
 
+    m_found = new QLabel(this);
+    m_found->setWordWrap(true);
+    m_found->setStyleSheet(mutedStyle());
+    m_found->setVisible(false);
     m_requirement = new QLabel(this);
     m_requirement->setWordWrap(true);
     m_requirement->setVisible(false);
@@ -138,6 +144,7 @@ NewProjectDialog::NewProjectDialog(const QString &defaultLocation, QWidget *pare
     auto *formBox = new QVBoxLayout(formHost);
     formBox->setContentsMargins(0, 0, 8, 0);
     formBox->addLayout(m_form);
+    formBox->addWidget(m_found);
     formBox->addWidget(m_requirement);
     formBox->addWidget(m_git);
     formBox->addStretch(1);
@@ -359,6 +366,7 @@ void NewProjectDialog::rebuildOptions()
         m_title->setText(tr("Empty Project"));
         m_description->setText(tr("A new, empty folder. Add files and folders from the explorer."));
         m_requirement->setVisible(false);
+        m_found->setVisible(false);
         m_info->setVisible(false);
         return;
     }
@@ -430,6 +438,14 @@ QString packageFor(const QString &tool)
     return tool;
 }
 
+// "3.12.3" >= 3.10: the first two numbers of `version` against major.minor.
+bool atLeast(const QString &version, int major, int minor)
+{
+    const QStringList p = version.split(QLatin1Char('.'));
+    const int a = p.value(0).toInt(), b = p.value(1).toInt();
+    return a > major || (a == major && b >= minor);
+}
+
 // Qt 6 headers next to a qmake6 (what both the qmake and the CMake template need to build).
 bool qt6Installed()
 {
@@ -464,6 +480,7 @@ void NewProjectDialog::updateRequirements()
             vals.insert(it.key(), it.value());
     const bool windows = Platform::osTag() == QLatin1String("win");
     QStringList missingTools;
+    QStringList found; // the toolchain in use, shown muted above the warnings
     if (t) {
         for (QString req : t->needs) {
             const int q = req.indexOf(QLatin1Char('?'));
@@ -475,6 +492,8 @@ void NewProjectDialog::updateRequirements()
                     continue;
             }
             static const QRegularExpression jdk(QStringLiteral(R"(^jdk(\d+)$)"));
+            static const QRegularExpression pyRe(QStringLiteral(R"(^python(\d+)\.(\d+)$)")); // python3.10 = Python 3.10 or newer
+            static const QRegularExpression rustRe(QStringLiteral(R"(^rust(\d+)\.(\d+)$)"));  // rust1.85 = Rust 1.85 or newer
             const auto m = jdk.match(req);
             if (m.hasMatch()) {
                 const int need = m.captured(1).toInt();
@@ -485,6 +504,59 @@ void NewProjectDialog::updateRequirements()
                     warnings << (windows ? tr("Qt 6 was not found. Install it with the Qt Online Installer (https://www.qt.io/download-qt-installer), "
                                               "into C:\\Qt, or put its bin folder on PATH. The project is still created.")
                                          : tr("Qt 6 development files were not found (on Debian/Ubuntu: sudo apt install qt6-base-dev). The project is still created."));
+            } else if (pyRe.match(req).hasMatch()) {
+                const auto pm = pyRe.match(req);
+                const PythonProject::Interpreter py = PythonProject::systemPython();
+                if (py.path.isEmpty())
+                    warnings << (windows ? tr("Python 3 was not found. Install it from https://www.python.org/downloads/ (or winget install "
+                                              "Python.Python.3.13), then reopen this dialog. The project is still created.")
+                                         : tr("Python 3 was not found. Install it with your package manager (for example: sudo apt install "
+                                              "python3 python3-venv). The project is still created."));
+                else if (!atLeast(py.version, pm.captured(1).toInt(), pm.captured(2).toInt()))
+                    warnings << tr("Python %1 was found, but this project needs Python %2.%3 or newer. The project is still created.")
+                                    .arg(py.version, pm.captured(1), pm.captured(2));
+                if (!py.path.isEmpty())
+                    found << tr("Python %1 (%2)").arg(py.version, FileManager::displayPath(py.path));
+            } else if (req == QLatin1String("venv")) {
+                // uv makes a venv without the venv module (and finds or fetches a Python itself).
+                const QString uv = LspServers::uvExecutable();
+                if (!uv.isEmpty())
+                    found << tr("The .venv is created with uv (%1).").arg(FileManager::displayPath(uv));
+                else if (!PythonProject::systemPython().path.isEmpty() && !PythonProject::systemCanMakeVenv())
+                    warnings << (windows ? tr("This Python cannot create a virtual environment (its venv / ensurepip modules are missing). "
+                                              "Reinstall Python from python.org, or install uv. The project is still created, without the .venv.")
+                                         : tr("Python's venv module is missing, so the .venv cannot be created (on Debian/Ubuntu: sudo apt "
+                                              "install python3-venv; installing uv also works). The project is still created, without the .venv."));
+                else if (!PythonProject::systemPython().path.isEmpty())
+                    found << tr("The .venv is created with python -m venv.");
+            } else if (rustRe.match(req).hasMatch()) {
+                const auto rm = rustRe.match(req);
+                const QString cargo = CargoProject::cargoExecutable();
+                if (cargo.isEmpty()) {
+                    warnings << (windows ? tr("Rust (cargo) was not found. Install it with rustup: winget install Rustlang.Rustup, or "
+                                              "https://rustup.rs. The project is still created.")
+                                         : tr("Rust (cargo) was not found. Install it with rustup (https://rustup.rs): curl --proto '=https' "
+                                              "--tlsv1.2 -sSf https://sh.rustup.rs | sh. The project is still created."));
+                } else {
+                    const QString version = CargoProject::rustcVersion();
+                    if (!version.isEmpty() && !atLeast(version, rm.captured(1).toInt(), rm.captured(2).toInt()))
+                        warnings << tr("Rust %1 was found, but this project needs Rust %2.%3 or newer: run rustup update. The project "
+                                       "is still created.").arg(version, rm.captured(1), rm.captured(2));
+                    QString line = version.isEmpty() ? tr("cargo (%1)").arg(FileManager::displayPath(cargo))
+                                                     : tr("Rust %1, cargo (%2)").arg(version, FileManager::displayPath(cargo));
+                    if (!CargoProject::cargoOnPath())
+                        line += tr(". It is not on QODE's PATH: if the terminal cannot find cargo, log out and back in (or restart QODE "
+                                   "from a terminal) so PATH includes %1.").arg(FileManager::displayPath(QFileInfo(cargo).absolutePath()));
+                    found << line;
+                }
+                // rustc links through the platform's linker: cc on Linux, Visual Studio's link.exe for the default Windows toolchain.
+                if (windows && !Platform::hasMsvc())
+                    warnings << tr("Rust's default Windows toolchain links with Visual Studio's C++ build tools, which were not found. "
+                                   "Install the Visual Studio Build Tools with the \"Desktop development with C++\" workload (winget "
+                                   "install Microsoft.VisualStudio.2022.BuildTools). The project is still created.");
+                else if (!windows && QStandardPaths::findExecutable(QStringLiteral("cc")).isEmpty())
+                    warnings << tr("Rust needs a C linker (cc) to build programs and none was found (for example: sudo apt install "
+                                   "build-essential). The project is still created.");
             } else if (req.startsWith(QLatin1String("tool:"))) {
                 const QString tool = ProjectTemplates::expand(*t, req.mid(5), vals);
                 const bool found = tool == QLatin1String("msvc") ? Platform::hasMsvc() : !QStandardPaths::findExecutable(tool).isEmpty();
@@ -498,6 +570,9 @@ void NewProjectDialog::updateRequirements()
                              : tr("%1 was not found. Install it with your package manager (for example: sudo apt install %2). The project is still created.")
                                    .arg(tool, packageFor(tool)));
     const Theme theme = Theme::byName(SettingsManager::instance().theme());
+    warnings.removeDuplicates();
+    m_found->setText(found.join(QLatin1Char('\n')));
+    m_found->setVisible(!found.isEmpty());
     m_requirement->setStyleSheet(QStringLiteral("color: %1;").arg(theme.warning.name()));
     m_requirement->setText(warnings.join(QLatin1Char('\n')));
     m_requirement->setVisible(!warnings.isEmpty());

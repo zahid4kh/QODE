@@ -1,0 +1,14 @@
+[project]
+name = "{{nameId}}"
+version = "0.1.0"
+description = ""
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+{{nameId}} = "{{nameId}}.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

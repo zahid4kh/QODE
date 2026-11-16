@@ -1,0 +1,27 @@
+{
+  "id": "rust-cargo",
+  "order": 10,
+  "category": "Rust",
+  "name": "Rust Application (Cargo)",
+  "icon": "rust.svg",
+  "attribution": "Rust and Cargo are trademarks of the Rust Foundation, and the Rust logo is used here only to refer to the Rust language. QODE is not affiliated with or endorsed by the Rust Foundation.",
+  "description": "A Cargo project: a program run with cargo run, or a library with its tests and an example. Press F5 to run; the run configuration also offers cargo test, check, clippy and release builds.",
+  "requires": ["rust1.85?edition=2024", "rust1.56?edition=2021"],
+  "options": [
+    {"key": "kind", "label": "Crate type", "type": "choice", "choices": ["Application", "Library"], "default": "Application", "hint": "Application: src/main.rs, run with cargo run. Library: src/lib.rs with unit tests, an integration test in tests/ and an example program in examples/ (cargo run --example demo)."},
+    {"key": "edition", "label": "Rust edition", "type": "choice", "choices": ["2024", "2021"], "default": "2024", "hint": "2024 needs Rust 1.85 or newer (rustup update). Pick 2021 for an older toolchain."},
+    {"key": "rustfmt", "label": "Add a rustfmt.toml", "type": "bool", "default": "true", "hint": "Format Document runs rustfmt on the open file, and rustfmt learns the edition from this file (otherwise it assumes 2015)."}
+  ],
+  "when": {
+    "src/main.rs": "kind=Application",
+    "src/lib.rs": "kind=Library",
+    "examples": "kind=Library",
+    "tests": "kind=Library",
+    "rustfmt.toml": "rustfmt"
+  },
+  "runCommand": [
+    {"when": "kind=Library", "command": "cargo test"},
+    {"command": "cargo run"}
+  ],
+  "openFiles": ["src/main.rs", "src/lib.rs"]
+}

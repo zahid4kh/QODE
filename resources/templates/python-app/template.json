@@ -1,0 +1,30 @@
+{
+  "id": "python-app",
+  "order": 10,
+  "category": "Python",
+  "name": "Python Application",
+  "icon": "python.svg",
+  "attribution": "\"Python\" and the Python logos are trademarks or registered trademarks of the Python Software Foundation. QODE is not affiliated with or endorsed by the Python Software Foundation.",
+  "description": "A Python program with its own virtual environment, so packages you add stay in the project and never touch the system Python. Run it with F5; the language server, Ruff and the Python Packages button use the .venv right away.",
+  "requires": ["python3.10", "venv?venv=true"],
+  "venv": "venv",
+  "options": [
+    {"key": "layout", "label": "Layout", "type": "choice", "choices": ["Script", "Package"], "default": "Script", "hint": "Script: one main.py plus a requirements.txt. Package: a package named after the project, run with python -m and described by a pyproject.toml (pip install -e . makes it a command)."},
+    {"key": "venv", "label": "Create a virtual environment (.venv)", "type": "bool", "default": "true", "hint": "Made with uv when it is installed, else with python -m venv. Run, the terminal, the language server and Python Packages all use it. Without it, the project runs with the system Python."},
+    {"key": "tests", "label": "Add a tests folder", "type": "bool", "default": "true", "hint": "tests/ with a unittest test case: no extra package needed, and pytest runs it too."}
+  ],
+  "when": {
+    "main.py": "layout=Script",
+    "requirements.txt": "layout=Script",
+    "pyproject.toml": "layout=Package",
+    "{{nameId}}": "layout=Package",
+    "tests": "tests"
+  },
+  "runCommand": [
+    {"when": "venv,layout=Package", "command": "{{venvPython}} -m {{nameId}}"},
+    {"when": "venv", "command": "{{venvPython}} main.py"},
+    {"when": "layout=Package", "command": "{{pythonCommand}} -m {{nameId}}"},
+    {"command": "{{pythonCommand}} main.py"}
+  ],
+  "openFiles": ["main.py", "{{nameId}}/__main__.py"]
+}

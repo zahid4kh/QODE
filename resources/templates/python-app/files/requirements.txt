@@ -1,0 +1,2 @@
+# The packages this project needs, one per line (for example: requests>=2.32).
+# Install them with the Python Packages button next to Run, or: python -m pip install -r requirements.txt

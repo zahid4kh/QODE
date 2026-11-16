@@ -52,6 +52,15 @@ bool condition(const ProjectTemplates::Values &vars, QString expr)
     return on != negate;
 }
 
+// Several conditions separated by commas, all of which must hold ("venv,layout=Package").
+bool conditions(const ProjectTemplates::Values &vars, const QString &exprs)
+{
+    for (const QString &e : exprs.split(QLatin1Char(','), Qt::SkipEmptyParts))
+        if (!condition(vars, e.trimmed()))
+            return false;
+    return true;
+}
+
 bool isBinaryName(const QString &name)
 {
     static const QSet<QString> bin = {QStringLiteral("jar"), QStringLiteral("png"), QStringLiteral("ico"), QStringLiteral("icns"),
@@ -109,6 +118,9 @@ ProjectTemplates::Values withBuiltins(const ProjectTemplates::Values &in)
     // The OS ("linux", "win"), for {{#if os=win}} and the manifest's "when", plus what the Windows scripts use (the Qt
     // kit, the default compiler; Unix: nothing).
     v.insert(QStringLiteral("os"), Platform::osTag());
+    // Python: the interpreter of a .venv made by the template (root-relative) and the system command.
+    v.insert(QStringLiteral("venvPython"), QStringLiteral(".venv/") + Platform::venvBinDir() + QStringLiteral("/python") + Platform::exeSuffix());
+    v.insert(QStringLiteral("pythonCommand"), Platform::pythonCommand());
     const QMap<QString, QString> platform = Platform::templateValues();
     for (auto it = platform.begin(); it != platform.end(); ++it)
         if (!v.contains(it.key()))
@@ -161,7 +173,7 @@ bool wanted(const ProjectTemplates::Template &t, const QString &rel, const Proje
         const QString path = substitute(it.key(), vars, nullptr);
         if (rel != path && !rel.startsWith(path + QLatin1Char('/')))
             continue;
-        if (!condition(vars, it.value()))
+        if (!conditions(vars, it.value()))
             return false;
     }
     return true;
@@ -209,7 +221,8 @@ bool renderFile(const QString &text, const ProjectTemplates::Values &vars, QStri
     return true;
 }
 
-// File and folder names: "dot_x" -> ".x", "__key__" -> its value. False when a key is unknown or the path escapes.
+// File and folder names: "dot_x" -> ".x", "__key__" -> its value; a name that is not a key stays as it is (Python's
+// __init__.py, __main__.py). False when the path escapes.
 bool renderPath(const QString &rel, const ProjectTemplates::Values &vars, QString *out)
 {
     static const QRegularExpression re(QStringLiteral(R"(__([A-Za-z]\w*?)__)"));
@@ -222,9 +235,7 @@ bool renderPath(const QString &rel, const ProjectTemplates::Values &vars, QStrin
         auto it = re.globalMatch(seg);
         while (it.hasNext()) {
             const auto m = it.next();
-            if (!vars.contains(m.captured(1)))
-                return false;
-            res += seg.mid(last, m.capturedStart() - last) + vars.value(m.captured(1));
+            res += seg.mid(last, m.capturedStart() - last) + (vars.contains(m.captured(1)) ? vars.value(m.captured(1)) : m.captured(0));
             last = m.capturedEnd();
         }
         parts.append(res + seg.mid(last));
@@ -418,7 +429,15 @@ const QList<ProjectTemplates::Template> &ProjectTemplates::all()
             t.needs = strings("requires");
             t.executable = strings("executable");
             t.openFiles = strings("openFiles");
-            t.runCommand = o.value(QStringLiteral("runCommand")).toString();
+            // "runCommand": a string, or [{"when": "venv,layout=Package", "command": "…"}, …] (the first that holds).
+            const QJsonValue run = o.value(QStringLiteral("runCommand"));
+            if (run.isArray()) {
+                for (const QJsonValue &r : run.toArray())
+                    t.runCommands.append({r.toObject().value(QStringLiteral("when")).toString(), r.toObject().value(QStringLiteral("command")).toString()});
+            } else if (!run.toString().isEmpty()) {
+                t.runCommands.append({QString(), run.toString()});
+            }
+            t.venvOption = o.value(QStringLiteral("venv")).toString();
             const QJsonObject when = o.value(QStringLiteral("when")).toObject();
             for (auto w = when.begin(); w != when.end(); ++w)
                 t.when.insert(w.key(), w.value().toString());
@@ -483,6 +502,15 @@ QString ProjectTemplates::expand(const Template &, const QString &text, const Va
 QString ProjectTemplates::defaultValue(const Template &t, const Option &o, const Values &current)
 {
     return expand(t, o.def, current);
+}
+
+QString ProjectTemplates::runCommand(const Template &t, const Values &values)
+{
+    const Values vars = withBuiltins(values);
+    for (const auto &rc : t.runCommands)
+        if (conditions(vars, rc.first))
+            return substitute(rc.second, vars, nullptr);
+    return {};
 }
 
 QString ProjectTemplates::validate(const Template &t, const Values &values)
@@ -647,9 +675,13 @@ ProjectTemplates::Result ProjectTemplates::instantiate(const Template &t, const 
     if (!QDir().rename(tmp, destDir))
         return fail(QStringLiteral("Could not move the new project into %1.").arg(destDir));
 
-    r.runCommand = substitute(t.runCommand, vars, nullptr);
-    for (const QString &f : t.openFiles)
-        r.openFiles << destDir + QLatin1Char('/') + substitute(f, vars, nullptr);
+    r.runCommand = runCommand(t, trimmed);
+    r.createVenv = !t.venvOption.isEmpty() && truthy(vars.value(t.venvOption));
+    for (const QString &f : t.openFiles) { // files an option left out are skipped (main.rs or lib.rs)
+        const QString path = destDir + QLatin1Char('/') + substitute(f, vars, nullptr);
+        if (QFileInfo(path).isFile())
+            r.openFiles << path;
+    }
     r.ok = true;
     return r;
 }

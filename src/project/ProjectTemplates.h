@@ -2,6 +2,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QPair>
 #include <QString>
 #include <QStringList>
 
@@ -46,8 +47,13 @@ public:
         // A "?key=value" suffix applies the entry only while that option has that value.
         QStringList needs;
         QStringList executable; // files that get the executable bit
-        QStringList openFiles;  // opened after creation (relative, may hold placeholders)
-        QString runCommand;     // stored as the project's run command ("./run.sh"), empty = leave it to the detectors
+        QStringList openFiles;  // opened after creation (relative, may hold placeholders); those not created are skipped
+        // Stored as the project's run command: the first whose condition ("" = always, "key", "!key", "key=value", several
+        // separated by commas) holds for the chosen options. None = leave it to the detectors.
+        QList<QPair<QString, QString>> runCommands;
+        // A bool option that asks for a Python virtual environment in .venv: the caller creates it after instantiate
+        // (Result::createVenv), since that runs a program and may take seconds.
+        QString venvOption;
         QMap<QString, QString> when; // file or folder (relative, rendered) -> option key, "!key" = only when unset
         QList<Option> options;
         // Options of another OS ("os": "!win" in the manifest, e.g. mold on Windows): not shown, but their files may still
@@ -63,6 +69,7 @@ public:
         QString error;
         QStringList openFiles; // absolute paths
         QString runCommand;
+        bool createVenv = false; // the caller makes <project>/.venv (and falls back to runCommand(t, venv off) if it fails)
     };
 
     static const QList<Template> &all();
@@ -72,6 +79,9 @@ public:
     static QString defaultValue(const Template &t, const Option &o, const Values &current);
     // The text of `text` with every {{key}} replaced from the template's built-in values and `values`.
     static QString expand(const Template &t, const QString &text, const Values &values);
+
+    // The run command for these option values (see Template::runCommands); empty when there is none.
+    static QString runCommand(const Template &t, const Values &values);
 
     // An empty string when `values` (the project "name" plus one entry per option) can create a project, else why not.
     static QString validate(const Template &t, const Values &values);

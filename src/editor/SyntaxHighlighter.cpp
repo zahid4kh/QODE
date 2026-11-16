@@ -13,6 +13,42 @@ namespace {
 // A line inside a heredoc has the block state kHeredocState + 4 * the terminator's index, + 1 for `<<-` (leading tabs
 // before the terminator allowed), + 2 for a quoted terminator (no $expansion in the body). Delimited rules use 1..n.
 constexpr int kHeredocState = 1 << 16;
+// A line inside a delimited rule has the state (rule index + 1) + kNestStep * (open levels - 1): only rules that nest
+// (Rust's block comments) go past one level. The depth is capped so the state stays below kHeredocState.
+constexpr int kNestStep = 256;
+constexpr int kMaxNestDepth = kHeredocState / kNestStep - 1;
+
+// Where delimited rule `d`, open `depth` levels deep, closes in `text` from `from`: the end of its closing match, or -1
+// when it is still open at the end of the line (`depth` then holds the levels left open). A rule that does not nest
+// just looks for its end.
+int closeDelimited(const DelimitedRule &d, const QString &text, int from, int &depth, QRegularExpression::MatchOptions opts)
+{
+    if (!d.nests) {
+        const auto e = d.end.match(text, from, QRegularExpression::NormalMatch, opts);
+        return e.hasMatch() ? int(e.capturedEnd()) : -1;
+    }
+    int pos = from;
+    while (pos <= text.size()) {
+        const auto e = d.end.match(text, pos, QRegularExpression::NormalMatch, opts);
+        const auto s = d.start.match(text, pos, QRegularExpression::NormalMatch, opts);
+        if (s.hasMatch() && (!e.hasMatch() || s.capturedStart() < e.capturedStart())) {
+            depth = qMin(depth + 1, kMaxNestDepth);
+            pos = int(s.capturedEnd()) > pos ? int(s.capturedEnd()) : pos + 1;
+            continue;
+        }
+        if (!e.hasMatch())
+            return -1;
+        pos = int(e.capturedEnd()) > pos ? int(e.capturedEnd()) : pos + 1;
+        if (--depth <= 0)
+            return pos;
+    }
+    return -1;
+}
+
+int delimitedState(int index, int depth)
+{
+    return index + 1 + kNestStep * (qBound(1, depth, kMaxNestDepth) - 1);
+}
 } // namespace
 
 SyntaxHighlighter::SyntaxHighlighter(QTextDocument *doc)
@@ -208,21 +244,23 @@ void SyntaxHighlighter::highlightText(const QString &text)
     }
 
     // 2. Comments and strings override whatever the rules found inside them.
-    //    State n>0 means "inside delimited rule n-1 carried over from the previous line".
+    //    A state > 0 means "inside a delimited rule carried over from the previous line" (delimitedState).
     const auto &delims = m_lang->delimited;
     int pos = 0;
     const int prev = previousBlockState();
-    if (prev > 0 && prev <= delims.size()) {
-        const DelimitedRule &d = delims[prev - 1];
-        const auto m = d.end.match(text, 0, QRegularExpression::NormalMatch, m_matchOptions);
-        if (!m.hasMatch()) {
+    if (prev > 0 && prev < kHeredocState && prev % kNestStep >= 1 && prev % kNestStep <= delims.size()) {
+        const int index = prev % kNestStep - 1;
+        const DelimitedRule &d = delims[index];
+        int depth = prev / kNestStep + 1;
+        const int end = closeDelimited(d, text, 0, depth, m_matchOptions);
+        if (end < 0) {
             setFormat(0, text.length(), formatFor(d.role));
             if (d.interpolates)
                 interpolate(text, 0, text.length());
-            setCurrentBlockState(prev);
+            setCurrentBlockState(delimitedState(index, depth));
             return;
         }
-        pos = m.capturedEnd();
+        pos = end;
         setFormat(0, pos, formatFor(d.role));
         if (d.interpolates)
             interpolate(text, 0, pos);
@@ -261,18 +299,19 @@ void SyntaxHighlighter::highlightText(const QString &text)
             continue;
         }
         const int from = bestStart + qMax(bestLen, 1);
-        const auto e = d.end.match(text, from, QRegularExpression::NormalMatch, m_matchOptions);
-        if (!e.hasMatch()) {
+        int depth = 1;
+        const int end = closeDelimited(d, text, from, depth, m_matchOptions);
+        if (end < 0) {
             setFormat(bestStart, text.length() - bestStart, formatFor(d.role));
             if (d.interpolates)
                 interpolate(text, from, text.length());
-            setCurrentBlockState(bestIdx + 1);
+            setCurrentBlockState(delimitedState(bestIdx, depth));
             return;
         }
-        setFormat(bestStart, e.capturedEnd() - bestStart, formatFor(d.role));
+        setFormat(bestStart, end - bestStart, formatFor(d.role));
         if (d.interpolates)
-            interpolate(text, from, e.capturedEnd());
-        pos = e.capturedEnd();
+            interpolate(text, from, end);
+        pos = end;
     }
     if (m_lang->heredocs)
         openHeredoc(text);

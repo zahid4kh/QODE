@@ -329,7 +329,7 @@ LanguageDefinition rust()
     // #[derive(Debug)], #![allow(…)]: strings inside keep their own colour (delimited rules win).
     d.rules.append({re(QStringLiteral("#!?\\[[^\\]\\n]*\\]?")), TokenRole::Preprocessor});
     d.delimited.append({re(QStringLiteral("//[^\\n]*")), {}, TokenRole::Comment}); // also /// and //! doc comments
-    d.delimited.append({re(QStringLiteral("/\\*")), re(QStringLiteral("\\*/")), TokenRole::Comment}); // nesting is not tracked
+    d.delimited.append({re(QStringLiteral("/\\*")), re(QStringLiteral("\\*/")), TokenRole::Comment, false, true}); // they nest
     // Raw strings: r"…", r#"…"#, r##"…"## (b / c prefixes too); they may span lines.
     d.delimited.append({re(QStringLiteral("\\b[bc]?r##\"")), re(QStringLiteral("\"##")), TokenRole::String});
     d.delimited.append({re(QStringLiteral("\\b[bc]?r#\"")), re(QStringLiteral("\"#")), TokenRole::String});

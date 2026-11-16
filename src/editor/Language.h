@@ -26,6 +26,7 @@ struct DelimitedRule {
     QRegularExpression end; // invalid => runs to end of line
     TokenRole role;
     bool interpolates = false; // the language's `interpolation` matches inside it keep their own colour (shell "…")
+    bool nests = false;        // `start` inside it opens another level that needs its own `end` (Rust's /* /* */ */)
 };
 
 struct LanguageDefinition {

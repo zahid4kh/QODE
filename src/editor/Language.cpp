@@ -301,6 +301,72 @@ LanguageDefinition csv(bool tabs)
     return d;
 }
 
+LanguageDefinition rust()
+{
+    LanguageDefinition d;
+    d.name = QStringLiteral("Rust"); // CodeEditorTyping tests this name (no auto-closed ' after a lifetime)
+    d.lineComment = QStringLiteral("//");
+    // Types: the primitives, the prelude's and CamelCase names (Rust's convention); a lone capital is a generic.
+    d.rules.append({re(words({"i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32",
+                              "f64", "bool", "char", "str", "String", "Vec", "Option", "Result", "Box", "Rc", "Arc",
+                              "Some", "None", "Ok", "Err"})),
+                    TokenRole::Type});
+    d.rules.append({re(QStringLiteral("\\b[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*\\b|\\b[A-Z]\\b")), TokenRole::Type});
+    d.rules.append({re(QStringLiteral("\\b[a-z_]\\w*(?=\\s*(?:::\\s*<[^>\\n]*>\\s*)?\\()")), TokenRole::Function});
+    d.rules.append({re(QStringLiteral("\\bfn\\s+([A-Za-z_]\\w*)")), TokenRole::Function, 1});
+    d.rules.append({re(words({"as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
+                              "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",
+                              "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true",
+                              "type", "unsafe", "use", "where", "while", "yield", "macro_rules", "union"})),
+                    TokenRole::Keyword});
+    // println!, vec![…], my_macro! { … }.
+    d.rules.append({re(QStringLiteral("\\b[A-Za-z_]\\w*!(?=\\s*[(\\[{])")), TokenRole::Preprocessor});
+    // 'a, 'static: a quote and a name not closed by another quote (that is a char literal, below).
+    d.rules.append({re(QStringLiteral("'[A-Za-z_]\\w*\\b(?!')")), TokenRole::Tag});
+    d.rules.append({re(QStringLiteral("\\b(?:0x[0-9a-fA-F_]+|0o[0-7_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d[\\d_]*)?)"
+                                      "(?:[iu](?:8|16|32|64|128|size)|f32|f64)?\\b")),
+                    TokenRole::Number});
+    // #[derive(Debug)], #![allow(…)]: strings inside keep their own colour (delimited rules win).
+    d.rules.append({re(QStringLiteral("#!?\\[[^\\]\\n]*\\]?")), TokenRole::Preprocessor});
+    d.delimited.append({re(QStringLiteral("//[^\\n]*")), {}, TokenRole::Comment}); // also /// and //! doc comments
+    d.delimited.append({re(QStringLiteral("/\\*")), re(QStringLiteral("\\*/")), TokenRole::Comment}); // nesting is not tracked
+    // Raw strings: r"…", r#"…"#, r##"…"## (b / c prefixes too); they may span lines.
+    d.delimited.append({re(QStringLiteral("\\b[bc]?r##\"")), re(QStringLiteral("\"##")), TokenRole::String});
+    d.delimited.append({re(QStringLiteral("\\b[bc]?r#\"")), re(QStringLiteral("\"#")), TokenRole::String});
+    d.delimited.append({re(QStringLiteral("\\b[bc]?r\"")), re(QStringLiteral("\"")), TokenRole::String});
+    // Ordinary strings may span lines too. \G pins the end search to where it starts, skipping \".
+    d.delimited.append({re(QStringLiteral("(?<!\\w)[bc]?\"")), re(QStringLiteral("\\G(?:[^\"\\\\]|\\\\.)*\"")), TokenRole::String});
+    // Char literals: 'a', '\n', '\u{1F600}', b'x'.
+    d.delimited.append({re(QStringLiteral("(?<!\\w)b?'(?:[^'\\\\\\n]|\\\\(?:x[0-9a-fA-F]{2}|u\\{[0-9a-fA-F_]{1,6}\\}|.))'")), {},
+                        TokenRole::String});
+    return d;
+}
+
+// TOML (Cargo.toml, pyproject.toml, rustfmt.toml …).
+LanguageDefinition toml()
+{
+    LanguageDefinition d;
+    d.name = QStringLiteral("TOML");
+    d.lineComment = QStringLiteral("#");
+    d.rules.append({re(QStringLiteral("\\b(?:true|false|inf|nan)\\b")), TokenRole::Keyword});
+    // Numbers, also dates and times (1979-05-27T07:32:00Z).
+    d.rules.append({re(QStringLiteral("(?<![\\w.-])[+-]?(?:0x[0-9a-fA-F_]+|0o[0-7_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?)"
+                                      "(?:[-T :.Z+]\\d[\\dT:.Z+-]*)?(?![\\w.-])")),
+                    TokenRole::Number});
+    // Keys before `=` (dotted ones too, also in inline tables); [table] and [[array of tables]] headers.
+    d.rules.append({re(QStringLiteral("^\\s*([A-Za-z0-9_-]+(?:\\s*\\.\\s*[A-Za-z0-9_-]+)*)\\s*=")), TokenRole::Attribute, 1});
+    d.rules.append({re(QStringLiteral("(?<=[{,])\\s*([A-Za-z0-9_.-]+)\\s*=")), TokenRole::Attribute, 1});
+    d.rules.append({re(QStringLiteral("^\\s*\\[\\[?[^\\]\\n]*\\]\\]?")), TokenRole::Tag});
+    d.delimited.append({re(QStringLiteral("#[^\\n]*")), {}, TokenRole::Comment});
+    d.delimited.append({re(QStringLiteral("\"\"\"")), re(QStringLiteral("\"\"\"")), TokenRole::String});
+    d.delimited.append({re(QStringLiteral("'''")), re(QStringLiteral("'''")), TokenRole::String});
+    // Quoted keys ("a.b" = …) before the strings, so they win ties at the same start (as JSON keys do).
+    d.delimited.append({re(QStringLiteral("\"(?:[^\"\\\\\\n]|\\\\.)*\"(?=\\s*[.=])|'[^'\\n]*'(?=\\s*[.=])")), {}, TokenRole::Attribute});
+    d.delimited.append({re(dqString), {}, TokenRole::String});
+    d.delimited.append({re(QStringLiteral("'[^'\\n]*'")), {}, TokenRole::String});
+    return d;
+}
+
 // Words of a shell command line: `-`, `.` and `/` join words there (`--if-needed`, `./test`), so \b would split them.
 QString shellWords(const QStringList &w)
 {
@@ -379,6 +445,8 @@ struct Registry {
         add(markdown(), {"md", "markdown", "mdown"});
         add(csv(false), {"csv"});
         add(csv(true), {"tsv"});
+        add(rust(), {"rs"});
+        add(toml(), {"toml"}, {"cargo.lock", "pipfile", "poetry.lock", "uv.lock"});
         add(shell(), {"sh", "bash", "zsh", "ksh", "env", "profile", "bashrc", "zshrc"},
             {".bashrc", ".zshrc", ".profile", ".bash_profile", ".bash_aliases"});
     }

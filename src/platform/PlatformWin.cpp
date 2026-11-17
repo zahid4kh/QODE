@@ -1291,6 +1291,21 @@ QStringList Platform::extraBinDirs()
     return out;
 }
 
+QStringList Platform::androidSdkDirs()
+{
+    const QString local = QDir::fromNativeSeparators(qEnvironmentVariable("LOCALAPPDATA"));
+    if (local.isEmpty())
+        return {};
+    const QString dir = local + QStringLiteral("/Android/Sdk");
+    return QFileInfo(dir).isDir() ? QStringList{dir} : QStringList{};
+}
+
+QString Platform::androidStudioConfigRoot()
+{
+    const QString roaming = QDir::fromNativeSeparators(qEnvironmentVariable("APPDATA"));
+    return roaming.isEmpty() ? QString() : roaming + QStringLiteral("/Google");
+}
+
 QStringList Platform::languageServerDirs()
 {
     QStringList out;

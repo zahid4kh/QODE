@@ -396,6 +396,20 @@ QList<Platform::JdkPlace> Platform::jdkHomes()
     return {};
 }
 
+QStringList Platform::androidSdkDirs()
+{
+    const QString dir = QDir::homePath() + QStringLiteral("/Android/Sdk");
+    return QFileInfo(dir).isDir() ? QStringList{dir} : QStringList{};
+}
+
+QString Platform::androidStudioConfigRoot()
+{
+    QString config = qEnvironmentVariable("XDG_CONFIG_HOME");
+    if (config.isEmpty())
+        config = QDir::homePath() + QStringLiteral("/.config");
+    return config + QStringLiteral("/Google");
+}
+
 QStringList Platform::systemIncludeDirs()
 {
     static const QStringList dirs = [] {

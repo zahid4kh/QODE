@@ -191,6 +191,7 @@ SOURCES += \
     src/gradle/GradleBuildView.cpp \
     src/jvm/JvmTools.cpp \
     src/jvm/GradleProperties.cpp \
+    src/android/AndroidSdk.cpp \
     src/jvm/JvmNewFile.cpp \
     src/jvm/JvmReference.cpp \
     src/jvm/KotlinAnnotations.cpp \
@@ -450,6 +451,7 @@ HEADERS += \
     src/gradle/GradleBuildView.h \
     src/jvm/JvmTools.h \
     src/jvm/GradleProperties.h \
+    src/android/AndroidSdk.h \
     src/jvm/JvmNewFile.h \
     src/jvm/JvmReference.h \
     src/jvm/KotlinAnnotations.h \

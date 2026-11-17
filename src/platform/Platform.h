@@ -254,6 +254,15 @@ struct JdkPlace {
 QList<JdkPlace> jdkFolders();
 QList<JdkPlace> jdkHomes();
 
+// Android SDK places only this OS uses (android/AndroidSdk looks at local.properties, ANDROID_HOME and
+// ANDROID_SDK_ROOT first).
+// - androidSdkDirs: where Android Studio installs the SDK by default, those that exist. Unix: ~/Android/Sdk.
+//   Windows: %LOCALAPPDATA%\Android\Sdk.
+// - androidStudioConfigRoot: the folder holding Android Studio's per-version settings (AndroidStudio<version>/options,
+//   where android.sdk.path.xml records the SDK the user chose). Unix: ~/.config/Google. Windows: %APPDATA%\Google.
+QStringList androidSdkDirs();
+QString androidStudioConfigRoot();
+
 // The folders the C / C++ compiler searches for <headers> (#include completion), those that exist. Unix: the newest
 // /usr/include/c++/<n>, the multiarch folders, /usr/local/include, /usr/include. Windows: MSVC's include folder and the
 // Windows SDK's ucrt / um / shared / winrt when Visual Studio's C++ tools are installed, else MSYS2's MinGW headers

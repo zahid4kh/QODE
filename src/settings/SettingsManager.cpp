@@ -337,6 +337,32 @@ void SettingsManager::setProjectJdk(const QString &home)
     saveProject();
 }
 
+QString SettingsManager::androidSdk() const
+{
+    const QString local = m_data.value(QStringLiteral("androidSdk")).toString();
+    return local.isEmpty() ? m_settings.value(QStringLiteral("android/sdk")).toString() : local;
+}
+
+bool SettingsManager::androidSdkIsProjects() const
+{
+    return !m_data.value(QStringLiteral("androidSdk")).toString().isEmpty();
+}
+
+void SettingsManager::setAndroidSdk(const QString &path, bool forProject)
+{
+    if (forProject) {
+        if (path.isEmpty())
+            m_data.remove(QStringLiteral("androidSdk"));
+        else
+            m_data.insert(QStringLiteral("androidSdk"), path);
+        saveProject();
+    } else if (path.isEmpty()) {
+        m_settings.remove(QStringLiteral("android/sdk"));
+    } else {
+        m_settings.setValue(QStringLiteral("android/sdk"), path);
+    }
+}
+
 QStringList SettingsManager::terminalTabs() const
 {
     QStringList out;

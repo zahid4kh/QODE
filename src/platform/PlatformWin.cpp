@@ -1291,12 +1291,17 @@ QStringList Platform::extraBinDirs()
     return out;
 }
 
+QString Platform::androidSdkDefaultDir()
+{
+    QString local = QDir::fromNativeSeparators(qEnvironmentVariable("LOCALAPPDATA"));
+    if (local.isEmpty())
+        local = QDir::homePath() + QStringLiteral("/AppData/Local");
+    return local + QStringLiteral("/Android/Sdk");
+}
+
 QStringList Platform::androidSdkDirs()
 {
-    const QString local = QDir::fromNativeSeparators(qEnvironmentVariable("LOCALAPPDATA"));
-    if (local.isEmpty())
-        return {};
-    const QString dir = local + QStringLiteral("/Android/Sdk");
+    const QString dir = androidSdkDefaultDir();
     return QFileInfo(dir).isDir() ? QStringList{dir} : QStringList{};
 }
 

@@ -2,6 +2,7 @@
 
 #include "platform/Platform.h"
 #include "editor/TextEncoding.h"
+#include "settings/SettingsManager.h"
 
 #include <QDir>
 #include <QFile>
@@ -14,7 +15,7 @@
 namespace {
 
 // `sdk.dir` of a local.properties, unescaped (Android Studio writes C\:\\Users\\…).
-QString localPropertiesSdk(const QString &projectRoot)
+QString readLocalPropertiesSdk(const QString &projectRoot)
 {
     QFile f(projectRoot + QStringLiteral("/local.properties"));
     if (!f.open(QIODevice::ReadOnly))
@@ -162,9 +163,11 @@ QString AndroidSdk::root(const QString &projectRoot, QString *source)
 {
     QList<QPair<QString, QString>> candidates;
     if (!projectRoot.isEmpty())
-        candidates.append({localPropertiesSdk(projectRoot), QStringLiteral("local.properties")});
-    candidates.append({qEnvironmentVariable("ANDROID_HOME"), QStringLiteral("ANDROID_HOME")});
-    candidates.append({qEnvironmentVariable("ANDROID_SDK_ROOT"), QStringLiteral("ANDROID_SDK_ROOT")});
+        candidates.append({readLocalPropertiesSdk(projectRoot), QStringLiteral("local.properties")});
+    const SettingsManager &settings = SettingsManager::instance();
+    candidates.append({settings.androidSdk(), settings.androidSdkIsProjects() ? QStringLiteral("QODE (project)") : QStringLiteral("QODE")});
+    candidates.append({originalEnvironment("ANDROID_HOME"), QStringLiteral("ANDROID_HOME")});
+    candidates.append({originalEnvironment("ANDROID_SDK_ROOT"), QStringLiteral("ANDROID_SDK_ROOT")});
     candidates.append({androidStudioSdk(), QStringLiteral("Android Studio")});
     for (const QString &d : Platform::androidSdkDirs())
         candidates.append({d, QStringLiteral("default folder")});
@@ -175,6 +178,46 @@ QString AndroidSdk::root(const QString &projectRoot, QString *source)
             return QDir::cleanPath(QDir::fromNativeSeparators(c.first));
         }
     return {};
+}
+
+QString AndroidSdk::localPropertiesSdk(const QString &projectRoot)
+{
+    return projectRoot.isEmpty() ? QString() : readLocalPropertiesSdk(projectRoot);
+}
+
+bool AndroidSdk::gradleSeesSource(const QString &source)
+{
+    return source == QLatin1String("local.properties") || source == QLatin1String("ANDROID_HOME") || source == QLatin1String("ANDROID_SDK_ROOT");
+}
+
+QString AndroidSdk::originalEnvironment(const char *name)
+{
+    static const QString home = qEnvironmentVariable("ANDROID_HOME");
+    static const QString sdkRoot = qEnvironmentVariable("ANDROID_SDK_ROOT");
+    if (qstrcmp(name, "ANDROID_HOME") == 0)
+        return home;
+    if (qstrcmp(name, "ANDROID_SDK_ROOT") == 0)
+        return sdkRoot;
+    return qEnvironmentVariable(name);
+}
+
+void AndroidSdk::exportRoot(const QString &sdk)
+{
+    const QString home = originalEnvironment("ANDROID_HOME"), sdkRoot = originalEnvironment("ANDROID_SDK_ROOT");
+    auto put = [](const char *name, const QString &value) {
+        if (value.isEmpty())
+            qunsetenv(name);
+        else
+            qputenv(name, value.toLocal8Bit());
+    };
+    if (sdk.isEmpty()) {
+        put("ANDROID_HOME", home);
+        put("ANDROID_SDK_ROOT", sdkRoot);
+        return;
+    }
+    const QString native = QDir::toNativeSeparators(sdk);
+    put("ANDROID_HOME", native);
+    put("ANDROID_SDK_ROOT", sdkRoot.isEmpty() ? QString() : native);
 }
 
 QString AndroidSdk::propertiesValue(const QString &path)

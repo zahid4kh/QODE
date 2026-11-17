@@ -14,6 +14,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSet>
+#include <QStatusBar>
 #include <QToolButton>
 
 // --- Project > Android SDK… --------------------------------------------------------------------------------------------
@@ -36,8 +37,9 @@ void MainWindow::showAndroidSdk()
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     connect(dlg, &AndroidSdkDialog::runCommand, this, [this](const QString &line) { runInTerminal(line); });
     connect(dlg, &AndroidSdkDialog::sdkChanged, this, [this] {
-        updateJvmStatus();
-        restartJvmServers(); // the Kotlin server's Gradle import reads sdk.dir
+        updateJvmStatus(); // also exports ANDROID_HOME for the new SDK
+        restartJvmServers(); // the Kotlin server's Gradle import reads sdk.dir / ANDROID_HOME
+        statusBar()->showMessage(tr("Android SDK changed: new terminals use it; running ones keep the old ANDROID_HOME."), 8000);
     });
     connect(dlg, &QObject::destroyed, this, [this] {
         if (!m_dying)
@@ -45,6 +47,14 @@ void MainWindow::showAndroidSdk()
     });
     m_androidSdkDialog = dlg;
     dlg->show();
+}
+
+void MainWindow::applyAndroidEnvironment(const QString &root)
+{
+    // Any open project (Android, React Native, Flutter all build through Gradle's SDK lookup); none: as QODE started.
+    QString source;
+    const QString sdk = root.isEmpty() ? QString() : AndroidSdk::root(root, &source);
+    AndroidSdk::exportRoot(sdk.isEmpty() || AndroidSdk::gradleSeesSource(source) ? QString() : sdk);
 }
 
 // --- status bar: AGP and API ---------------------------------------------------------------------------------------------

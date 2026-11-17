@@ -9,10 +9,24 @@ class AndroidSdk
 {
 public:
     // The SDK folder, empty when there is none. In this order, the first folder that exists: `sdk.dir` in the
-    // project's local.properties (when projectRoot is given), ANDROID_HOME, ANDROID_SDK_ROOT, the SDK Android Studio
-    // records (its newest settings folder's options/android.sdk.path.xml), then Android Studio's default install folder
-    // (Platform::androidSdkDirs). `source` receives where it came from ("local.properties", "ANDROID_HOME", …).
+    // project's local.properties (when projectRoot is given; Gradle reads it first too), the SDK chosen in QODE
+    // (SettingsManager::androidSdk: the project's, else the global one), ANDROID_HOME, ANDROID_SDK_ROOT (both as QODE
+    // found them at start, not what exportRoot set), the SDK Android Studio records (its newest settings folder's
+    // options/android.sdk.path.xml), then Android Studio's default install folder (Platform::androidSdkDirs).
+    // `source` receives where it came from ("local.properties", "QODE (project)", "QODE", "ANDROID_HOME", …).
     static QString root(const QString &projectRoot = QString(), QString *source = nullptr);
+    // `sdk.dir` of the project's local.properties, unescaped; "" when the file names none.
+    static QString localPropertiesSdk(const QString &projectRoot);
+    // Whether `source` of root() is one Gradle finds by itself (local.properties, ANDROID_HOME, ANDROID_SDK_ROOT).
+    static bool gradleSeesSource(const QString &source);
+
+    // Gradle finds an SDK only through local.properties or ANDROID_HOME / ANDROID_SDK_ROOT. For an SDK QODE found
+    // elsewhere (its own setting, Android Studio's settings, the default folder) it sets ANDROID_HOME (and
+    // ANDROID_SDK_ROOT when that was set: AGP refuses two different ones) in its own environment, which new terminals,
+    // Gradle tasks and language servers inherit. "" puts both back as they were when QODE started.
+    static void exportRoot(const QString &sdk);
+    // An environment variable as it was when QODE started (before exportRoot).
+    static QString originalEnvironment(const char *name);
 
     // `path` written as a local.properties value, the way Android Studio writes it: '\' and ':' escaped
     // (C\:\\Users\\me\\AppData\\Local\\Android\\Sdk on Windows; a Unix path stays as it is).

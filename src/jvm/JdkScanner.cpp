@@ -1,4 +1,6 @@
 #include "jvm/JdkScanner.h"
+
+#include "android/AndroidProject.h"
 #include "jvm/JdkInstaller.h"
 #include "jvm/JvmTools.h"
 #include "platform/AppPaths.h"
@@ -153,21 +155,22 @@ Jdk defaultJdk(const QList<Jdk> &all)
     return {};
 }
 
-Jdk forGradle(const QList<Jdk> &all, const QString &gradleVersion, const QString &chosenHome)
+Jdk forGradle(const QList<Jdk> &all, const QString &gradleVersion, const QString &chosenHome, int minJava)
 {
+    auto fits = [&gradleVersion, minJava](const Jdk &j) { return j.major >= minJava && JvmTools::gradleRunsOn(gradleVersion, j.major); };
     const Jdk chosen = chosenHome.isEmpty() ? Jdk() : fromHome(chosenHome);
     const Jdk system = defaultJdk(all);
     for (const Jdk &j : {chosen, system})
-        if (j.isValid() && JvmTools::gradleRunsOn(gradleVersion, j.major))
+        if (j.isValid() && fits(j))
             return j;
-    if (gradleVersion.isEmpty())
+    if (gradleVersion.isEmpty() && minJava <= 0)
         return {};
     // `all` is sorted newest first: the newest JDK (not a JRE) this Gradle runs on.
     for (const Jdk &j : all)
-        if (!j.jre && JvmTools::gradleRunsOn(gradleVersion, j.major))
+        if (!j.jre && fits(j))
             return j;
     for (const Jdk &j : all)
-        if (JvmTools::gradleRunsOn(gradleVersion, j.major))
+        if (fits(j))
             return j;
     return {};
 }
@@ -182,7 +185,12 @@ Needs needsOf(const QString &root, const QList<Jdk> &all, const QString &chosenH
         return n;
     n.isGradle = true;
     n.gradle = JvmTools::wrapperVersion(root).value;
-    n.runner = forGradle(all, n.gradle, chosenHome);
+    const AndroidProject android = AndroidProject::detect(root);
+    if (android.isValid() && !android.agp().isEmpty()) {
+        n.agp = android.agp().value;
+        n.agpJava = Agp::minJava(n.agp);
+    }
+    n.runner = forGradle(all, n.gradle, chosenHome, n.agpJava);
     n.toolchain = v.toolchain;
     if (n.toolchain > 0 && !v.autoProvision) {
         n.toolchainMissing = true;
@@ -195,10 +203,11 @@ Needs needsOf(const QString &root, const QList<Jdk> &all, const QString &chosenH
     }
     if (n.toolchainMissing)
         n.downloads << n.toolchain;
-    if (!n.runner.isValid() && !(n.toolchainMissing && JvmTools::gradleRunsOn(n.gradle, n.toolchain))) {
-        // The newest long-term-support release this Gradle runs on.
+    if (!n.runner.isValid()
+        && !(n.toolchainMissing && n.toolchain >= n.agpJava && JvmTools::gradleRunsOn(n.gradle, n.toolchain))) {
+        // The newest long-term-support release this Gradle (and the Android Gradle plugin) runs on.
         for (int lts : {25, 21, 17, 11, 8})
-            if (JvmTools::gradleRunsOn(n.gradle, lts)) {
+            if (lts >= n.agpJava && JvmTools::gradleRunsOn(n.gradle, lts)) {
                 n.downloads << lts;
                 break;
             }

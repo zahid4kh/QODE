@@ -87,6 +87,12 @@ public:
     // The JDK the project's terminals and runs use (its home folder; "" = the system default). Per project.
     QString projectJdk() const;
     void setProjectJdk(const QString &home);
+    // The Android SDK QODE uses when the project's local.properties names none (AndroidSdk::root): the project's choice,
+    // else the global one; "" = none chosen (ANDROID_HOME, Android Studio's SDK, the default folder). QODE hands it to
+    // Gradle as ANDROID_HOME. `forProject` picks the scope; "" clears it.
+    QString androidSdk() const;
+    bool androidSdkIsProjects() const; // the value comes from the project's settings
+    void setAndroidSdk(const QString &path, bool forProject);
 
     QStringList terminalTabs() const;
     void setTerminalTabs(const QStringList &names);

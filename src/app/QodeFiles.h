@@ -18,8 +18,8 @@ struct Item {
 };
 
 // What QODE made while it ran (only what exists now): its config / data / cache folders, the Kotlin language server's
-// command link, the JDKs it downloaded. With `sizes`, folders are walked (seconds for gigabytes of language servers:
-// not on the GUI thread).
+// command link, the JDKs it downloaded, the Android SDK (or its Command-line Tools) it set up. With `sizes`, folders
+// are walked (seconds for gigabytes of language servers: not on the GUI thread).
 QList<Item> created(bool sizes);
 
 // Bytes in a file or folder; links and junctions are counted as themselves, never followed.

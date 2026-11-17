@@ -261,6 +261,9 @@ QList<JdkPlace> jdkHomes();
 // - androidStudioConfigRoot: the folder holding Android Studio's per-version settings (AndroidStudio<version>/options,
 //   where android.sdk.path.xml records the SDK the user chose). Unix: ~/.config/Google. Windows: %APPDATA%\Google.
 QStringList androidSdkDirs();
+// Where Android Studio puts a new SDK, existing or not: ~/Android/Sdk (Windows: %LOCALAPPDATA%\Android\Sdk). QODE's
+// command-line tools download goes there too.
+QString androidSdkDefaultDir();
 QString androidStudioConfigRoot();
 
 // The folders the C / C++ compiler searches for <headers> (#include completion), those that exist. Unix: the newest

@@ -396,9 +396,14 @@ QList<Platform::JdkPlace> Platform::jdkHomes()
     return {};
 }
 
+QString Platform::androidSdkDefaultDir()
+{
+    return QDir::homePath() + QStringLiteral("/Android/Sdk");
+}
+
 QStringList Platform::androidSdkDirs()
 {
-    const QString dir = QDir::homePath() + QStringLiteral("/Android/Sdk");
+    const QString dir = androidSdkDefaultDir();
     return QFileInfo(dir).isDir() ? QStringList{dir} : QStringList{};
 }
 

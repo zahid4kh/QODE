@@ -1,5 +1,6 @@
 #include "app/QodeFiles.h"
 
+#include "android/AndroidSdkInstaller.h"
 #include "jvm/JdkInstaller.h"
 #include "lsp/LspInstaller.h"
 #include "platform/AppPaths.h"
@@ -93,6 +94,19 @@ QList<Item> created(bool sizes)
         if (!Platform::isUnder(home, data))
             add({QStringLiteral("jdk-%1").arg(n), home,
                  tr("Eclipse Temurin JDK QODE downloaded (Gradle / Maven projects may still use it)"), true, false});
+    }
+
+    // The Android SDK, or the Command-line Tools QODE added to an existing one (portable QODE: inside data, covered).
+    n = 0;
+    for (const QString &path : AndroidSdkInstaller::downloaded()) {
+        ++n;
+        if (!Platform::isUnder(path, data))
+            add({QStringLiteral("android-sdk-%1").arg(n), path,
+                 path.endsWith(QLatin1String("/cmdline-tools/latest"))
+                     ? tr("Android SDK Command-line Tools QODE downloaded (sdkmanager)")
+                     : tr("Android SDK QODE set up, with the packages installed into it since (Android projects and Android Studio "
+                          "may still use it)"),
+                 true, false});
     }
     return out;
 }

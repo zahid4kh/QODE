@@ -176,6 +176,17 @@ void JdkDialog::updateWarning()
             good << tr("✓ The project's Gradle %1 runs on JDK %2.").arg(n.gradle).arg(sel.major);
         }
     }
+    // The Android Gradle plugin runs inside Gradle's JVM and needs a newer Java than Gradle itself (AGP 8 and 9: 17).
+    if (n.agpJava > 0 && sel.isValid()) {
+        if (sel.major < n.agpJava)
+            bad << (n.runner.isValid() ? tr("The Android Gradle plugin %1 needs Java %2 or newer to run: builds fail on JDK %3. Choose JDK %4.")
+                                             .arg(n.agp).arg(n.agpJava).arg(sel.major).arg(n.runner.major)
+                                       : tr("The Android Gradle plugin %1 needs Java %2 or newer to run, and no installed JDK the project's "
+                                            "Gradle runs on is one of those: download one.")
+                                             .arg(n.agp).arg(n.agpJava));
+        else
+            good << tr("✓ The Android Gradle plugin %1 runs on JDK %2 (it needs Java %3 or newer).").arg(n.agp).arg(sel.major).arg(n.agpJava);
+    }
     if (n.toolchainMissing)
         bad << tr("The build asks for a Java %1 toolchain (jvmToolchain(%1)), which is not installed, so Gradle fails with \"Cannot "
                   "find a Java installation\". Download JDK %1, or add the plugin id(\"org.gradle.toolchains.foojay-resolver-convention\") "

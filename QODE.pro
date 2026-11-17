@@ -78,6 +78,7 @@ SOURCES += \
     src/palette/PalettePopup.cpp \
     src/filesystem/FileManager.cpp \
     src/filesystem/WatchGuard.cpp \
+    src/filesystem/ZipExtract.cpp \
     src/project/ProjectFiles.cpp \
     src/project/ProjectManager.cpp \
     src/project/QmakeProject.cpp \
@@ -195,6 +196,7 @@ SOURCES += \
     src/android/AndroidProject.cpp \
     src/android/AndroidSdk.cpp \
     src/android/AndroidSdkDialog.cpp \
+    src/android/AndroidSdkInstaller.cpp \
     src/jvm/JvmNewFile.cpp \
     src/jvm/JvmReference.cpp \
     src/jvm/KotlinAnnotations.cpp \
@@ -360,6 +362,7 @@ HEADERS += \
     src/palette/PalettePopup.h \
     src/filesystem/FileManager.h \
     src/filesystem/WatchGuard.h \
+    src/filesystem/ZipExtract.h \
     src/project/Project.h \
     src/project/ProjectFiles.h \
     src/project/ProjectManager.h \
@@ -457,6 +460,7 @@ HEADERS += \
     src/android/AndroidProject.h \
     src/android/AndroidSdk.h \
     src/android/AndroidSdkDialog.h \
+    src/android/AndroidSdkInstaller.h \
     src/jvm/JvmNewFile.h \
     src/jvm/JvmReference.h \
     src/jvm/KotlinAnnotations.h \

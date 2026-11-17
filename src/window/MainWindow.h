@@ -284,6 +284,8 @@ private:
     void showAndroidSdk();
     void updateAndroidStatus(const QString &root, const QString &wrapperGradle, int jdkMajor);
     void agpClicked();
+    // ANDROID_HOME for what QODE starts, when the project's SDK is one Gradle would not find by itself (AndroidSdk::exportRoot).
+    void applyAndroidEnvironment(const QString &root);
     QAction *m_androidSdkAct = nullptr;
     QToolButton *m_agpBtn = nullptr, *m_androidApiBtn = nullptr;
     QPointer<QDialog> m_androidSdkDialog;

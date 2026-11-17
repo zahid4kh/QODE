@@ -18,12 +18,15 @@ These follow Google's Android brand guidelines and apply to all user-visible tex
 `android/AndroidSdk` (Qt Core) finds the SDK. `root(projectRoot)` takes the first folder that exists from this list:
 
 1. `sdk.dir` in the project's `local.properties` (unescaped: Android Studio writes `C\:\\Users\\…`)
-2. `ANDROID_HOME`
-3. `ANDROID_SDK_ROOT`
-4. The SDK Android Studio records: `options/android.sdk.path.xml` in its newest `AndroidStudio<version>` settings folder under `Platform::androidStudioConfigRoot()`, with `$USER_HOME$` expanded. This finds an SDK in a non-default folder, such as `~/Android/SDK`.
-5. `Platform::androidSdkDirs()`, Android Studio's default install folder.
+2. The SDK chosen in QODE: `SettingsManager::androidSdk()`, the project's choice (key `androidSdk` in the project file), else the global one (`android/sdk`)
+3. `ANDROID_HOME`, as it was when QODE started (`originalEnvironment`, not what `exportRoot` set)
+4. `ANDROID_SDK_ROOT`, likewise
+5. The SDK Android Studio records: `options/android.sdk.path.xml` in its newest `AndroidStudio<version>` settings folder under `Platform::androidStudioConfigRoot()`, with `$USER_HOME$` expanded. This finds an SDK in a non-default folder, such as `~/Android/SDK`.
+6. `Platform::androidSdkDirs()`, Android Studio's default install folder.
 
-`root(projectRoot, &source)` also says where the SDK came from ("local.properties", "ANDROID_HOME", "Android Studio", "default folder"). `propertiesValue(path)` escapes a path for `local.properties` the way Android Studio does. `jvm/GradleProperties` uses `root()` to suggest values for `sdk.dir`, `ndk.dir` and `cmake.dir`.
+`root(projectRoot, &source)` also says where the SDK came from ("local.properties", "QODE (project)", "QODE", "ANDROID_HOME", "Android Studio", "default folder").
+
+**Handing the SDK to Gradle.** Gradle (AGP) finds an SDK only through `local.properties` or `ANDROID_HOME` / `ANDROID_SDK_ROOT`, so an SDK QODE found elsewhere (its own setting, Android Studio's settings, the default folder) would build nowhere. `MainWindow::applyAndroidEnvironment` (on project open before the language servers and terminals start, on close, and in every `updateJvmStatus`) calls `AndroidSdk::exportRoot`: it sets `ANDROID_HOME` in QODE's own environment (and `ANDROID_SDK_ROOT` when that was set at start: AGP refuses two different paths), which new terminals, Gradle tasks, language servers and the chat's commands inherit. For an SDK Gradle already sees (`gradleSeesSource`), or with no project open, both go back to their start values. It applies to every project, not only Android builds: React Native, Expo and Flutter look up the SDK the same way. Running terminals keep their old environment (the SDK dialog says so in the status bar). Nothing is written into the project for this; a QODE choice cannot beat a `sdk.dir` in `local.properties`, which Gradle reads first. `propertiesValue(path)` escapes a path for `local.properties` the way Android Studio does. `jvm/GradleProperties` uses `root()` to suggest values for `sdk.dir`, `ndk.dir` and `cmake.dir`.
 
 **Inventory.** `packages(sdk)` lists the installed packages: every folder with a `package.xml` (`<localPackage path="…">`, `<display-name>`, `<revision>` major / minor / micro / preview), or, for a package unpacked by hand, a `source.properties` (`Pkg.Path`, `Pkg.Desc`, `Pkg.Revision`). It does not descend into a package (an NDK has thousands of files) and stops 4 levels down (`system-images;android-36;google_apis_playstore;x86_64`). It is read again on every call: a few dozen small files.
 
@@ -88,9 +91,27 @@ A release newer than the table gets its newest row. Update the tables when a new
 The buttons:
 
 - **Install Missing**, **Install** (the packages typed into the field; double-clicking a package fills it in) and **Accept Licences…** run `sdkmanager` visibly in the QODE terminal (`runInTerminal`), so its licence questions are answered there by the user. Each package is shell-quoted, because `platforms;android-37.0` contains a `;`.
-- **Use Another SDK…** picks a folder that looks like an SDK. On the user's confirmation it writes `sdk.dir` (escaped like Android Studio) to the project's `local.properties`: it replaces an existing `sdk.dir` line and leaves the other lines as they are. Then the Java / Kotlin servers restart, because their Gradle import reads it.
+- **Use Another SDK…** picks a folder that looks like an SDK, then asks what for:
+  - **This Project** / **All Projects**: QODE's setting (`SettingsManager::setAndroidSdk`), nothing written into the project; handed to Gradle as `ANDROID_HOME`. *This Project* is not offered when `local.properties` names an SDK (Gradle reads that first; the question says so).
+  - **local.properties**: writes `sdk.dir` (escaped like Android Studio) to the project's `local.properties`, replacing an existing `sdk.dir` line and leaving the other lines as they are.
 
-The list is read again whenever the dialog becomes active (back from the terminal) and on Refresh. Without `sdkmanager`, the dialog explains how to get the command-line tools. Downloading the command-line tools from QODE is not done yet.
+  Then the Java / Kotlin servers restart, because their Gradle import reads it.
+- **Forget Choice** (shown while QODE has a choice) clears the project's choice, else the global one.
+- **Download Command-line Tools…** (shown while there is no `sdkmanager`) sets up an SDK, below.
+
+The list is read again whenever the dialog becomes active (back from the terminal) and on Refresh.
+
+**Setting up an SDK** (`android/AndroidSdkInstaller`, like `jvm/JdkInstaller`): into the SDK that lacks `sdkmanager`, else `AndroidSdkInstaller::defaultRoot()` (`Platform::androidSdkDefaultDir()`: `~/Android/Sdk`, `%LOCALAPPDATA%\Android\Sdk`; portable QODE: `<data>/android-sdk`), or a folder the user picks.
+
+1. Read Google's manifest `https://dl.google.com/android/repository/repository2-3.xml` (`QXmlStreamReader`): the `remotePackage path="cmdline-tools;latest"` archive whose `host-os` is `linux` / `windows` (an archive with this CPU's `host-arch` wins over one without), its `<checksum type="sha1">`, size and file name (checked against `^[\w.-]+\.zip$`). It also notes the newest stable `platforms;android-N` and `build-tools;N` (plain versions only: no `-rc`, `-ext`, codenames) for the first sdkmanager run.
+2. Download into `<sdk>/.qode-download/` (disk space checked first: 3× the archive), SHA-1 checked.
+3. Unpack with `filesystem/ZipExtract` on a worker thread (`QThread::create`; cancel through an atomic flag, the destructor waits). GNU tar reads no zips and `unzip` is not always installed, so QODE unpacks with zlib itself, applying the Unix mode bits from the archive (`bin/sdkmanager` must stay executable) and refusing absolute names, `..` and symlinks.
+4. Move the archive's `cmdline-tools/` to `<sdk>/cmdline-tools/latest` (an existing `latest` without sdkmanager stops it: the user moves it away, QODE deletes nothing).
+5. Record what QODE created in `<data>/downloaded-android-sdk.txt`: the SDK folder when QODE made it, else only `cmdline-tools/latest`. `app/QodeFiles` lists them (`android-sdk-N`, unticked in the uninstaller: projects and Android Studio may use the SDK).
+
+Then: an SDK in a folder QODE would not find by itself becomes the global QODE choice; `sdkChanged` exports it as `ANDROID_HOME`; the dialog offers one sdkmanager run in the terminal for `platform-tools`, the platforms the project needs (else the newest stable one) and the newest build tools (unless the build pins a version), where the user reads and accepts the licences. A failed or cancelled run removes `.qode-download` and the SDK folder if QODE made it and it is still empty. Closing the dialog during a download asks first.
+
+Verified: `ZipExtract` unpacks a zip of the real `cmdline-tools/latest` identical to the original (`diff -r`) with the exec bits kept; the manifest parser finds 328 packages, the Linux / Windows archives with their SHA-1, `platforms;android-37.2` and `build-tools;37.0.0` (November 2026). The download itself was not run from the development shell (no Qt request got through there, the JDK download's included).
 
 **Status bar** (next to Kotlin / Java / Gradle, Android builds only; `window/MainWindowAndroid.cpp`, called from `updateJvmStatus`):
 
@@ -98,6 +119,8 @@ The list is read again whenever the dialog becomes active (back from the termina
   - the wrapper's Gradle is older than `Agp::minGradle`. A click then offers **Update Wrapper**, which rewrites `distributionUrl` through `JvmTools::setWrapperVersion`.
   - a module's compileSdk or targetSdk needs a newer AGP
   - the project JDK is older than `Agp::minJava`. The Java button warns about this too.
+
+  AGP runs inside Gradle's JVM, so `JdkScanner::needsOf` takes it into account as well (`Needs::agp` / `agpJava`): `forGradle(…, minJava)` only picks a JDK of at least `Agp::minJava` for the Kotlin / Java servers' Gradle import, the download offer (`offerJdkFix`) names a release that satisfies both Gradle and AGP, and **Project > Project JDK…** warns when the selected JDK is too old for the AGP (✓ when it is fine).
 - **API x** shows the main module's compileSdk (the first application module), lists every module's compileSdk / minSdk / targetSdk with locations, the SDK, and what it lacks. It shows ⚠ when there is no SDK or a needed package is missing, and a click opens the SDK dialog.
 
 Both refresh when a build file, version catalog, `gradle.properties`, `local.properties` or the wrapper properties are saved, and when the SDK dialog closes. Tooltips end with "Android is a trademark of Google LLC.".
@@ -129,5 +152,6 @@ Checked on Linux: the template was instantiated with minSdk 26 / 24 / 33, with a
 
 - **SDK folders:** Android Studio installs the SDK to `~/Android/Sdk` on Linux and `%LOCALAPPDATA%\Android\Sdk` on Windows. Its settings live under `~/.config/Google` (`$XDG_CONFIG_HOME`) on Linux and `%APPDATA%\Google` on Windows.
 - **local.properties:** a Windows `sdk.dir` is written with escaped backslashes and colon.
+- **Command-line Tools download:** the manifest's `windows` archive on Windows, `linux` on Linux; `ZipExtract` is the same code on both (the mode bits only matter on Unix). The default folder comes from `Platform::androidSdkDefaultDir()`. `exportRoot` uses `qputenv` with the local 8-bit encoding: an SDK path with characters outside the Windows ANSI code page would not reach child processes intact.
 - **Tools:** `AndroidSdk::tool` finds `adb.exe`, `emulator.exe`, `sdkmanager.bat` and `avdmanager.bat` with no `#ifdef`. The sdkmanager line is written for sh and translated for the Windows shell by `runInTerminal`.
-- **Not yet tried on Windows:** SDK discovery, the inventory, the SDK dialog (sdkmanager through cmd / PowerShell) and the template build.
+- **Not yet tried on Windows:** SDK discovery, the inventory, the SDK dialog (sdkmanager through cmd / PowerShell), the Command-line Tools download, the `ANDROID_HOME` export and the template build.

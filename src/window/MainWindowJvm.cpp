@@ -2,7 +2,6 @@
 // functions, the package-vs-folder fix, the dependency manager, the project JDK, the version buttons in the status bar
 // and the task timings of the Gradle builds QODE starts.
 #include "MainWindow.h"
-#include "android/AndroidProject.h"
 #include "platform/AppPaths.h"
 
 #include "debug/DebugSession.h"
@@ -623,6 +622,8 @@ void MainWindow::offerJdkFix(const QString &serverName)
                    .arg(n.gradle, max > 0 ? tr("Java %1 to %2").arg(min).arg(max) : tr("Java %1 and newer").arg(min),
                         installed.isEmpty() ? tr("none") : installed.join(QStringLiteral(", ")));
     }
+    if (!n.runner.isValid() && n.agpJava > 0)
+        why << tr("The Android Gradle plugin %1 needs Java %2 or newer to run.").arg(n.agp).arg(n.agpJava);
     if (n.toolchainMissing)
         why << tr("The build asks for a Java %1 toolchain (jvmToolchain(%1)), which is not installed.").arg(n.toolchain);
     QStringList get;
@@ -692,7 +693,7 @@ void MainWindow::downloadJdk(int major, bool useForProject)
         // Several downloads (toolchain + runner): the project JDK is the one the project's Gradle runs on.
         const QList<JdkScanner::Jdk> all = JdkScanner::scan();
         const JdkScanner::Needs n = JdkScanner::needsOf(root, all, home);
-        if (n.isGradle && !n.gradle.isEmpty() && !JvmTools::gradleRunsOn(n.gradle, j.major)) {
+        if (n.isGradle && ((!n.gradle.isEmpty() && !JvmTools::gradleRunsOn(n.gradle, j.major)) || j.major < n.agpJava)) {
             updateJvmStatus();
             return;
         }
@@ -714,9 +715,10 @@ void MainWindow::downloadJdk(int major, bool useForProject)
 
 void MainWindow::updateJvmStatus()
 {
+    const QString root = m_projects->hasProject() ? m_projects->root() : QString();
+    applyAndroidEnvironment(root); // local.properties or QODE's SDK choice may have changed
     if (!m_jvmStatus)
         return;
-    const QString root = m_projects->hasProject() ? m_projects->root() : QString();
     if (!JvmTools::isJvmBuild(root)) {
         m_jvmStatus->hide();
         return;
@@ -751,11 +753,9 @@ void MainWindow::updateJvmStatus()
             tip << tr("No installed JDK runs it, so the Kotlin / Java servers cannot read the project either.");
     }
     // The Android Gradle plugin needs a newer JDK than Gradle itself (AGP 8 and 9: Java 17).
-    const AndroidProject android = AndroidProject::detect(root);
-    const int agpJava = android.isValid() ? Agp::minJava(android.agp().value) : 0;
-    const bool agpBlocked = used.isValid() && agpJava > 0 && used.major < agpJava;
+    const bool agpBlocked = used.isValid() && needs.agpJava > 0 && used.major < needs.agpJava;
     if (agpBlocked)
-        tip << tr("The Android Gradle plugin %1 needs Java %2 or newer to run: builds fail on JDK %3.").arg(android.agp().value).arg(agpJava).arg(used.major);
+        tip << tr("The Android Gradle plugin %1 needs Java %2 or newer to run: builds fail on JDK %3.").arg(needs.agp).arg(needs.agpJava).arg(used.major);
     const bool warn = toolchainMissing || gradleBlocked || agpBlocked;
     if (warn)
         javaText = QStringLiteral("⚠ ") + javaText;

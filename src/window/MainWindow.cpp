@@ -893,6 +893,7 @@ void MainWindow::onProjectOpened(const Project &p)
 {
     InstanceRegistry::instance().setClaims(InstanceRegistry::Project, {p.root});
     SettingsManager::instance().setProject(p.root);
+    applyAndroidEnvironment(p.root); // before the language servers and terminals start
     m_lsp->setProjectRoot(p.root);
     m_expoBar->setProjectRoot(p.root); // before the web-server bar: it must not offer `expo start` as a web server
     m_serverBar->setIgnoredDirs(m_expoBar->appDirs());
@@ -942,6 +943,7 @@ void MainWindow::onProjectClosed()
 {
     InstanceRegistry::instance().setClaims(InstanceRegistry::Project, {});
     SettingsManager::instance().setProject({});
+    applyAndroidEnvironment({});
     m_lsp->setProjectRoot({});
     m_expoBar->setProjectRoot({});
     m_serverBar->setIgnoredDirs({});

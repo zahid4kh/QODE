@@ -570,8 +570,9 @@ void NewProjectDialog::updateRequirements()
                 const QString api = am.captured(1);
                 const QString sdk = AndroidSdk::root();
                 if (sdk.isEmpty()) {
-                    warnings << tr("No Android SDK was found. Gradle needs one to build the app: install Android Studio (its setup "
-                                   "downloads the SDK), or set ANDROID_HOME to an SDK folder. The project is still created.");
+                    warnings << tr("No Android SDK was found. Gradle needs one to build the app: Project > Android SDK… downloads "
+                                   "Google's Command-line Tools and installs the rest, or install Android Studio. The project is still "
+                                   "created.");
                 } else {
                     found << tr("Android SDK (%1)").arg(FileManager::displayPath(sdk));
                     const QStringList platforms = QDir(sdk + QStringLiteral("/platforms")).entryList({QStringLiteral("android-*")}, QDir::Dirs);
@@ -579,8 +580,8 @@ void NewProjectDialog::updateRequirements()
                         return p == QStringLiteral("android-") + api || p.startsWith(QStringLiteral("android-%1.").arg(api));
                     });
                     if (!api.isEmpty() && !has)
-                        warnings << tr("The SDK has no Android API %1 platform, which this project compiles against. Install it with "
-                                       "Android Studio's SDK Manager or: sdkmanager \"platforms;android-%1\". The project is still created.").arg(api);
+                        warnings << tr("The SDK has no Android API %1 platform, which this project compiles against. Install it from "
+                                       "Project > Android SDK… (Install Missing) or: sdkmanager \"platforms;android-%1\". The project is still created.").arg(api);
                 }
             } else if (req.startsWith(QLatin1String("tool:"))) {
                 const QString tool = ProjectTemplates::expand(*t, req.mid(5), vals);

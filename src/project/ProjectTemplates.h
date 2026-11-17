@@ -23,6 +23,8 @@ public:
         QString def;   // may hold placeholders ({{nameId}}, {{gitIdentity}} ...)
         QString hint;
         QStringList choices;
+        QStringList choiceLabels; // shown in place of the value at the same index ("choices": [{"value", "label"}]), "" = the value
+        QString placeholder;      // grey text of an empty text / image field ("placeholder"), "" = the dialog's own
         bool required = false;
     };
 
@@ -31,6 +33,9 @@ public:
         QString format; // png | ico | copy
         int size = 0;   // png: edge in pixels
         QList<int> sizes; // ico: one frame per edge
+        QString when;   // written only when this condition holds ("icon": an image was chosen), "" = always
+        QString shape;  // png: "circle" masks the square to a circle, "" = square
+        double inset = 0; // png: empty margin on each side as a fraction of the edge (Android adaptive icons: 1/6)
     };
 
     struct Template {

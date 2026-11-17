@@ -1,0 +1,65 @@
+{
+  "id": "android-compose",
+  "order": 30,
+  "category": "Kotlin",
+  "name": "Android App (Compose)",
+  "icon": "android.svg",
+  "attribution": "The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. Android is a trademark of Google LLC. QODE is not affiliated with or endorsed by Google.",
+  "description": "An Android app in Kotlin with Jetpack Compose and Material 3 (dynamic colour on Android 12+), unit and instrumented test examples and a version catalog. Includes the Gradle wrapper. Needs a JDK 17+ and the Android SDK.",
+  "mixins": ["gradle-wrapper"],
+  "requires": ["jdk17", "android-sdk{{androidCompileSdk}}"],
+  "options": [
+    {"key": "appName", "label": "App name", "type": "text", "default": "{{name}}", "required": true, "hint": "Shown under the launcher icon and in the app's title"},
+    {"key": "package", "label": "Package name", "type": "package", "default": "com.example.{{nameId}}", "hint": "Also the application ID that identifies the app on a device and in stores; it cannot change after publishing"},
+    {"key": "minSdk", "label": "Minimum SDK", "type": "choice", "default": "26", "hint": "The oldest Android version the app installs on. Lower reaches more devices; higher gives more APIs without version checks.",
+     "choices": [
+       {"value": "24", "label": "API 24: Android 7.0"},
+       {"value": "26", "label": "API 26: Android 8.0"},
+       {"value": "28", "label": "API 28: Android 9"},
+       {"value": "29", "label": "API 29: Android 10"},
+       {"value": "30", "label": "API 30: Android 11"},
+       {"value": "31", "label": "API 31: Android 12"},
+       {"value": "33", "label": "API 33: Android 13"},
+       {"value": "34", "label": "API 34: Android 14"},
+       {"value": "35", "label": "API 35: Android 15"},
+       {"value": "36", "label": "API 36: Android 16"}
+     ]},
+    {"key": "version", "label": "Version", "type": "text", "default": "1.0", "required": true, "hint": "versionName, shown to users; versionCode starts at 1"},
+    {"key": "icon", "label": "App icon", "type": "image", "default": "", "placeholder": "Default Android launcher icon",
+     "hint": "PNG, SVG or JPG, 512×512 or larger, with a transparent background. Becomes the adaptive icon's foreground (on white) and the legacy square and round icons."}
+  ],
+  "when": {
+    "local.properties": "androidSdkDir",
+    "app/src/main/res/mipmap-anydpi": "minSdk>=26",
+    "app/src/main/res/mipmap-anydpi-v26": "minSdk<26",
+    "app/src/main/res/drawable/ic_launcher_background.xml": "!icon",
+    "app/src/main/res/drawable/ic_launcher_foreground.xml": "!icon",
+    "app/src/main/res/values/colors.xml": "icon",
+    "app/src/main/res/mipmap-mdpi": "!icon",
+    "app/src/main/res/mipmap-hdpi": "!icon",
+    "app/src/main/res/mipmap-xhdpi": "!icon",
+    "app/src/main/res/mipmap-xxhdpi": "!icon",
+    "app/src/main/res/mipmap-xxxhdpi": "!icon"
+  },
+  "imageOutputs": {
+    "icon": [
+      {"when": "icon", "path": "app/src/main/res/mipmap-mdpi/ic_launcher.png", "format": "png", "size": 48},
+      {"when": "icon", "path": "app/src/main/res/mipmap-hdpi/ic_launcher.png", "format": "png", "size": 72},
+      {"when": "icon", "path": "app/src/main/res/mipmap-xhdpi/ic_launcher.png", "format": "png", "size": 96},
+      {"when": "icon", "path": "app/src/main/res/mipmap-xxhdpi/ic_launcher.png", "format": "png", "size": 144},
+      {"when": "icon", "path": "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png", "format": "png", "size": 192},
+      {"when": "icon", "path": "app/src/main/res/mipmap-mdpi/ic_launcher_round.png", "format": "png", "size": 48, "shape": "circle"},
+      {"when": "icon", "path": "app/src/main/res/mipmap-hdpi/ic_launcher_round.png", "format": "png", "size": 72, "shape": "circle"},
+      {"when": "icon", "path": "app/src/main/res/mipmap-xhdpi/ic_launcher_round.png", "format": "png", "size": 96, "shape": "circle"},
+      {"when": "icon", "path": "app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png", "format": "png", "size": 144, "shape": "circle"},
+      {"when": "icon", "path": "app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png", "format": "png", "size": 192, "shape": "circle"},
+      {"when": "icon", "path": "app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png", "format": "png", "size": 108, "inset": 0.1667},
+      {"when": "icon", "path": "app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png", "format": "png", "size": 162, "inset": 0.1667},
+      {"when": "icon", "path": "app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png", "format": "png", "size": 216, "inset": 0.1667},
+      {"when": "icon", "path": "app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png", "format": "png", "size": 324, "inset": 0.1667},
+      {"when": "icon", "path": "app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png", "format": "png", "size": 432, "inset": 0.1667}
+    ]
+  },
+  "executable": ["gradlew"],
+  "openFiles": ["app/src/main/java/{{packagePath}}/MainActivity.kt"]
+}

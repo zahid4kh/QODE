@@ -1,6 +1,8 @@
 #include "ProjectTemplates.h"
+#include "android/AndroidSdk.h"
 #include "platform/Platform.h"
 
+#include <QBrush>
 #include <QBuffer>
 #include <QByteArray>
 #include <QColor>
@@ -17,6 +19,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLinearGradient>
+#include <QPointF>
+#include <QRectF>
+#include <QSizeF>
 #include <QPainter>
 #include <QProcess>
 #include <QRegularExpression>
@@ -41,12 +46,22 @@ bool truthy(const QString &v)
     return !v.isEmpty() && v != QLatin1String("false") && v != QLatin1String("0");
 }
 
-// "key" (set), "!key", "key=value", "!key=value".
+// "key" (set), "!key", "key=value", "!key=value", and numeric comparisons "key>=26", "key<31", "key>N", "key<=N" (a
+// value that is not a number fails them).
 bool condition(const ProjectTemplates::Values &vars, QString expr)
 {
     const bool negate = expr.startsWith(QLatin1Char('!'));
     if (negate)
         expr.remove(0, 1);
+    static const QRegularExpression compare(QStringLiteral(R"(^(\w+)(>=|<=|>|<)(-?\d+)$)"));
+    if (const auto m = compare.match(expr); m.hasMatch()) {
+        bool ok = false;
+        const int have = vars.value(m.captured(1)).toInt(&ok), want = m.captured(3).toInt();
+        const QString op = m.captured(2);
+        const bool on = ok && (op == QLatin1String(">=") ? have >= want : op == QLatin1String("<=") ? have <= want
+                               : op == QLatin1String(">") ? have > want : have < want);
+        return on != negate;
+    }
     const int eq = expr.indexOf(QLatin1Char('='));
     const bool on = eq < 0 ? truthy(vars.value(expr)) : vars.value(expr.left(eq)) == expr.mid(eq + 1);
     return on != negate;
@@ -64,7 +79,8 @@ bool conditions(const ProjectTemplates::Values &vars, const QString &exprs)
 bool isBinaryName(const QString &name)
 {
     static const QSet<QString> bin = {QStringLiteral("jar"), QStringLiteral("png"), QStringLiteral("ico"), QStringLiteral("icns"),
-                                      QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("gif"), QStringLiteral("zip")};
+                                      QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("gif"), QStringLiteral("zip"),
+                                      QStringLiteral("webp")};
     return bin.contains(QFileInfo(name).suffix().toLower());
 }
 
@@ -121,6 +137,18 @@ ProjectTemplates::Values withBuiltins(const ProjectTemplates::Values &in)
     // Python: the interpreter of a .venv made by the template (root-relative) and the system command.
     v.insert(QStringLiteral("venvPython"), QStringLiteral(".venv/") + Platform::venvBinDir() + QStringLiteral("/python") + Platform::exeSuffix());
     v.insert(QStringLiteral("pythonCommand"), Platform::pythonCommand());
+    // Android: the app name as a string resource (XML and aapt escapes), and the SDK as a local.properties value
+    // (empty without an SDK, so "when" can leave local.properties out).
+    QString res = v.value(QStringLiteral("appName"));
+    res.replace(QLatin1Char('&'), QStringLiteral("&amp;")).replace(QLatin1Char('<'), QStringLiteral("&lt;"));
+    res.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('\''), QStringLiteral("\\'")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    if (res.startsWith(QLatin1Char('@')) || res.startsWith(QLatin1Char('?')))
+        res.prepend(QLatin1Char('\\'));
+    v.insert(QStringLiteral("appNameRes"), res);
+    if (!v.contains(QStringLiteral("androidSdkDir"))) {
+        const QString sdk = AndroidSdk::root();
+        v.insert(QStringLiteral("androidSdkDir"), sdk.isEmpty() ? QString() : AndroidSdk::propertiesValue(sdk));
+    }
     const QMap<QString, QString> platform = Platform::templateValues();
     for (auto it = platform.begin(); it != platform.end(); ++it)
         if (!v.contains(it.key()))
@@ -182,7 +210,7 @@ bool wanted(const ProjectTemplates::Template &t, const QString &rel, const Proje
 // Renders one text file: conditional line blocks, then placeholders. False (with `error`) on an unbalanced block.
 bool renderFile(const QString &text, const ProjectTemplates::Values &vars, QString *out, QString *error, QStringList *missing)
 {
-    static const QRegularExpression ifRe(QStringLiteral(R"(^\s*\{\{#if\s+(!?\w+(?:=[\w.+-]+)?)\}\}\s*$)"));
+    static const QRegularExpression ifRe(QStringLiteral(R"(^\s*\{\{#if\s+(!?\w+(?:(?:=|>=|<=|>|<)[\w.+-]+)?(?:,!?\w+(?:(?:=|>=|<=|>|<)[\w.+-]+)?)*)\}\}\s*$)"));
     static const QRegularExpression endRe(QStringLiteral(R"(^\s*\{\{/if\}\}\s*$)"));
     const QStringList lines = text.split(QLatin1Char('\n'));
     QStringList result;
@@ -191,13 +219,13 @@ bool renderFile(const QString &text, const ProjectTemplates::Values &vars, QStri
     for (const QString &line : lines) {
         const auto im = ifRe.match(line);
         if (im.hasMatch()) {
-            QString key = im.captured(1);
-            if (key.startsWith(QLatin1Char('!')))
-                key.remove(0, 1);
-            key = key.left(key.indexOf(QLatin1Char('=')) < 0 ? key.size() : key.indexOf(QLatin1Char('=')));
-            if (!vars.contains(key) && missing && !missing->contains(key))
-                missing->append(key);
-            const bool on = condition(vars, im.captured(1));
+            static const QRegularExpression keyRe(QStringLiteral(R"(^!?(\w+))"));
+            for (const QString &part : im.captured(1).split(QLatin1Char(','))) {
+                const QString key = keyRe.match(part).captured(1);
+                if (!vars.contains(key) && missing && !missing->contains(key))
+                    missing->append(key);
+            }
+            const bool on = conditions(vars, im.captured(1));
             stack.append(active);
             active = active && on;
             continue;
@@ -324,6 +352,30 @@ QImage squared(const QImage &src, int size)
     QPainter p(&canvas);
     p.drawImage((size - s.width()) / 2, (size - s.height()) / 2, s);
     return canvas;
+}
+
+// `img` centred on a transparent size x size canvas.
+QImage framed(const QImage &img, int size)
+{
+    QImage canvas(size, size, QImage::Format_ARGB32);
+    canvas.fill(Qt::transparent);
+    QPainter p(&canvas);
+    p.drawImage((size - img.width()) / 2, (size - img.height()) / 2, img);
+    return canvas;
+}
+
+// The square `img` cut to the circle it encloses (antialiased edge).
+QImage circled(const QImage &img)
+{
+    QImage out(img.size(), QImage::Format_ARGB32);
+    out.fill(Qt::transparent);
+    QPainter p(&out);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QBrush(img));
+    p.drawEllipse(QRectF(QPointF(0, 0), QSizeF(img.size())));
+    return out;
 }
 
 QByteArray pngBytes(const QImage &img)
@@ -457,8 +509,16 @@ const QList<ProjectTemplates::Template> &ProjectTemplates::all()
                 op.def = oo.value(QStringLiteral("default")).toString();
                 op.hint = oo.value(QStringLiteral("hint")).toString();
                 op.required = oo.value(QStringLiteral("required")).toBool();
-                for (const QJsonValue &c : oo.value(QStringLiteral("choices")).toArray())
-                    op.choices << c.toString();
+                for (const QJsonValue &c : oo.value(QStringLiteral("choices")).toArray()) {
+                    if (c.isObject()) {
+                        op.choices << c.toObject().value(QStringLiteral("value")).toString();
+                        op.choiceLabels << c.toObject().value(QStringLiteral("label")).toString();
+                    } else {
+                        op.choices << c.toString();
+                        op.choiceLabels << QString();
+                    }
+                }
+                op.placeholder = oo.value(QStringLiteral("placeholder")).toString();
                 t.options.append(op);
             }
             const QJsonObject images = o.value(QStringLiteral("imageOutputs")).toObject();
@@ -472,6 +532,9 @@ const QList<ProjectTemplates::Template> &ProjectTemplates::all()
                     io.size = oo.value(QStringLiteral("size")).toInt();
                     for (const QJsonValue &s : oo.value(QStringLiteral("sizes")).toArray())
                         io.sizes << s.toInt();
+                    io.when = oo.value(QStringLiteral("when")).toString();
+                    io.shape = oo.value(QStringLiteral("shape")).toString();
+                    io.inset = oo.value(QStringLiteral("inset")).toDouble();
                     outs.append(io);
                 }
                 t.imageOutputs.insert(it.key(), outs);
@@ -648,10 +711,16 @@ ProjectTemplates::Result ProjectTemplates::instantiate(const Template &t, const 
         if (master.isNull())
             return fail(QStringLiteral("Could not read the icon %1.").arg(source));
         for (const ImageOutput &o : it.value()) {
+            if (!o.when.isEmpty() && !conditions(vars, o.when))
+                continue;
             QString rel = substitute(o.path, vars, nullptr);
             QByteArray data;
             if (o.format == QLatin1String("png")) {
-                data = pngBytes(squared(master, o.size));
+                const int margin = qBound(0, qRound(o.size * o.inset), o.size / 2 - 1);
+                QImage img = margin > 0 ? framed(squared(master, o.size - 2 * margin), o.size) : squared(master, o.size);
+                if (o.shape == QLatin1String("circle"))
+                    img = circled(img);
+                data = pngBytes(img);
             } else if (o.format == QLatin1String("ico")) {
                 data = icoBytes(master, o.sizes);
             } else if (o.format == QLatin1String("copy")) {

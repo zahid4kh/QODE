@@ -1,5 +1,6 @@
 #include "NewProjectDialog.h"
 
+#include "android/AndroidSdk.h"
 #include "dialogs/FileDialogs.h"
 #include "filesystem/FileManager.h"
 #include "lsp/LspServers.h"
@@ -31,6 +32,8 @@
 #include <QStandardPaths>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace {
 const int kIdRole = Qt::UserRole;
@@ -233,7 +236,7 @@ ProjectTemplates::Values NewProjectDialog::values() const
         if (auto *c = qobject_cast<QCheckBox *>(w))
             v.insert(o.key, c->isChecked() ? QStringLiteral("true") : QStringLiteral("false"));
         else if (auto *b = qobject_cast<QComboBox *>(w))
-            v.insert(o.key, b->currentText());
+            v.insert(o.key, b->currentData().toString());
         else if (auto *e = qobject_cast<QLineEdit *>(w))
             v.insert(o.key, e->text().trimmed());
         else if (auto *e2 = w->findChild<QLineEdit *>()) // image: path field next to its buttons
@@ -269,8 +272,9 @@ QWidget *NewProjectDialog::makeField(const ProjectTemplates::Option &o)
         field = c;
     } else if (o.type == QLatin1String("choice")) {
         auto *b = new QComboBox(this);
-        b->addItems(o.choices);
-        b->setCurrentText(o.def);
+        for (int i = 0; i < o.choices.size(); ++i) // the value as item data, shown as its label when it has one
+            b->addItem(o.choiceLabels.value(i).isEmpty() ? o.choices.at(i) : o.choiceLabels.at(i), o.choices.at(i));
+        b->setCurrentIndex(qMax(0, b->findData(o.def)));
         connect(b, &QComboBox::currentTextChanged, this, &NewProjectDialog::validate);
         field = b;
     } else if (o.type == QLatin1String("image")) {
@@ -281,7 +285,7 @@ QWidget *NewProjectDialog::makeField(const ProjectTemplates::Option &o)
         preview->setFixedSize(40, 40);
         preview->setAlignment(Qt::AlignCenter);
         auto *edit = new QLineEdit(host);
-        edit->setPlaceholderText(tr("Default icon (first letter of the app name)"));
+        edit->setPlaceholderText(o.placeholder.isEmpty() ? tr("Default icon (first letter of the app name)") : o.placeholder);
         auto *browse = new QPushButton(tr("Browse…"), host);
         browse->setAutoDefault(false);
         auto *clear = new QPushButton(tr("Clear"), host);
@@ -301,6 +305,8 @@ QWidget *NewProjectDialog::makeField(const ProjectTemplates::Option &o)
     } else {
         auto *e = new QLineEdit(this);
         e->setText(o.def);
+        if (!o.placeholder.isEmpty())
+            e->setPlaceholderText(o.placeholder);
         connect(e, &QLineEdit::textEdited, this, [this, key = o.key] { m_edited.insert(key); });
         connect(e, &QLineEdit::textChanged, this, [this] {
             if (!m_updating) {
@@ -494,6 +500,7 @@ void NewProjectDialog::updateRequirements()
             static const QRegularExpression jdk(QStringLiteral(R"(^jdk(\d+)$)"));
             static const QRegularExpression pyRe(QStringLiteral(R"(^python(\d+)\.(\d+)$)")); // python3.10 = Python 3.10 or newer
             static const QRegularExpression rustRe(QStringLiteral(R"(^rust(\d+)\.(\d+)$)"));  // rust1.85 = Rust 1.85 or newer
+            static const QRegularExpression androidRe(QStringLiteral(R"(^android-sdk(\d*)$)")); // android-sdk37 = SDK + API 37
             const auto m = jdk.match(req);
             if (m.hasMatch()) {
                 const int need = m.captured(1).toInt();
@@ -557,6 +564,24 @@ void NewProjectDialog::updateRequirements()
                 else if (!windows && QStandardPaths::findExecutable(QStringLiteral("cc")).isEmpty())
                     warnings << tr("Rust needs a C linker (cc) to build programs and none was found (for example: sudo apt install "
                                    "build-essential). The project is still created.");
+            } else if (const auto am = androidRe.match(ProjectTemplates::expand(*t, req, vals)); am.hasMatch()) {
+                // android-sdk37 (or android-sdk{{androidCompileSdk}}): an Android SDK with the platform the build
+                // compiles against.
+                const QString api = am.captured(1);
+                const QString sdk = AndroidSdk::root();
+                if (sdk.isEmpty()) {
+                    warnings << tr("No Android SDK was found. Gradle needs one to build the app: install Android Studio (its setup "
+                                   "downloads the SDK), or set ANDROID_HOME to an SDK folder. The project is still created.");
+                } else {
+                    found << tr("Android SDK (%1)").arg(FileManager::displayPath(sdk));
+                    const QStringList platforms = QDir(sdk + QStringLiteral("/platforms")).entryList({QStringLiteral("android-*")}, QDir::Dirs);
+                    const bool has = std::any_of(platforms.cbegin(), platforms.cend(), [&api](const QString &p) {
+                        return p == QStringLiteral("android-") + api || p.startsWith(QStringLiteral("android-%1.").arg(api));
+                    });
+                    if (!api.isEmpty() && !has)
+                        warnings << tr("The SDK has no Android API %1 platform, which this project compiles against. Install it with "
+                                       "Android Studio's SDK Manager or: sdkmanager \"platforms;android-%1\". The project is still created.").arg(api);
+                }
             } else if (req.startsWith(QLatin1String("tool:"))) {
                 const QString tool = ProjectTemplates::expand(*t, req.mid(5), vals);
                 const bool found = tool == QLatin1String("msvc") ? Platform::hasMsvc() : !QStandardPaths::findExecutable(tool).isEmpty();

@@ -290,6 +290,10 @@ QStringList languageServerDirs();
 // folder cannot be read reliably); the terminal gets it from its shell integration instead.
 QString processCwd(qint64 pid);
 
+// True while process `pid` exists (a detached program QODE started, such as an Android emulator). Unix: kill(pid, 0).
+// Windows: OpenProcess + GetExitCodeProcess.
+bool processAlive(qint64 pid);
+
 // True while the terminal shell `pid` itself owns its terminal (it is at its prompt), not a program it started.
 // Unix: the shell's process group is the terminal's foreground group (/proc). Windows: the shell has no child process.
 bool shellInForeground(qint64 pid);

@@ -2,6 +2,7 @@
 #include "android/AndroidAppDebug.h"
 #include "android/AndroidBar.h"
 #include "android/AndroidDevices.h"
+#include "android/AndroidEmulators.h"
 #include "android/AndroidProject.h"
 #include "android/AndroidRunner.h"
 #include "android/Logcat.h"
@@ -421,8 +422,9 @@ QString testVariantOf(const AndroidProject::Module &m, const QString &variant)
 void MainWindow::setupAndroidBar(QToolBar *tb)
 {
     m_androidDevices = new AndroidDevices(this);
+    m_androidEmulators = new AndroidEmulators(this);
     m_androidDebug = new AndroidAppDebug(this);
-    m_androidBar = new AndroidBar(m_androidDevices, this);
+    m_androidBar = new AndroidBar(m_androidDevices, m_androidEmulators, this);
     m_androidBarAct = tb->addWidget(m_androidBar);
     m_androidBarAct->setVisible(false);
     connect(m_androidBar, &AndroidBar::runRequested, this, [this] {
@@ -448,6 +450,31 @@ void MainWindow::setupAndroidBar(QToolBar *tb)
     });
     connect(m_androidBar, &AndroidBar::revealRequested, this, [](const QString &path) { FileManager::revealInFileManager(path); });
     connect(m_androidBar, &AndroidBar::sdkRequested, this, &MainWindow::showAndroidSdk);
+    connect(m_androidBar, &AndroidBar::deviceActionRequested, this,
+            [this](AndroidBar::DeviceAction action, const QString &serial) { androidDeviceAction(int(action), serial); });
+    connect(m_androidBar, &AndroidBar::emulatorRequested, this, &MainWindow::startAndroidEmulator);
+    connect(m_androidEmulators, &AndroidEmulators::failed, this, [this](const QString &avd, const QString &message) {
+        if (m_androidPendingAvd == avd)
+            m_androidPendingAvd.clear();
+        statusBar()->showMessage(tr("The %1 emulator did not start: %2 (its output: %3)")
+                                     .arg(QString(avd).replace(QLatin1Char('_'), QLatin1Char(' ')), message,
+                                          QDir::toNativeSeparators(AndroidEmulators::logFile(avd))),
+                                 20000);
+    });
+    // An emulator that adb lists has started; the one started from the menu becomes the device in use.
+    connect(m_androidDevices, &AndroidDevices::changed, this, [this] {
+        for (const AndroidDevices::Device &d : m_androidDevices->devices()) {
+            if (!d.emulator || d.avd.isEmpty())
+                continue;
+            m_androidEmulators->appeared(d.avd);
+            if (d.avd == m_androidPendingAvd) {
+                m_androidPendingAvd.clear();
+                SettingsManager::instance().setAndroidDevice(d.serial);
+                m_androidBar->setDevice(d.serial);
+                updateAndroidLogcat();
+            }
+        }
+    });
     m_androidBar->setOutputs([this] { return androidOutputs(); });
     connect(m_androidBar, &AndroidBar::logcatRequested, this, &MainWindow::toggleLogcat);
     connect(m_androidBar, &AndroidBar::liveToggled, this, [this](bool on) {
@@ -549,12 +576,15 @@ void MainWindow::updateAndroidBar(const QString &root)
         m_androidBar->setTargets(modules, m->path, p.variants(), variant);
         m_androidBar->setDevice(SettingsManager::instance().androidDevice());
         m_androidBar->setLive(SettingsManager::instance().androidLive());
-        m_androidDevices->setAdb(AndroidSdk::tool(AndroidSdk::root(root), QStringLiteral("adb")));
+        const QString sdk = AndroidSdk::root(root);
+        m_androidDevices->setAdb(AndroidSdk::tool(sdk, QStringLiteral("adb")));
+        m_androidEmulators->setEmulator(AndroidSdk::tool(sdk, QStringLiteral("emulator")));
         m_androidAppId = m->applicationIdOf(variant);
         if (m_logcatPanel)
             m_logcatPanel->logcat()->setApp(m_androidAppId);
     } else {
         m_androidDevices->setAdb(QString());
+        m_androidEmulators->setEmulator(QString());
         m_androidAppId.clear();
         if (m_androidRunner->isRunning())
             m_androidRunner->stop(); // another project: its live reload ends
@@ -659,6 +689,15 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
             statusBar()->showMessage(m_androidDevices->error(), 8000);
             return;
         }
+        if (d && (d->booting || (d->emulator && d->state == QLatin1String("offline")))) {
+            // An emulator that just came up (or a phone after a reboot): installing fails until Android has started.
+            statusBar()->showMessage(tr("Waiting for %1 to finish starting…").arg(d->label()), 180000);
+            m_androidDevices->whenBooted(d->serial, [this, then] {
+                statusBar()->clearMessage();
+                withAndroidTarget(true, then);
+            });
+            return;
+        }
         if (d && !d->online()) {
             statusBar()->showMessage(d->state == QLatin1String("unauthorized")
                                          ? tr("%1: allow USB debugging on the device (unlock it and accept the prompt)").arg(d->label())
@@ -688,6 +727,14 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
                 return;
             }
             d = m_androidDevices->find(online.first().serial);
+        }
+        if (d->booting) {
+            statusBar()->showMessage(tr("Waiting for %1 to finish starting…").arg(d->label()), 180000);
+            m_androidDevices->whenBooted(d->serial, [this, then] {
+                statusBar()->clearMessage();
+                withAndroidTarget(true, then);
+            });
+            return;
         }
         t.serial = d->serial;
         t.deviceLabel = d->label();

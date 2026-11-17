@@ -1,0 +1,213 @@
+// The Android bar's device menu: actions on the device in use and the SDK's emulators (see dev-docs/android.md).
+
+#include "MainWindow.h"
+#include "android/AndroidBar.h"
+#include "android/AndroidDevices.h"
+#include "android/AndroidEmulators.h"
+#include "android/AndroidRunner.h"
+#include "dialogs/FileDialogs.h"
+#include "jvm/JvmTools.h"
+#include "platform/AppPaths.h"
+#include "platform/Platform.h"
+#include "project/ProjectManager.h"
+#include "settings/SettingsManager.h"
+#include "terminal/TerminalPanel.h"
+
+#include <QClipboard>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
+#include <QMessageBox>
+#include <QProcess>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QStatusBar>
+#include <QTimer>
+
+#include <memory>
+
+namespace {
+
+// adb's answer to install / uninstall / pm clear: "Success", else its last line ("Failure [DELETE_FAILED_INTERNAL_ERROR]").
+bool adbSucceeded(int code, const QString &out)
+{
+    return code == 0 && out.contains(QLatin1String("Success"));
+}
+
+QString lastLine(const QString &out)
+{
+    const QString line = out.section(QLatin1Char('\n'), -1).trimmed();
+    return line.isEmpty() ? QCoreApplication::translate("MainWindow", "adb did not answer") : line;
+}
+
+} // namespace
+
+void MainWindow::androidDeviceAction(int actionValue, const QString &serial)
+{
+    const auto action = AndroidBar::DeviceAction(actionValue);
+    const AndroidDevices::Device *d = m_androidDevices->find(serial);
+    if (!d || !d->online()) {
+        statusBar()->showMessage(tr("%1 is not connected").arg(serial), 6000);
+        return;
+    }
+    const QString label = d->label();
+    const QString adb = m_androidDevices->adb();
+    const QString appId = m_androidAppId;
+    auto needApp = [this]() {
+        if (!m_androidAppId.isEmpty())
+            return true;
+        statusBar()->showMessage(tr("No application id found: set applicationId or namespace in the app's build file"), 8000);
+        return false;
+    };
+    auto confirm = [this](const QString &title, const QString &text, const QString &button) {
+        QMessageBox box(QMessageBox::Question, title, text, QMessageBox::Cancel, this);
+        QPushButton *yes = box.addButton(button, QMessageBox::AcceptRole);
+        box.setDefaultButton(QMessageBox::Cancel);
+        box.exec();
+        return box.clickedButton() == yes;
+    };
+
+    switch (action) {
+    case AndroidBar::DeviceAction::InstallApk: {
+        const QStringList built = androidOutputs();
+        QString dir = m_projects->hasProject() ? m_projects->root() : QDir::homePath();
+        for (const QString &f : built)
+            if (f.endsWith(QLatin1String(".apk"))) {
+                dir = QFileInfo(f).absolutePath();
+                break;
+            }
+        const QString apk = FileDialogs::getOpenFileName(this, tr("Install APK on %1").arg(label), dir, tr("Android packages (*.apk)"));
+        if (apk.isEmpty())
+            return;
+        const QString name = QFileInfo(apk).fileName();
+        statusBar()->showMessage(tr("Installing %1 on %2…").arg(name, label));
+        // --user current: only for the user in front, not a work profile or Samsung's Secure Folder (as Run does).
+        AndroidDevices::run(
+            this, adb, {QStringLiteral("-s"), serial, QStringLiteral("install"), QStringLiteral("-r"), QStringLiteral("-t"), QStringLiteral("--user"), QStringLiteral("current"), apk},
+            [this, name, label](int code, const QString &out) {
+                statusBar()->showMessage(adbSucceeded(code, out) ? tr("Installed %1 on %2").arg(name, label)
+                                                                 : tr("Could not install %1: %2").arg(name, lastLine(out)),
+                                         adbSucceeded(code, out) ? 6000 : 15000);
+            },
+            300000);
+        return;
+    }
+    case AndroidBar::DeviceAction::Uninstall:
+        if (!needApp()
+            || !confirm(tr("Uninstall the App"),
+                        tr("Uninstall %1 from %2?\n\nIts data on the device is deleted too (for every user of the device, Secure Folder and work "
+                           "profile included).")
+                            .arg(appId, label),
+                        tr("Uninstall")))
+            return;
+        if (m_androidRunner && m_androidRunner->isLive())
+            stopAndroid(); // live reload would install it again on the next save
+        AndroidDevices::run(this, adb, {QStringLiteral("-s"), serial, QStringLiteral("uninstall"), appId}, [this, appId, label](int code, const QString &out) {
+            statusBar()->showMessage(adbSucceeded(code, out) ? tr("Uninstalled %1 from %2").arg(appId, label)
+                                     : out.contains(QLatin1String("DELETE_FAILED_INTERNAL_ERROR")) || out.contains(QLatin1String("Unknown package"))
+                                         ? tr("%1 is not installed on %2").arg(appId, label)
+                                         : tr("Could not uninstall %1: %2").arg(appId, lastLine(out)),
+                                     8000);
+            pollAndroidApp();
+        });
+        return;
+    case AndroidBar::DeviceAction::ClearData:
+        if (!needApp()
+            || !confirm(tr("Clear App Data"),
+                        tr("Delete the data and cache of %1 on %2?\n\nThe app starts as freshly installed: settings, databases, files and "
+                           "sign-ins are gone.")
+                            .arg(appId, label),
+                        tr("Clear Data")))
+            return;
+        AndroidDevices::run(this, adb, {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("pm"), QStringLiteral("clear"), appId},
+                            [this, appId, label](int code, const QString &out) {
+                                statusBar()->showMessage(adbSucceeded(code, out) ? tr("Cleared the data of %1 on %2").arg(appId, label)
+                                                                                 : tr("Could not clear the data of %1: %2").arg(appId, lastLine(out)),
+                                                         8000);
+                                pollAndroidApp(); // pm clear also stops the app
+                            });
+        return;
+    case AndroidBar::DeviceAction::Screenshot:
+        takeAndroidScreenshot(serial, label);
+        return;
+    case AndroidBar::DeviceAction::Shell:
+        showTerminal();
+        m_terminal->newSession();
+        m_terminal->runCommand(QStringLiteral("%1 -s %2 shell").arg(JvmTools::shellQuote(adb), JvmTools::shellQuote(serial)));
+        m_terminal->focusTerminal();
+        return;
+    case AndroidBar::DeviceAction::Reboot:
+        if (!confirm(tr("Reboot"), tr("Restart %1?").arg(label), tr("Reboot")))
+            return;
+        AndroidDevices::run(this, adb, {QStringLiteral("-s"), serial, QStringLiteral("reboot")}, [this, label](int code, const QString &out) {
+            statusBar()->showMessage(code == 0 ? tr("%1 is restarting").arg(label) : tr("Could not restart %1: %2").arg(label, lastLine(out)), 8000);
+        });
+        return;
+    case AndroidBar::DeviceAction::StopEmulator:
+        AndroidDevices::run(this, adb, {QStringLiteral("-s"), serial, QStringLiteral("emu"), QStringLiteral("kill")}, [this, label](int code, const QString &out) {
+            statusBar()->showMessage(code == 0 ? tr("Stopping the %1 emulator").arg(label) : tr("Could not stop %1: %2").arg(label, lastLine(out)), 6000);
+            m_androidDevices->refresh();
+        });
+        return;
+    }
+}
+
+void MainWindow::startAndroidEmulator(const QString &avd)
+{
+    m_androidPendingAvd = avd;
+    m_androidEmulators->start(avd);
+    if (m_androidEmulators->isStarting(avd))
+        statusBar()->showMessage(tr("Starting the %1 emulator: Run uses it once it is up").arg(QString(avd).replace(QLatin1Char('_'), QLatin1Char(' '))),
+                                 15000);
+}
+
+void MainWindow::takeAndroidScreenshot(const QString &serial, const QString &label)
+{
+    // Kept in QODE's cache (the media panel's Show in Folder finds it); the newest 30 stay.
+    const QString dir = AppPaths::cache(QStringLiteral("android/screenshots"));
+    QDir().mkpath(dir);
+    QString base = label;
+    base.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]+")), QStringLiteral("-"));
+    const QString file = QStringLiteral("%1/%2-%3.png").arg(dir, base, QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+
+    auto *p = new QProcess(this);
+    p->setStandardOutputFile(file);
+    Platform::setCommand(p, m_androidDevices->adb(), {QStringLiteral("-s"), serial, QStringLiteral("exec-out"), QStringLiteral("screencap"), QStringLiteral("-p")});
+    auto done = std::make_shared<bool>(false);
+    auto finish = [this, p, file, label, dir, done](bool ok) {
+        if (std::exchange(*done, true))
+            return;
+        const QString err = Platform::decodeOutput(p->readAllStandardError()).trimmed();
+        p->deleteLater();
+        QFile f(file);
+        const bool png = ok && f.open(QIODevice::ReadOnly) && f.read(4) == QByteArray("\x89PNG", 4);
+        f.close();
+        if (!png) {
+            QFile::remove(file);
+            statusBar()->showMessage(tr("No screenshot of %1: %2").arg(label, err.isEmpty() ? tr("adb gave no picture") : err.section(QLatin1Char('\n'), -1)),
+                                     10000);
+            return;
+        }
+        const QFileInfoList shots = QDir(dir).entryInfoList({QStringLiteral("*.png")}, QDir::Files, QDir::Time);
+        for (int i = 30; i < shots.size(); ++i)
+            QFile::remove(shots.at(i).filePath());
+        showMedia(file);
+        QGuiApplication::clipboard()->setImage(QImage(file));
+        statusBar()->showMessage(tr("Screenshot of %1, also copied to the clipboard").arg(label), 6000);
+    };
+    connect(p, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus status) { finish(status == QProcess::NormalExit && code == 0); });
+    connect(p, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            finish(false);
+    });
+    QTimer::singleShot(20000, p, [p, finish] {
+        Platform::killTree(p);
+        finish(false);
+    });
+    statusBar()->showMessage(tr("Taking a screenshot of %1…").arg(label));
+    p->start();
+}

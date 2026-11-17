@@ -1456,6 +1456,19 @@ qint64 creationTime(DWORD pid)
 
 } // namespace
 
+bool Platform::processAlive(qint64 pid)
+{
+    if (pid <= 0)
+        return false;
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(pid));
+    if (!h)
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    DWORD code = 0;
+    const bool alive = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+    CloseHandle(h);
+    return alive;
+}
+
 bool Platform::shellInForeground(qint64 pid)
 {
     if (pid <= 0)

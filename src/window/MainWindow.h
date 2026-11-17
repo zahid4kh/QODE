@@ -41,6 +41,7 @@ class SpringPanel;
 class KtorBar;
 class AndroidBar;
 class AndroidDevices;
+class AndroidEmulators;
 class AndroidAppDebug;
 class AndroidRunner;
 class Logcat;
@@ -332,6 +333,12 @@ private:
     void updateAndroidLogcat(); // the log follows the device
     LogcatPanel *logcatPanel();
     void toggleLogcat();
+    // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.
+    void androidDeviceAction(int action, const QString &serial);
+    void startAndroidEmulator(const QString &avd);
+    void takeAndroidScreenshot(const QString &serial, const QString &label);
+    AndroidEmulators *m_androidEmulators = nullptr;
+    QString m_androidPendingAvd; // an emulator started from the menu: chosen as the device once adb lists it
     AndroidRunner *m_androidRunner = nullptr;
     ProblemScanner *m_androidProblems = nullptr;
     Logcat *m_logcat = nullptr;

@@ -1,6 +1,7 @@
 #include "android/AndroidBar.h"
 
 #include "android/AndroidDevices.h"
+#include "android/AndroidEmulators.h"
 #include "settings/Icons.h"
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
@@ -16,9 +17,9 @@
 #include <QMenu>
 #include <QToolButton>
 
-AndroidBar::AndroidBar(AndroidDevices *devices, QWidget *parent)
-    : QWidget(parent), m_devices(devices), m_moduleMenu(new QMenu(this)), m_variantMenu(new QMenu(this)), m_deviceMenu(new QMenu(this)),
-      m_outputsMenu(new QMenu(this))
+AndroidBar::AndroidBar(AndroidDevices *devices, AndroidEmulators *emulators, QWidget *parent)
+    : QWidget(parent), m_devices(devices), m_emulators(emulators), m_moduleMenu(new QMenu(this)), m_variantMenu(new QMenu(this)), m_deviceMenu(new QMenu(this)),
+      m_outputsMenu(new QMenu(this)), m_emulatorMenu(new QMenu(tr("Start Emulator"), this))
 {
     auto *l = new QHBoxLayout(this);
     l->setContentsMargins(4, 0, 4, 0);
@@ -108,6 +109,17 @@ AndroidBar::AndroidBar(AndroidDevices *devices, QWidget *parent)
         refresh();
         if (m_deviceMenu->isVisible())
             fillDeviceMenu();
+    });
+    // A submenu of the device menu kept across its refills, so an open one stays open while the AVDs are listed.
+    m_emulatorMenu->setToolTipsVisible(true);
+    Icons::bind(m_emulatorMenu->menuAction(), QStringLiteral(":/new-icons/tablet.svg"));
+    connect(m_emulatorMenu, &QMenu::aboutToShow, this, [this] {
+        fillEmulatorMenu();
+        m_emulators->refresh();
+    });
+    connect(m_emulators, &AndroidEmulators::changed, this, [this] {
+        if (m_emulatorMenu->isVisible())
+            fillEmulatorMenu();
     });
     connect(&SettingsManager::instance(), &SettingsManager::themeChanged, this, &AndroidBar::refresh);
     refresh();
@@ -203,10 +215,9 @@ void AndroidBar::refresh()
     m_variantBtn->setToolTip(tr("Build variant: %1").arg(m_variant));
 
     // The chosen device, else the only one online.
-    const AndroidDevices::Device *d = m_serial.isEmpty() ? nullptr : m_devices->find(m_serial);
+    const QString current = currentSerial();
+    const AndroidDevices::Device *d = current.isEmpty() ? nullptr : m_devices->find(current);
     const QList<AndroidDevices::Device> online = m_devices->online();
-    if (!d && m_serial.isEmpty() && online.size() == 1)
-        d = m_devices->find(online.first().serial);
     QString text, tip;
     bool warn = false;
     if (d) {
@@ -214,8 +225,10 @@ void AndroidBar::refresh()
         if (!d->online()) {
             text += QStringLiteral(" (%1)").arg(d->state);
             warn = true;
+        } else if (d->booting) {
+            text += tr(" (starting)");
         }
-        tip = tr("%1\nSerial: %2\nState: %3").arg(d->label(), d->serial, d->detail);
+        tip = tr("%1\nSerial: %2\nState: %3").arg(d->label(), d->serial, d->booting ? tr("starting Android") : d->detail);
     } else if (!m_serial.isEmpty()) {
         text = tr("%1 (not connected)").arg(m_serial);
         tip = tr("The chosen device %1 is not connected.").arg(m_serial);
@@ -238,6 +251,14 @@ void AndroidBar::refresh()
     m_deviceBtn->setStyleSheet(warn ? QStringLiteral("QToolButton { color: %1; }").arg(t.warning.name()) : QString());
 }
 
+QString AndroidBar::currentSerial() const
+{
+    if (!m_serial.isEmpty())
+        return m_devices->find(m_serial) ? m_serial : QString();
+    const QList<AndroidDevices::Device> online = m_devices->online();
+    return online.size() == 1 ? online.first().serial : QString();
+}
+
 void AndroidBar::fillDeviceMenu()
 {
     m_deviceMenu->clear();
@@ -252,6 +273,8 @@ void AndroidBar::fillDeviceMenu()
         a->setCheckable(true);
         a->setChecked(d.serial == m_serial);
         group->addAction(a);
+        if (d.booting)
+            a->setText(text + tr("  (starting)"));
         if (d.state == QLatin1String("unauthorized"))
             a->setToolTip(tr("Allow USB debugging on the device: unlock it and accept the prompt"));
         else if (d.state == QLatin1String("no permissions"))
@@ -270,6 +293,15 @@ void AndroidBar::fillDeviceMenu()
         none->setEnabled(false);
     }
     m_deviceMenu->addSeparator();
+    const QString current = currentSerial();
+    if (const AndroidDevices::Device *d = current.isEmpty() ? nullptr : m_devices->find(current); d && d->online()) {
+        fillDeviceActions(current);
+        m_deviceMenu->addSeparator();
+    }
+    if (!m_devices->adb().isEmpty()) {
+        m_deviceMenu->addMenu(m_emulatorMenu);
+        m_emulators->refresh(); // listed by the time the submenu opens
+    }
     if (!m_serial.isEmpty() && !m_devices->find(m_serial)) {
         QAction *forget = m_deviceMenu->addAction(tr("Forget %1").arg(m_serial));
         connect(forget, &QAction::triggered, this, [this] { emit deviceChosen(QString()); });
@@ -279,6 +311,74 @@ void AndroidBar::fillDeviceMenu()
     } else {
         QAction *hint = m_deviceMenu->addAction(tr("Phone: turn on Developer options > USB debugging, then plug it in"));
         hint->setEnabled(false);
+    }
+}
+
+void AndroidBar::fillDeviceActions(const QString &serial)
+{
+    const AndroidDevices::Device *d = m_devices->find(serial);
+    const QString name = d->label();
+    auto add = [this, serial](const QString &icon, const QString &text, const QString &tip, DeviceAction action) {
+        QAction *a = m_deviceMenu->addAction(text);
+        Icons::bind(a, icon);
+        a->setToolTip(tip);
+        connect(a, &QAction::triggered, this, [this, serial, action] { emit deviceActionRequested(action, serial); });
+        return a;
+    };
+    add(QStringLiteral(":/new-icons/package.svg"), tr("Install APK…"), tr("Install an APK file on %1").arg(name), DeviceAction::InstallApk);
+    add(QStringLiteral(":/new-icons/trash-2.svg"), tr("Uninstall the App"), tr("Remove the app and its data from %1").arg(name), DeviceAction::Uninstall);
+    add(QStringLiteral(":/new-icons/circle-x.svg"), tr("Clear App Data"), tr("Delete the app's data and cache on %1, as a fresh install").arg(name),
+        DeviceAction::ClearData);
+    add(QStringLiteral(":/new-icons/image.svg"), tr("Take Screenshot"), tr("A picture of %1's screen, opened in the media panel").arg(name),
+        DeviceAction::Screenshot);
+    add(QStringLiteral(":/new-icons/terminal.svg"), tr("Open Shell in Terminal"), tr("adb shell on %1 in a new terminal tab").arg(name),
+        DeviceAction::Shell);
+    add(QStringLiteral(":/new-icons/refresh-cw.svg"), tr("Reboot"), tr("Restart %1").arg(name), DeviceAction::Reboot);
+    if (d->emulator)
+        add(QStringLiteral(":/new-icons/square.svg"), tr("Stop Emulator"), tr("Close the %1 emulator").arg(name), DeviceAction::StopEmulator);
+}
+
+void AndroidBar::fillEmulatorMenu()
+{
+    QMenu *menu = m_emulatorMenu;
+    menu->clear();
+    if (m_emulators->emulator().isEmpty()) {
+        menu->addAction(m_emulators->error())->setEnabled(false);
+        connect(menu->addAction(tr("Android SDK…")), &QAction::triggered, this, &AndroidBar::sdkRequested);
+        return;
+    }
+    if (!m_emulators->listed()) {
+        menu->addAction(tr("Looking for virtual devices…"))->setEnabled(false);
+        return;
+    }
+    if (!m_emulators->error().isEmpty()) {
+        menu->addAction(m_emulators->error())->setEnabled(false);
+        return;
+    }
+    if (m_emulators->avds().isEmpty()) {
+        QAction *none = menu->addAction(tr("No virtual devices yet"));
+        none->setEnabled(false);
+        none->setToolTip(tr("Create one with Android Studio's Device Manager or avdmanager"));
+        return;
+    }
+    QStringList running;
+    for (const AndroidDevices::Device &d : m_devices->devices())
+        if (d.emulator && !d.avd.isEmpty())
+            running << d.avd;
+    for (const QString &avd : m_emulators->avds()) {
+        QString text = avd;
+        text.replace(QLatin1Char('_'), QLatin1Char(' '));
+        QAction *a = menu->addAction(text);
+        if (running.contains(avd)) {
+            a->setText(tr("%1  (running)").arg(text));
+            a->setEnabled(false);
+        } else if (m_emulators->isStarting(avd)) {
+            a->setText(tr("%1  (starting…)").arg(text));
+            a->setEnabled(false);
+        } else {
+            a->setToolTip(tr("Start the %1 emulator; it becomes the device Run uses").arg(text));
+            connect(a, &QAction::triggered, this, [this, avd] { emit emulatorRequested(avd); });
+        }
     }
 }
 

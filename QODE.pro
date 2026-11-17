@@ -176,6 +176,7 @@ SOURCES += \
     src/window/MainWindowFix.cpp \
     src/window/MainWindowJvm.cpp \
     src/window/MainWindowAndroid.cpp \
+    src/window/MainWindowAndroidDevices.cpp \
     src/window/MainWindowJvmEdit.cpp \
     src/window/MainWindowMaven.cpp \
     src/window/MainWindowUi.cpp \
@@ -199,6 +200,7 @@ SOURCES += \
     src/android/AndroidAppDebug.cpp \
     src/android/AndroidBar.cpp \
     src/android/AndroidDevices.cpp \
+    src/android/AndroidEmulators.cpp \
     src/android/AndroidSdkDialog.cpp \
     src/android/AndroidSdkInstaller.cpp \
     src/android/Logcat.cpp \
@@ -469,6 +471,7 @@ HEADERS += \
     src/android/AndroidAppDebug.h \
     src/android/AndroidBar.h \
     src/android/AndroidDevices.h \
+    src/android/AndroidEmulators.h \
     src/android/AndroidSdkDialog.h \
     src/android/AndroidSdkInstaller.h \
     src/android/Logcat.h \

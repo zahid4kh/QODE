@@ -1,13 +1,16 @@
 #include "android/AndroidDevices.h"
 
 #include "platform/Platform.h"
+#include "platform/ProcessTree.h"
 
+#include <QDateTime>
 #include <QFileInfo>
 #include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QTimer>
 
+#include <iterator>
 #include <memory>
 #include <utility>
 
@@ -25,15 +28,77 @@ AndroidDevices::AndroidDevices(QObject *parent)
     connect(m_timer, &QTimer::timeout, this, &AndroidDevices::refresh);
 }
 
+AndroidDevices::~AndroidDevices()
+{
+    stopTracking();
+}
+
+void AndroidDevices::startTracking()
+{
+    if (m_adb.isEmpty() || m_track || !m_timer->isActive())
+        return;
+    auto *p = new QProcess(this);
+    m_track = p;
+    p->setProcessChannelMode(QProcess::MergedChannels);
+    // Each report is the whole list, length-prefixed; listing again with -l (model, product) is simpler than reading it.
+    connect(p, &QProcess::readyRead, this, [this, p] {
+        p->readAll();
+        if (p != m_track)
+            return;
+        if (!m_tracking) {
+            m_tracking = true;
+            m_timer->setInterval(15000);
+        }
+        refresh();
+    });
+    auto ended = [this, p] {
+        if (p != m_track)
+            return;
+        m_track = nullptr;
+        p->deleteLater();
+        m_tracking = false;
+        m_timer->setInterval(3000);
+        const int gen = m_generation;
+        QTimer::singleShot(30000, this, [this, gen] {
+            if (gen == m_generation)
+                startTracking();
+        });
+    };
+    connect(p, &QProcess::finished, this, ended);
+    connect(p, &QProcess::errorOccurred, this, [ended](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            ended();
+    });
+    Platform::setCommand(p, m_adb, {QStringLiteral("track-devices")});
+    ProcessTree::track(p);
+    p->start();
+}
+
+void AndroidDevices::stopTracking()
+{
+    QProcess *p = std::exchange(m_track, nullptr);
+    m_tracking = false;
+    m_timer->setInterval(3000);
+    if (!p)
+        return;
+    p->disconnect(this);
+    p->kill();
+    p->waitForFinished(500);
+    p->deleteLater();
+}
+
 void AndroidDevices::setAdb(const QString &adb)
 {
     if (adb == m_adb)
         return;
     m_adb = adb;
     ++m_generation; // a listing of the previous adb is dropped
+    stopTracking();
     m_running = false;
+    m_again = false;
     m_listed = false;
     m_devices.clear();
+    m_boot.clear();
     m_error = adb.isEmpty() ? tr("adb not found: install Platform-Tools in Project > Android SDK…") : QString();
     if (adb.isEmpty()) {
         const QList<std::function<void()>> waiting = std::exchange(m_waiting, {});
@@ -41,8 +106,11 @@ void AndroidDevices::setAdb(const QString &adb)
             f();
     }
     emit changed();
-    if (m_timer->isActive())
+    bootChanged();
+    if (m_timer->isActive()) {
+        startTracking();
         refresh();
+    }
 }
 
 void AndroidDevices::setActive(bool active)
@@ -51,9 +119,11 @@ void AndroidDevices::setActive(bool active)
         return;
     if (active) {
         m_timer->start();
+        startTracking();
         refresh();
     } else {
         m_timer->stop();
+        stopTracking();
     }
 }
 
@@ -67,10 +137,71 @@ void AndroidDevices::whenListed(const std::function<void()> &then)
     refresh();
 }
 
+void AndroidDevices::whenBooted(const QString &serial, const std::function<void()> &then, int timeoutMs)
+{
+    const Device *d = find(serial);
+    const bool starting = d && (d->online() ? m_boot.value(serial, -1) != 1 : d->emulator && d->state == QLatin1String("offline"));
+    if (!starting) {
+        then();
+        return;
+    }
+    m_bootWaits << BootWait{serial, then, QDateTime::currentMSecsSinceEpoch() + timeoutMs};
+    QTimer::singleShot(timeoutMs + 50, this, &AndroidDevices::bootChanged);
+}
+
+void AndroidDevices::bootChanged()
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    QList<std::function<void()>> ready;
+    for (int i = m_bootWaits.size() - 1; i >= 0; --i) {
+        const BootWait &w = m_bootWaits.at(i);
+        // Offline for a moment while it starts (adbd restarts) is still starting: only gone, ready or too long ends it.
+        const Device *d = find(w.serial);
+        if (!d || (d->online() && m_boot.value(w.serial, -1) == 1) || now >= w.until) {
+            ready.prepend(w.then);
+            m_bootWaits.removeAt(i);
+        }
+    }
+    for (const auto &f : ready)
+        f();
+}
+
+void AndroidDevices::checkBoot(const QString &serial)
+{
+    if (!m_boot.contains(serial))
+        m_boot.insert(serial, 0);
+    const int gen = m_generation;
+    run(this, m_adb, {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("getprop"), QStringLiteral("sys.boot_completed")},
+        [this, serial, gen](int code, const QString &out) {
+            if (gen != m_generation || !m_boot.contains(serial))
+                return; // another adb, or the device went away meanwhile
+            const int state = code == 0 && out.trimmed() == QLatin1String("1") ? 1 : 2;
+            const bool was = m_boot.value(serial) == 2;
+            m_boot.insert(serial, state);
+            if (state == 2)
+                QTimer::singleShot(2000, this, [this, serial, gen] {
+                    if (gen == m_generation && m_boot.value(serial, -1) == 2)
+                        checkBoot(serial);
+                });
+            if (was != (state == 2)) {
+                for (Device &d : m_devices)
+                    if (d.serial == serial)
+                        d.booting = state == 2;
+                emit changed();
+            }
+            bootChanged();
+        },
+        5000);
+}
+
 void AndroidDevices::refresh()
 {
-    if (m_adb.isEmpty() || m_running)
+    if (m_adb.isEmpty())
         return;
+    if (m_running) {
+        m_again = true; // a change came in while listing: list once more after
+        return;
+    }
     m_running = true;
     const int gen = m_generation;
     run(this, m_adb, {QStringLiteral("devices"), QStringLiteral("-l")}, [this, gen](int code, const QString &out) {
@@ -78,6 +209,8 @@ void AndroidDevices::refresh()
             return;
         m_running = false;
         onListed(code, out);
+        if (std::exchange(m_again, false))
+            refresh();
     });
 }
 
@@ -92,6 +225,19 @@ void AndroidDevices::onListed(int code, const QString &out)
         m_error.clear();
         m_devices = parse(out);
         for (Device &d : m_devices) {
+            if (d.online()) {
+                if (!m_boot.contains(d.serial)) {
+                    m_boot.insert(d.serial, 0); // asked once it is listed (checkBoot)
+                    const int gen = m_generation;
+                    QTimer::singleShot(0, this, [this, serial = d.serial, gen] {
+                        if (gen == m_generation && m_boot.contains(serial))
+                            checkBoot(serial);
+                    });
+                }
+                d.booting = m_boot.value(d.serial) == 2;
+            }
+            if (d.emulator)
+                d.avd = m_avds.value(d.serial); // known from before: the name stays while it restarts (offline)
             if (!d.emulator || !d.online())
                 continue;
             if (m_avds.contains(d.serial)) {
@@ -116,12 +262,27 @@ void AndroidDevices::onListed(int code, const QString &out)
                 });
         }
     }
+    // An emulator serial that is gone may come back as another AVD (emulator-5554 is the first free port).
+    for (auto it = m_avds.begin(); it != m_avds.end();)
+        it = code == 0 && !find(it.key()) ? m_avds.erase(it) : std::next(it);
+    if (code != 0)
+        m_boot.clear();
+    else
+        for (auto it = m_boot.begin(); it != m_boot.end();) {
+            const Device *d = find(it.key());
+            if (!d || !d->online())
+                it = m_boot.erase(it); // asked again when it is back
+            else
+                ++it;
+        }
     m_listed = true;
     bool same = before.size() == m_devices.size() && errorBefore == m_error;
     for (int i = 0; same && i < before.size(); ++i)
-        same = before[i].serial == m_devices[i].serial && before[i].state == m_devices[i].state && before[i].avd == m_devices[i].avd;
+        same = before[i].serial == m_devices[i].serial && before[i].state == m_devices[i].state && before[i].avd == m_devices[i].avd &&
+               before[i].booting == m_devices[i].booting;
     if (!same)
         emit changed();
+    bootChanged();
     const QList<std::function<void()>> waiting = std::exchange(m_waiting, {});
     for (const auto &f : waiting)
         f();

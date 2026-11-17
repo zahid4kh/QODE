@@ -1,5 +1,5 @@
 {
-  "gradleVersion": "9.9.0",
+  "gradleVersion": "9.9.1",
   "kotlinVersion": "2.4.21",
   "composePluginVersion": "1.12.2",
   "coroutinesVersion": "1.11.0",

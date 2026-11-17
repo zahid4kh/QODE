@@ -2,6 +2,7 @@
 // functions, the package-vs-folder fix, the dependency manager, the project JDK, the version buttons in the status bar
 // and the task timings of the Gradle builds QODE starts.
 #include "MainWindow.h"
+#include "android/AndroidProject.h"
 #include "platform/AppPaths.h"
 
 #include "debug/DebugSession.h"
@@ -130,7 +131,7 @@ void MainWindow::setupJvm()
         if (isJvmSource(path))
             checkPackage(doc);
         if (LspManager::isJvmBuildFile(path) || path.endsWith(QLatin1String("libs.versions.toml"))
-            || path.endsWith(QLatin1String("gradle-wrapper.properties")))
+            || path.endsWith(QLatin1String("gradle-wrapper.properties")) || QFileInfo(path).fileName() == QLatin1String("local.properties"))
             updateJvmStatus();
     });
 
@@ -172,6 +173,10 @@ void MainWindow::setupJvm()
     m_kotlinBtn = button();
     m_javaBtn = button();
     m_buildToolBtn = button();
+    m_agpBtn = button();
+    m_androidApiBtn = button();
+    connect(m_agpBtn, &QToolButton::clicked, this, &MainWindow::agpClicked);
+    connect(m_androidApiBtn, &QToolButton::clicked, this, &MainWindow::showAndroidSdk);
     auto openFound = [this](const QString &file, int line) {
         if (file.isEmpty())
             return;
@@ -745,7 +750,13 @@ void MainWindow::updateJvmStatus()
         if (!needs.runner.isValid())
             tip << tr("No installed JDK runs it, so the Kotlin / Java servers cannot read the project either.");
     }
-    const bool warn = toolchainMissing || gradleBlocked;
+    // The Android Gradle plugin needs a newer JDK than Gradle itself (AGP 8 and 9: Java 17).
+    const AndroidProject android = AndroidProject::detect(root);
+    const int agpJava = android.isValid() ? Agp::minJava(android.agp().value) : 0;
+    const bool agpBlocked = used.isValid() && agpJava > 0 && used.major < agpJava;
+    if (agpBlocked)
+        tip << tr("The Android Gradle plugin %1 needs Java %2 or newer to run: builds fail on JDK %3.").arg(android.agp().value).arg(agpJava).arg(used.major);
+    const bool warn = toolchainMissing || gradleBlocked || agpBlocked;
     if (warn)
         javaText = QStringLiteral("⚠ ") + javaText;
     tip << (warn ? tr("Click to choose or download a JDK.") : tr("Click to choose the project JDK."));
@@ -758,6 +769,7 @@ void MainWindow::updateJvmStatus()
     m_buildToolBtn->setText(QStringLiteral("%1 %2").arg(v.maven ? QStringLiteral("Maven") : QStringLiteral("Gradle"), v.build.value));
     m_buildToolBtn->setIcon(Icons::tinted(v.maven ? QStringLiteral(":/new-icons/apachemaven.svg") : QStringLiteral(":/new-icons/gradle.svg"), t.number));
     m_buildToolBtn->setToolTip(tr("Wrapper version, declared in %1 (click to open)").arg(where(v.build)));
+    updateAndroidStatus(root, v.maven ? QString() : v.build.value, used.isValid() ? used.major : 0);
     m_jvmStatus->show();
     if (m_gradle)
         m_gradle->updateWrapper();

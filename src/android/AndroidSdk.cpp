@@ -1,6 +1,7 @@
 #include "android/AndroidSdk.h"
 
 #include "platform/Platform.h"
+#include "editor/TextEncoding.h"
 
 #include <QDir>
 #include <QFile>
@@ -68,18 +69,111 @@ QString androidStudioSdk()
     return {};
 }
 
+QString readSmall(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return TextEncoding::decode(f.read(256 * 1024)).text;
+}
+
+// A package.xml: <localPackage path="…" obsolete="…">, <display-name>, <revision><major/><minor/><micro/><preview/>.
+bool readPackageXml(const QString &dir, AndroidSdk::Package *out)
+{
+    const QString xml = readSmall(dir + QStringLiteral("/package.xml"));
+    static const QRegularExpression local(QStringLiteral(R"re(<localPackage\s+path="([^"]+)"(?:\s+obsolete="(\w+)")?)re"));
+    const auto m = local.match(xml);
+    if (!m.hasMatch())
+        return false;
+    out->path = m.captured(1);
+    out->obsolete = m.captured(2) == QLatin1String("true");
+    const qsizetype at = m.capturedEnd();
+    static const QRegularExpression name(QStringLiteral(R"(<display-name>\s*([^<]*?)\s*</display-name>)"));
+    out->name = name.match(xml, at).captured(1);
+    static const QRegularExpression revision(QStringLiteral(R"(<revision>(.*?)</revision>)"), QRegularExpression::DotMatchesEverythingOption);
+    const QString rev = revision.match(xml, at).captured(1);
+    auto part = [&rev](const char *tag) {
+        const QRegularExpression re(QStringLiteral("<%1>\\s*(\\d+)\\s*</%1>").arg(QLatin1String(tag)));
+        return re.match(rev).captured(1);
+    };
+    QStringList parts;
+    for (const char *t : {"major", "minor", "micro"}) {
+        const QString v = part(t);
+        if (v.isEmpty())
+            break;
+        parts << v;
+    }
+    out->version = parts.join(QLatin1Char('.'));
+    const QString preview = part("preview");
+    if (!preview.isEmpty())
+        out->version += QStringLiteral(" rc") + preview;
+    return true;
+}
+
+// A package unpacked by hand has only source.properties (Pkg.Revision, Pkg.Desc, Pkg.Path in newer ones).
+bool readSourceProperties(const QString &sdk, const QString &dir, AndroidSdk::Package *out)
+{
+    const QString props = readSmall(dir + QStringLiteral("/source.properties"));
+    if (props.isEmpty())
+        return false;
+    auto value = [&props](const char *key) {
+        const QRegularExpression re(QStringLiteral(R"(^\s*%1\s*=\s*(.*?)\s*$)").arg(QRegularExpression::escape(QLatin1String(key))),
+                                    QRegularExpression::MultilineOption);
+        return re.match(props).captured(1);
+    };
+    out->path = value("Pkg.Path");
+    if (out->path.isEmpty())
+        out->path = QDir(sdk).relativeFilePath(dir).replace(QLatin1Char('/'), QLatin1Char(';'));
+    out->name = value("Pkg.Desc");
+    if (out->name.isEmpty())
+        out->name = out->path;
+    out->version = value("Pkg.Revision");
+    return true;
+}
+
+void collect(const QString &sdk, const QString &dir, int depth, QList<AndroidSdk::Package> *out)
+{
+    AndroidSdk::Package p;
+    if (readPackageXml(dir, &p) || (depth > 0 && readSourceProperties(sdk, dir, &p))) {
+        p.folder = dir;
+        out->append(p);
+        return; // a package's own sub-folders are its content
+    }
+    if (depth >= 4)
+        return;
+    for (const QString &d : QDir(dir).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        if (depth == 0 && (d == QLatin1String("licenses") || d == QLatin1String(".temp") || d == QLatin1String(".downloadIntermediates")))
+            continue;
+        collect(sdk, dir + QLatin1Char('/') + d, depth + 1, out);
+    }
+}
+
+// "platforms;android-37.0" and "platforms;android-37" name the same platform.
+QString platformKey(const QString &path)
+{
+    if (path.startsWith(QLatin1String("platforms;android-")) && path.endsWith(QLatin1String(".0")))
+        return path.left(path.size() - 2);
+    return path;
+}
+
 } // namespace
 
-QString AndroidSdk::root(const QString &projectRoot)
+QString AndroidSdk::root(const QString &projectRoot, QString *source)
 {
-    QStringList candidates;
+    QList<QPair<QString, QString>> candidates;
     if (!projectRoot.isEmpty())
-        candidates << localPropertiesSdk(projectRoot);
-    candidates << qEnvironmentVariable("ANDROID_HOME") << qEnvironmentVariable("ANDROID_SDK_ROOT") << androidStudioSdk();
-    candidates << Platform::androidSdkDirs();
-    for (const QString &c : std::as_const(candidates))
-        if (!c.isEmpty() && QFileInfo(c).isDir())
-            return QDir::cleanPath(QDir::fromNativeSeparators(c));
+        candidates.append({localPropertiesSdk(projectRoot), QStringLiteral("local.properties")});
+    candidates.append({qEnvironmentVariable("ANDROID_HOME"), QStringLiteral("ANDROID_HOME")});
+    candidates.append({qEnvironmentVariable("ANDROID_SDK_ROOT"), QStringLiteral("ANDROID_SDK_ROOT")});
+    candidates.append({androidStudioSdk(), QStringLiteral("Android Studio")});
+    for (const QString &d : Platform::androidSdkDirs())
+        candidates.append({d, QStringLiteral("default folder")});
+    for (const auto &c : std::as_const(candidates))
+        if (!c.first.isEmpty() && QFileInfo(c.first).isDir()) {
+            if (source)
+                *source = c.second;
+            return QDir::cleanPath(QDir::fromNativeSeparators(c.first));
+        }
     return {};
 }
 
@@ -89,4 +183,59 @@ QString AndroidSdk::propertiesValue(const QString &path)
     out.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
     out.replace(QLatin1Char(':'), QStringLiteral("\\:"));
     return out;
+}
+
+QList<AndroidSdk::Package> AndroidSdk::packages(const QString &sdk)
+{
+    QList<Package> out;
+    if (sdk.isEmpty() || !QFileInfo(sdk).isDir())
+        return out;
+    collect(sdk, sdk, 0, &out);
+    std::sort(out.begin(), out.end(), [](const Package &a, const Package &b) { return a.path < b.path; });
+    return out;
+}
+
+bool AndroidSdk::hasPackage(const QList<Package> &installed, const QString &path)
+{
+    const QString key = platformKey(path);
+    for (const Package &p : installed)
+        if (platformKey(p.path) == key)
+            return true;
+    return false;
+}
+
+QString AndroidSdk::tool(const QString &sdk, const QString &name)
+{
+    if (sdk.isEmpty())
+        return {};
+    QStringList dirs;
+    if (name == QLatin1String("adb")) {
+        dirs << sdk + QStringLiteral("/platform-tools");
+    } else if (name == QLatin1String("emulator")) {
+        dirs << sdk + QStringLiteral("/emulator");
+    } else {
+        dirs << sdk + QStringLiteral("/cmdline-tools/latest/bin");
+        QStringList versions = QDir(sdk + QStringLiteral("/cmdline-tools")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        versions.removeAll(QStringLiteral("latest"));
+        std::sort(versions.begin(), versions.end(), [](const QString &a, const QString &b) {
+            return QVersionNumber::fromString(a) > QVersionNumber::fromString(b);
+        });
+        for (const QString &v : std::as_const(versions))
+            dirs << sdk + QStringLiteral("/cmdline-tools/") + v + QStringLiteral("/bin");
+        dirs << sdk + QStringLiteral("/tools/bin");
+    }
+    // adb / adb.exe; sdkmanager / sdkmanager.bat. Only the file this OS runs exists in its SDK.
+    const QStringList suffixes = {Platform::exeSuffix(), QStringLiteral(".bat"), QString()};
+    for (const QString &d : std::as_const(dirs))
+        for (const QString &s : suffixes) {
+            const QFileInfo fi(d + QLatin1Char('/') + name + s);
+            if (fi.isFile())
+                return fi.absoluteFilePath();
+        }
+    return {};
+}
+
+bool AndroidSdk::licencesAccepted(const QString &sdk)
+{
+    return !sdk.isEmpty() && QFileInfo::exists(sdk + QStringLiteral("/licenses/android-sdk-license"));
 }

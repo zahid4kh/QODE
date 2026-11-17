@@ -174,6 +174,7 @@ SOURCES += \
     src/window/MainWindowCpp.cpp \
     src/window/MainWindowFix.cpp \
     src/window/MainWindowJvm.cpp \
+    src/window/MainWindowAndroid.cpp \
     src/window/MainWindowJvmEdit.cpp \
     src/window/MainWindowMaven.cpp \
     src/window/MainWindowUi.cpp \
@@ -191,7 +192,9 @@ SOURCES += \
     src/gradle/GradleBuildView.cpp \
     src/jvm/JvmTools.cpp \
     src/jvm/GradleProperties.cpp \
+    src/android/AndroidProject.cpp \
     src/android/AndroidSdk.cpp \
+    src/android/AndroidSdkDialog.cpp \
     src/jvm/JvmNewFile.cpp \
     src/jvm/JvmReference.cpp \
     src/jvm/KotlinAnnotations.cpp \
@@ -451,7 +454,9 @@ HEADERS += \
     src/gradle/GradleBuildView.h \
     src/jvm/JvmTools.h \
     src/jvm/GradleProperties.h \
+    src/android/AndroidProject.h \
     src/android/AndroidSdk.h \
+    src/android/AndroidSdkDialog.h \
     src/jvm/JvmNewFile.h \
     src/jvm/JvmReference.h \
     src/jvm/KotlinAnnotations.h \

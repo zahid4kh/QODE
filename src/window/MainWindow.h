@@ -15,6 +15,7 @@
 
 #include "lsp/JarSource.h"
 #include <QPointer>
+#include <QDialog> // QPointer<QDialog> m_androidSdkDialog needs the full type (Qt 6.4)
 
 class CodeEditor;
 class DevServer;
@@ -276,6 +277,16 @@ private:
     QToolButton *m_kotlinBtn = nullptr, *m_javaBtn = nullptr, *m_buildToolBtn = nullptr;
     QSet<QString> m_chmodAsked; // scripts whose missing exec bit was already offered this session
     QSet<QString> m_jdkFixOffered; // projects whose missing JDK was already explained this session
+
+    // Android (MainWindowAndroid.cpp): Project > Android SDK…, the AGP and API buttons of the status bar with their
+    // compatibility checks (AGP vs Gradle wrapper, JDK and compileSdk; the platform installed in the SDK)
+    void createAndroidActions();
+    void showAndroidSdk();
+    void updateAndroidStatus(const QString &root, const QString &wrapperGradle, int jdkMajor);
+    void agpClicked();
+    QAction *m_androidSdkAct = nullptr;
+    QToolButton *m_agpBtn = nullptr, *m_androidApiBtn = nullptr;
+    QPointer<QDialog> m_androidSdkDialog;
 
     // Java / Kotlin editing: Copy Reference, New Kotlin / Java class, Kotlin scratch files, completion of gradle.properties /
     // local.properties / gradle-wrapper.properties keys and of @file: annotations (MainWindowJvmEdit.cpp)

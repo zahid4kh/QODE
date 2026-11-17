@@ -177,6 +177,7 @@ Theme Theme::monoDark_()
     t.agentBorder = "#242424";
     t.brandGemini = "#d0d0d0";
     t.brandClaude = "#d0d0d0";
+    t.brandAndroid = "#d0d0d0";
     static const char *ansi[16] = {"#3f4451", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#abb2bf", "#5c6370", "#ef7a85", "#a9d98a", "#f0d08b", "#72bfff", "#d689ee", "#67c7d3", "#ffffff"};
     for (int i = 0; i < 16; ++i)
         t.ansi[i] = QColor(QLatin1String(ansi[i]));
@@ -237,6 +238,7 @@ Theme Theme::monoLight_()
     t.agentBorder = "#9a9a9a";
     t.brandGemini = "#2e2e2e";
     t.brandClaude = "#2e2e2e";
+    t.brandAndroid = "#2e2e2e";
     static const char *ansi[16] = {"#1a1a1a", "#b3362b", "#2f6f2e", "#8a5a00", "#1f55d0", "#8a1c88", "#00637f", "#5a5a5a", "#4a4a4a", "#c4453a", "#3a803a", "#9a6a00", "#2f65e0", "#9a2c98", "#0a7390", "#ffffff"};
     for (int i = 0; i < 16; ++i)
         t.ansi[i] = QColor(QLatin1String(ansi[i]));
@@ -331,6 +333,7 @@ const QList<Theme::Field> &Theme::fields()
         FIELD(findMatchBg, "findMatchBg", "Find match", "Editor"),
         FIELD(brandGemini, "brandGemini", "Gemini logo", "AI agent"),
         FIELD(brandClaude, "brandClaude", "Claude logo", "AI agent"),
+        FIELD(brandAndroid, "brandAndroid", "Android logo", "Interface"),
         FIELD(agentBg, "agentBg", "Agent background", "AI agent"),
         FIELD(agentPanel, "agentPanel", "Agent header and messages", "AI agent"),
         FIELD(agentInput, "agentInput", "Agent input and diffs", "AI agent"),

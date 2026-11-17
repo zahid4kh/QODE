@@ -21,6 +21,7 @@ struct Theme {
     QColor success, warning, danger, idle; // status dots, errors
     QColor findMatchBg;
     QColor brandGemini{0x4c, 0x8d, 0xf6}, brandClaude{0xd9, 0x77, 0x57}; // provider logos in the agent's model picker
+    QColor brandAndroid{0x3d, 0xdc, 0x84}; // the Android robot (Google's brand green) in the status bar and the SDK dialog
     QColor agentBg, agentPanel, agentInput, agentBorder; // the agent view: a slightly darker tone than the rest of the window
     QColor ansi[16];                       // terminal palette
 

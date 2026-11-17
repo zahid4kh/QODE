@@ -239,6 +239,7 @@ MainWindow::MainWindow(QWidget *parent)
     setupKtorPanel();
     setupDebugger();
     createJvmActions();
+    createAndroidActions();
     setupJvm();
     setupMaven();
     StartupProfile::mark(QStringLiteral("window: debugger, JVM, HTTP, Ktor, Maven"));

@@ -331,6 +331,8 @@ private:
     void setupAndroidRunner();
     void pollAndroidApp();     // pidof the app on the device: Stop / Restart, the log's pids
     void updateAndroidLogcat(); // the log follows the device
+    void refreshAndroidAppUid(int pid); // the app's uid for the log's "This app" (asked again for each new process)
+    void fixAndroidCrash(const QString &trace); // "Fix with QODE" on a crash in the log (MainWindowFix.cpp)
     LogcatPanel *logcatPanel();
     void toggleLogcat();
     // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.
@@ -346,6 +348,8 @@ private:
     QAction *m_logcatAct = nullptr;
     QTimer *m_androidAppPoll = nullptr;
     bool m_androidPolling = false;
+    QSet<QString> m_androidPsSerials; // devices without pidof (Android 6 and older): pollAndroidApp asks ps
+    QString m_androidUidFor;          // serial, app id and pid the log's uid was asked for
     QString m_androidAppId; // the chosen module's application id for the chosen variant
     AndroidBar *m_androidBar = nullptr;
     QAction *m_androidBarAct = nullptr;

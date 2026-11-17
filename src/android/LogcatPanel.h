@@ -1,9 +1,12 @@
 #pragma once
 
 #include "android/Logcat.h"
+#include "android/LogcatQuery.h"
 
 #include <QPlainTextEdit>
+#include <QHash>
 #include <QSet>
+#include <QTextCharFormat>
 #include <QWidget>
 
 #include <functional>
@@ -12,13 +15,18 @@ class ElidedLabel;
 class QComboBox;
 class QLineEdit;
 class QStackedWidget;
+class QTextCursor;
+class QTimer;
 class QToolButton;
 class SpringLogView;
 
-// The log of the device, filtered: by default only the app's processes (their pids: from ActivityManager's
-// "Start proc <pid>:<appId>" lines and from what MainWindow finds with pidof), a minimum level and a text. Lines are
-// coloured by level; a crash (AndroidRuntime's FATAL EXCEPTION) is bold, and its stack frames in project code are
-// links to the source line. Keeps the last 50 000 lines; paused, it keeps collecting without showing.
+// The log of the device, filtered: by default only the app's processes (known by the uid each line carries on Android 7
+// and newer, and by their pids: from ActivityManager's "Start proc <pid>:<appId>" lines and from what MainWindow finds
+// with pidof), a minimum level and a query (LogcatQuery: words, tag:, message:, level:, package:, is:crash …). The
+// lines of one message (a stack trace) are one entry. Lines are coloured by level; a crash of the app (AndroidRuntime's
+// FATAL EXCEPTION) is bold with a "Fix with QODE" link, its stack frames in project code link to the source line, and
+// the app's ANR (ActivityManager's "ANR in <appId>") is shown with the app's lines. Keeps the last 50 000 entries;
+// paused, it keeps collecting without showing.
 class LogcatView : public QPlainTextEdit
 {
     Q_OBJECT
@@ -28,20 +36,31 @@ public:
     explicit LogcatView(QWidget *parent = nullptr);
 
     void setResolver(const Resolver &r) { m_resolver = r; }
-    void setApp(const QString &appId);    // forgets the pids of another app
+    void setApp(const QString &appId);    // forgets the pids and the uid of another app
     void addAppPid(int pid);
+    void setAppUid(qint64 uid);           // -1: not known (an older device, the app not installed)
+    void addProcesses(const QHash<int, QString> &processes); // pid → name from `ps` (package: in the query)
     void append(const QList<Logcat::Entry> &batch);
     void setOnlyApp(bool on);
     void setMinLevel(int level);          // index in "VDIWEA"
-    void setTextFilter(const QString &text);
+    QString setQuery(const QString &text); // the query's error ("" when fine)
     void setPaused(bool paused);
     void clearLog();
     void jumpToEnd();
     QString shownText() const { return toPlainText(); }
+    bool hasCrash() const;                // the app's last crash is still in the log
+
+    // "java.lang.IllegalStateException: boom" out of a FATAL EXCEPTION message; "" when there is none.
+    static QString crashSummary(const QString &message);
+    // "Input dispatching timed out (…)" out of an "ANR in …" message (its Reason line); "" when there is none.
+    static QString anrReason(const QString &message);
 
 signals:
     void locationRequested(const QString &path, int line);
-    void crashed(const QString &summary); // a FATAL EXCEPTION of the app
+    void crashed(const QString &summary);   // a FATAL EXCEPTION of the app, once its stack trace is in
+    void anrNoticed(const QString &reason); // the app does not respond
+    void fixRequested(const QString &trace); // "Fix with QODE" on a crash
+    void processesWanted();                  // the query names a package: the device's process list helps
 
 protected:
     void mouseMoveEvent(QMouseEvent *event) override;
@@ -49,17 +68,30 @@ protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
 
 private:
+    bool isApp(const Logcat::Entry &e) const;
+    bool isCrash(const Logcat::Entry &e) const;
+    bool isAnr(const Logcat::Entry &e) const;
     bool shows(const Logcat::Entry &e) const;
-    void render(const Logcat::Entry &e, class QTextCursor &c);
+    void render(const Logcat::Entry &e, QTextCursor &c);
+    void renderLine(const Logcat::Entry &e, const QString &line, QTextCursor &c); // a further line of a message
+    void insertMessage(const QString &line, QTextCharFormat format, QTextCursor &c);
     void rebuild();
     void updateColors();
-    bool notice(const Logcat::Entry &e); // the app's new pids; true when it is a pid of the app
+    void notice(Logcat::Entry &e); // the app's new pids, process names, its ANR
+    void announce();               // crashes and ANRs whose lines are all in
+    int indexOf(qint64 seq) const;
+    void requestFix(qint64 seq);
 
     QList<Logcat::Entry> m_all;
     QSet<int> m_pids;
-    QString m_app, m_filter;
+    QHash<int, QString> m_processes; // pid → process name, from "Start proc" lines
+    QString m_app;
+    LogcatQuery m_query;
+    qint64 m_uid = -1, m_seq = 0, m_lastCrash = 0;
+    QList<qint64> m_pending; // crash / ANR entries to announce once their lines stopped coming
+    QTimer *m_announce;
     int m_minLevel = 0;
-    bool m_onlyApp = true, m_paused = false;
+    bool m_onlyApp = true, m_paused = false, m_tailShown = false;
     Resolver m_resolver;
     QHash<QString, QString> m_resolved;
 };

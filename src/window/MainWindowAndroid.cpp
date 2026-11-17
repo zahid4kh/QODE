@@ -502,6 +502,7 @@ void MainWindow::setupAndroidBar(QToolBar *tb)
     connect(m_androidAppPoll, &QTimer::timeout, this, &MainWindow::pollAndroidApp);
     m_logcat = new Logcat(this);
     connect(m_logcat, &Logcat::entries, this, [this](const QList<Logcat::Entry> &batch) { logcatPanel()->logcat()->append(batch); });
+    connect(m_logcat, &Logcat::processesListed, this, [this](const QHash<int, QString> &processes) { logcatPanel()->logcat()->addProcesses(processes); });
     connect(m_logcat, &Logcat::stateChanged, this, &MainWindow::updateAndroidLogcat);
 
     // Devices are listed while the bar shows and QODE is in front.
@@ -900,15 +901,48 @@ void MainWindow::pollAndroidApp()
     }
     m_androidPolling = true;
     const QString appId = m_androidAppId;
-    AndroidDevices::run(this, m_androidDevices->adb(), {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("pidof"), appId},
-                        [this, appId](int, const QString &out) {
-                            m_androidPolling = false;
-                            if (appId != m_androidAppId)
+    const bool ps = m_androidPsSerials.contains(serial);
+    const QStringList args = ps ? QStringList{QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("ps")}
+                                : QStringList{QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("pidof"), appId};
+    AndroidDevices::run(this, m_androidDevices->adb(), args, [this, appId, serial, ps](int, const QString &out) {
+        m_androidPolling = false;
+        if (appId != m_androidAppId)
+            return;
+        if (!ps && out.contains(QLatin1String("not found")) && !out.contains(QLatin1String("device"))) {
+            m_androidPsSerials.insert(serial); // Android 6 and older have no pidof
+            QTimer::singleShot(0, this, &MainWindow::pollAndroidApp);
+            return;
+        }
+        const int pid = ps ? AndroidAppDebug::pidFromPs(out, appId) : AndroidAppDebug::pidFromPidof(out);
+        m_androidBar->setAppRunning(pid > 0);
+        if (pid > 0 && m_logcatPanel) {
+            m_logcatPanel->logcat()->addAppPid(pid);
+            refreshAndroidAppUid(pid);
+        }
+    });
+}
+
+void MainWindow::refreshAndroidAppUid(int pid)
+{
+    const QString serial = androidAvailable() ? androidDeviceSerial() : QString();
+    const QString appId = m_androidAppId;
+    const QString key = QStringLiteral("%1|%2|%3").arg(serial, appId).arg(pid);
+    if (key == m_androidUidFor || !m_logcatPanel)
+        return;
+    m_androidUidFor = key;
+    if (serial.isEmpty() || appId.isEmpty()) {
+        m_logcatPanel->logcat()->setAppUid(-1);
+        return;
+    }
+    // A reinstall may give the app another uid: asked again for each new process of it. Android 7 and older have no
+    // -U (the log has no uid column there either): -1, the pids alone decide.
+    AndroidDevices::run(this, m_androidDevices->adb(),
+                        {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("pm"), QStringLiteral("list"), QStringLiteral("packages"),
+                         QStringLiteral("-U"), QStringLiteral("--user"), QStringLiteral("current"), appId},
+                        [this, key, appId](int code, const QString &out) {
+                            if (key != m_androidUidFor || !m_logcatPanel)
                                 return;
-                            const int pid = AndroidAppDebug::pidFromPidof(out);
-                            m_androidBar->setAppRunning(pid > 0);
-                            if (pid > 0 && m_logcatPanel)
-                                m_logcatPanel->logcat()->addAppPid(pid);
+                            m_logcatPanel->logcat()->setAppUid(code == 0 ? Logcat::uidFromPackageList(out, appId) : -1);
                         });
 }
 
@@ -920,6 +954,8 @@ void MainWindow::updateAndroidLogcat()
     m_logcat->setDevice(serial.isEmpty() ? QString() : m_androidDevices->adb(), serial);
     if (!m_logcatPanel)
         return;
+    if (!m_androidUidFor.startsWith(QStringLiteral("%1|%2|").arg(serial, m_androidAppId)))
+        refreshAndroidAppUid(0); // another device or app
     const AndroidDevices::Device *d = serial.isEmpty() ? nullptr : m_androidDevices->find(serial);
     if (!d)
         m_logcatPanel->setStatus(tr("No device"), tr("Connect a device or start an emulator; the log follows the device the Android bar uses"));
@@ -947,13 +983,26 @@ LogcatPanel *MainWindow::logcatPanel()
     };
     connect(m_logcatPanel->logcat(), &LogcatView::locationRequested, this, [open](const QString &path, int line) { open(path, line, 1); });
     connect(m_logcatPanel->runLog(), &SpringLogView::locationRequested, this, open);
-    connect(m_logcatPanel->logcat(), &LogcatView::crashed, this, [this](const QString &) {
-        statusBar()->showMessage(tr("The app crashed: the Logcat panel shows the exception (its frames link to your code)"), 10000);
+    auto reveal = [this] {
         if (!m_rightStack->parentWidget()->isVisible()) {
             m_logcatPanel->showLogcat();
             showInRightPanel(m_logcatPanel);
         }
+    };
+    connect(m_logcatPanel->logcat(), &LogcatView::crashed, this, [this, reveal](const QString &summary) {
+        statusBar()->showMessage(summary.isEmpty() ? tr("The app crashed: the Logcat panel shows the exception (Fix with QODE is next to it)")
+                                                   : tr("The app crashed: %1 (the Logcat panel shows it; Fix with QODE is next to it)").arg(summary),
+                                 15000);
+        reveal();
     });
+    connect(m_logcatPanel->logcat(), &LogcatView::anrNoticed, this, [this, reveal](const QString &reason) {
+        statusBar()->showMessage(reason.isEmpty() ? tr("The app is not responding (ANR): its main thread is blocked")
+                                                  : tr("The app is not responding (ANR): %1").arg(reason),
+                                 15000);
+        reveal();
+    });
+    connect(m_logcatPanel->logcat(), &LogcatView::fixRequested, this, &MainWindow::fixAndroidCrash);
+    connect(m_logcatPanel->logcat(), &LogcatView::processesWanted, m_logcat, &Logcat::listProcesses);
     updateAndroidLogcat();
     return m_logcatPanel;
 }

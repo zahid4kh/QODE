@@ -204,6 +204,7 @@ SOURCES += \
     src/android/AndroidSdkDialog.cpp \
     src/android/AndroidSdkInstaller.cpp \
     src/android/Logcat.cpp \
+    src/android/LogcatQuery.cpp \
     src/android/LogcatPanel.cpp \
     src/jvm/JvmNewFile.cpp \
     src/jvm/JvmReference.cpp \
@@ -475,6 +476,7 @@ HEADERS += \
     src/android/AndroidSdkDialog.h \
     src/android/AndroidSdkInstaller.h \
     src/android/Logcat.h \
+    src/android/LogcatQuery.h \
     src/android/LogcatPanel.h \
     src/jvm/JvmNewFile.h \
     src/jvm/JvmReference.h \

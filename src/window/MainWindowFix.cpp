@@ -1,6 +1,6 @@
-// "Fix with QODE": a failed terminal command (a test run from a ▶ lens included) or errors in Tasks > Problems start a
-// QODE chat with the error quoted, the project files it names pointed at, and the lines around each error spot sent
-// along so the model can start on the fix without reading them first.
+// "Fix with QODE": a failed terminal command (a test run from a ▶ lens included), errors in Tasks > Problems or an
+// Android app crash in the Logcat panel start a QODE chat with the error quoted, the project files it names pointed at,
+// and the lines around each error spot sent along so the model can start on the fix without reading them first.
 #include "MainWindow.h"
 
 #include "ai/AiEnv.h"
@@ -267,4 +267,47 @@ void MainWindow::fixProblems(const QList<BuildProblem> &problems)
                               : tr("The compiler reported the %1 quoted above when the user built the project in the terminal. "
                                    "Fix their cause (one mistake often produces several), then build again to check that they are gone.").arg(kind);
     startFixChat(display, intro, listed.join(QLatin1Char('\n')), QStringLiteral("From Tasks > Problems:"), spots);
+}
+
+// An uncaught exception of the Android app, from the Logcat panel: the trace quoted, the frames in project code pointed at.
+void MainWindow::fixAndroidCrash(const QString &trace)
+{
+    if (!m_projects->hasProject() || trace.isEmpty())
+        return;
+    // "\tat com.example.app.MainActivity.onCreate(MainActivity.kt:19)" → the project file and line.
+    static const QRegularExpression frame(QStringLiteral(R"(^\s*at\s+([\w$.]+)\.[\w$<>-]+\(([\w$.-]+\.(?:kt|java)):(\d+)\))"));
+    QList<QPair<QString, int>> spots;
+    QStringList lines = trace.split(QLatin1Char('\n'));
+    for (const QString &line : std::as_const(lines)) {
+        const QRegularExpressionMatch m = frame.match(line);
+        if (!m.hasMatch())
+            continue;
+        const QString cls = m.captured(1);
+        const QString pkgPath = cls.left(qMax(0, cls.lastIndexOf(QLatin1Char('.')))).replace(QLatin1Char('.'), QLatin1Char('/'));
+        const QString path = resolveSource(pkgPath, m.captured(2));
+        if (!path.isEmpty() && !AiEnv::isSensitive(path))
+            spots.append({path, m.captured(3).toInt()});
+    }
+    for (QString &line : lines)
+        if (line.startsWith(QLatin1Char('\t')))
+            line.replace(0, 1, QStringLiteral("    "));
+    if (lines.size() > 120) { // the cause chain stays; the frames of framework code past that add nothing
+        const int dropped = int(lines.size()) - 120;
+        lines = lines.mid(0, 120);
+        lines << tr("… %n more lines", nullptr, dropped);
+    }
+    QString summary;
+    for (const QString &line : std::as_const(lines)) {
+        const QString l = line.trimmed();
+        if (!l.isEmpty() && !l.startsWith(QLatin1String("FATAL EXCEPTION")) && !l.startsWith(QLatin1String("Process:")) && !l.startsWith(QLatin1String("at "))) {
+            summary = l;
+            break;
+        }
+    }
+    const QString where = spots.isEmpty() ? QString() : QStringLiteral(" (%1:%2)").arg(QFileInfo(spots.first().first).fileName()).arg(spots.first().second);
+    const QString display = summary.isEmpty() ? tr("Fix this crash of the Android app.") : tr("Fix this crash: %1%2").arg(summary.left(100), where);
+    const QString intro = tr("The Android app crashed on the device with the uncaught exception quoted above (from the device log). "
+                             "Find the cause and fix it in the project's code; when a \"Caused by\" is listed, the last one is usually the root. "
+                             "Then check that the app still builds. The user runs it again on the device to confirm.");
+    startFixChat(display, intro, lines.join(QLatin1Char('\n')), QStringLiteral("The crash in the device log (Logcat):"), spots);
 }

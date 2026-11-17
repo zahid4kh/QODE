@@ -4,6 +4,7 @@
 #include "platform/AppPaths.h"
 
 #include "app/StartupProfile.h"
+#include "android/AndroidAppDebug.h"
 #include "debug/DebugPanel.h"
 #include "debug/DebugSession.h"
 #include "editor/CodeEditor.h"
@@ -28,6 +29,8 @@
 #include <QSaveFile>
 #include <QStackedWidget>
 #include <QStatusBar>
+
+#include <utility>
 
 namespace {
 const QString kProjectRun = QStringLiteral("@project"); // RunConfigDialog's key of the project-wide command
@@ -347,8 +350,8 @@ void MainWindow::startDebug()
         const JvmProject jvm = JvmProject::detect(root, SettingsManager::instance().androidVariant());
         static const QRegularExpression androidTask(QStringLiteral(R"((?:\b(?:install|connected|assemble|bundle)[A-Z]\w*|\bam\s+start\b))"));
         if (jvm.isAndroid() && (cmd.isEmpty() || androidTask.match(cmd).hasMatch() || inAndroidModule(path))) {
-            // The JDWP agent QODE adds would go to Gradle's JVM, not to the app on the device.
-            statusBar()->showMessage(tr("An Android app runs on a device or emulator: QODE cannot attach its debugger there yet"), 8000);
+            // Not the JDWP agent QODE adds to desktop JVMs (it would go to Gradle's JVM): the app on the device.
+            debugAndroid();
             return;
         }
         if (cmd.isEmpty()) {
@@ -377,6 +380,8 @@ void MainWindow::launchDebug(const QString &command, const QString &target, cons
     }
     if (!m_editors->saveAll())
         return;
+    if (std::exchange(m_androidSession, false))
+        m_androidDebug->cancel(); // a desktop session replaces one on a device: its forward goes
     debugPanel()->setTarget(target);
     breakpointsEdited(nullptr, nullptr); // the panel's list is current
     m_debug->start(port, breakpointSpecs(), m_debugPanel->breakOnUncaught());

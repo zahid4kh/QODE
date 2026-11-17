@@ -96,6 +96,12 @@ public:
     // The Android build variant the project's Run / Build commands use ("freeDebug"); "" = the default (debug). Per project.
     QString androidVariant() const;
     void setAndroidVariant(const QString &variant);
+    // The device Run / Debug install on (an adb serial, "emulator-5554"); "" = none chosen. Per project.
+    QString androidDevice() const;
+    void setAndroidDevice(const QString &serial);
+    // The application module Run / Debug use when the build has several (a Gradle path, ":app"); "" = the main one.
+    QString androidModule() const;
+    void setAndroidModule(const QString &path);
 
     QStringList terminalTabs() const;
     void setTerminalTabs(const QStringList &names);

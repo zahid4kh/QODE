@@ -1025,7 +1025,7 @@ void MainWindow::updateActions()
     m_inlineEditAct->setEnabled(hasDoc);
     m_copyImageAct->setEnabled(hasDoc);
     if ((m_serverBar && m_serverBar->isAvailable()) || (m_expoBar && m_expoBar->isAvailable()) || (m_springBar && m_springBar->isAvailable())
-        || ktorAvailable()) {
+        || ktorAvailable() || androidAvailable()) {
         m_runAct->setEnabled(true);
         m_runConfigAct->setEnabled(true);
     } else {
@@ -1311,6 +1311,12 @@ void MainWindow::runFile()
         runKotlinScript(d, false);
         return;
     }
+    // In an Android app project F5 installs the app on the device and starts it.
+    if (androidOwns(currentFilePath())) {
+        if (m_editors->saveAll())
+            runAndroid();
+        return;
+    }
     // In a Spring Boot project F5 means the application, unless this file type has a command of its own.
     if (springOwns(currentFilePath())) {
         const QString file = currentFilePath();
@@ -1363,7 +1369,7 @@ void MainWindow::runFile()
         // The project command builds/runs everything, so every open file has to be on disk.
         if (!m_editors->saveAll())
             return;
-        runInTerminal(RunConfigDialog::expand(projectCmd, path, root));
+        runInTerminal(withAndroidDevice(RunConfigDialog::expand(projectCmd, path, root)));
         return;
     }
     if (doc && doc->isModified() && !m_editors->saveCurrent())

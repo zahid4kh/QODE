@@ -195,6 +195,9 @@ SOURCES += \
     src/jvm/GradleProperties.cpp \
     src/android/AndroidProject.cpp \
     src/android/AndroidSdk.cpp \
+    src/android/AndroidAppDebug.cpp \
+    src/android/AndroidBar.cpp \
+    src/android/AndroidDevices.cpp \
     src/android/AndroidSdkDialog.cpp \
     src/android/AndroidSdkInstaller.cpp \
     src/jvm/JvmNewFile.cpp \
@@ -459,6 +462,9 @@ HEADERS += \
     src/jvm/GradleProperties.h \
     src/android/AndroidProject.h \
     src/android/AndroidSdk.h \
+    src/android/AndroidAppDebug.h \
+    src/android/AndroidBar.h \
+    src/android/AndroidDevices.h \
     src/android/AndroidSdkDialog.h \
     src/android/AndroidSdkInstaller.h \
     src/jvm/JvmNewFile.h \

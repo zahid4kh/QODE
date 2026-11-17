@@ -725,6 +725,7 @@ void MainWindow::createToolBar()
             toggleSpringPanel(); // show what the application prints, but never replace another open panel
     });
     setupKtorBar(tb);
+    setupAndroidBar(tb); // an Android app: module / variant / device, Run, Debug, Stop on a device
     connect(m_serverBar, &DevServerBar::openFileRequested, this, [this](const QString &path) { m_editors->openFile(path); });
     connect(m_serverBar, &DevServerBar::nestedProjectsFound, this, [this](const QStringList &dirs) {
         // After the project finished opening, so the question does not hold up restoring the session.

@@ -34,6 +34,7 @@
 
 #include <QAction>
 #include <QCursor>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -43,6 +44,7 @@
 #include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QTextBlock>
@@ -308,6 +310,8 @@ void MainWindow::runTest(Document *doc, const QString &testClass, const QString 
 {
     if (!m_editors->saveAll())
         return;
+    if (runAndroidTest(doc, testClass, method, debug))
+        return;
     const QString root = m_projects->hasProject() ? m_projects->root() : QString();
     const int port = debug ? DebugSession::freePort() : 0;
     const QString cmd = JvmProject::testCommand(root, doc->filePath(), testClass, method,
@@ -335,6 +339,8 @@ void MainWindow::runInTerminal(const QString &command, const QString &workDir)
     if (GradleEvents::runsGradle(cmd) && !root.isEmpty()) {
         cmd = GradleEvents::inject(cmd, root);
         m_gradle->buildView()->follow();
+        static const QRegularExpression androidOutput(QStringLiteral(R"(\b(?:assemble|bundle)[A-Z]\w*)"));
+        m_androidBuildSince = androidAvailable() && androidOutput.match(cmd).hasMatch() ? QDateTime::currentMSecsSinceEpoch() : 0;
     }
     if (!workDir.isEmpty() && workDir != m_terminal->workingDirectory()) {
         QString quoted = workDir;
@@ -720,6 +726,7 @@ void MainWindow::updateJvmStatus()
 {
     const QString root = m_projects->hasProject() ? m_projects->root() : QString();
     applyAndroidEnvironment(root); // local.properties or QODE's SDK choice may have changed
+    updateAndroidBar(JvmTools::isJvmBuild(root) ? root : QString());
     if (!m_jvmStatus)
         return;
     if (!JvmTools::isJvmBuild(root)) {

@@ -39,6 +39,9 @@ class GamePanel;
 class SpringBar;
 class SpringPanel;
 class KtorBar;
+class AndroidBar;
+class AndroidDevices;
+class AndroidAppDebug;
 class KtorPanel;
 class HttpPanel;
 struct HttpResult;
@@ -280,7 +283,7 @@ private:
 
     // Android (MainWindowAndroid.cpp): Project > Android SDK…, the AGP and API buttons of the status bar with their
     // compatibility checks (AGP vs Gradle wrapper, JDK and compileSdk; Compose vs Kotlin; the platform installed in the
-    // SDK), the build variant button (Run / Build commands follow it)
+    // SDK), the build variant button (Run / Build commands follow it), the Android bar
     void createAndroidActions();
     void showAndroidSdk();
     void updateAndroidStatus(const QString &root, const QString &wrapperGradle, int jdkMajor, const QString &kotlin);
@@ -293,6 +296,36 @@ private:
     bool inAndroidModule(const QString &path) const;
     // ANDROID_HOME for what QODE starts, when the project's SDK is one Gradle would not find by itself (AndroidSdk::exportRoot).
     void applyAndroidEnvironment(const QString &root);
+    // The Android bar (module / variant / device, Run, Debug, Stop, Restart, outputs) and what it runs on a device.
+    struct AndroidTarget {
+        QString root, module, moduleDir, variant, appId, activity, serial, deviceLabel, adb, gradle;
+        bool debuggable = false;
+    };
+    void setupAndroidBar(QToolBar *tb);
+    void updateAndroidBar(const QString &root);
+    bool androidAvailable() const; // an Android app module in the project: the Android bar replaces Run / Debug
+    bool androidOwns(const QString &file) const; // F5 means install and start the app
+    // The app module, variant, application id, launcher activity and (with needDevice) the device for Run / Debug /
+    // Stop; calls `then` once the device list is known, or says in the status bar why there is none.
+    void withAndroidTarget(bool needDevice, const std::function<void(const AndroidTarget &)> &then);
+    void runAndroid();
+    void debugAndroid();
+    void stopAndroid();
+    void restartAndroid();
+    // A run command with the chosen device: ANDROID_SERIAL=<serial> before Gradle, `adb -s <serial>` (unchanged when
+    // no device is known or the command names one).
+    QString withAndroidDevice(const QString &command) const;
+    QString androidDeviceSerial() const; // the chosen device if online, else the only online one, else ""
+    // Tests in an Android module: unit tests (src/test*) through test<Variant>UnitTest, instrumented ones (src/androidTest*)
+    // through connected<Variant>AndroidTest on the device. False when `file` is not in an Android module.
+    bool runAndroidTest(Document *doc, const QString &testClass, const QString &method, bool debug);
+    QStringList androidOutputs() const; // the variant's built APK / AAB files, newest first
+    AndroidBar *m_androidBar = nullptr;
+    QAction *m_androidBarAct = nullptr;
+    AndroidDevices *m_androidDevices = nullptr;
+    AndroidAppDebug *m_androidDebug = nullptr;
+    bool m_androidSession = false; // the DebugSession running is the one attached through m_androidDebug
+    qint64 m_androidBuildSince = 0; // an assemble / bundle started then: its output is announced when the build ends
     QAction *m_androidSdkAct = nullptr;
     QToolButton *m_agpBtn = nullptr, *m_androidApiBtn = nullptr, *m_androidVariantBtn = nullptr;
     QPointer<QDialog> m_androidSdkDialog;

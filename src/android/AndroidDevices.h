@@ -1,0 +1,67 @@
+#pragma once
+
+#include <QHash>
+#include <QList>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+
+#include <functional>
+
+class QProcess;
+class QTimer;
+
+// The devices and emulators adb sees (Qt Core): `adb devices -l` every few seconds while active (the Android bar is
+// shown and QODE's window is in front), and once more whenever it is asked to. The first listing starts adb's server
+// if it is not running (as Android Studio does); that server keeps running after QODE ends, like adb's own.
+class AndroidDevices : public QObject
+{
+    Q_OBJECT
+public:
+    struct Device {
+        QString serial;  // "emulator-5554", "R5CR10ABCDE", "192.168.1.5:5555"
+        QString state;   // "device" (ready), "offline", "unauthorized", "no permissions", "authorizing", "recovery", …
+        QString detail;  // adb's full state text ("no permissions (missing udev rules? …)")
+        QString model, product, device, avd; // avd: an emulator's AVD name ("Pixel_9"), read once per emulator
+        bool emulator = false;
+        bool online() const { return state == QLatin1String("device"); }
+        QString label() const; // "Pixel 9" (AVD or model, '_' as spaces), else the serial
+    };
+
+    explicit AndroidDevices(QObject *parent = nullptr);
+
+    void setAdb(const QString &adb); // the adb file; "" = none (the list empties)
+    QString adb() const { return m_adb; }
+    void setActive(bool active);     // polls while active
+    void refresh();                  // lists now (unless a listing runs)
+    // Calls `then` once a listing finished: at once when one did since setAdb, else after the next one.
+    void whenListed(const std::function<void()> &then);
+
+    bool listed() const { return m_listed; }
+    const QList<Device> &devices() const { return m_devices; }
+    const Device *find(const QString &serial) const;
+    QList<Device> online() const;
+    QString error() const { return m_error; } // why there is no list ("adb not found", adb's message); "" when fine
+
+    // `adb devices -l` output → devices (the "List of devices attached" header and daemon messages skipped).
+    static QList<Device> parse(const QString &output);
+
+    // Runs adb with `args` (no shell) and calls `done` with the exit code (-1: did not start or timed out) and the
+    // decoded output (stdout + stderr, trimmed). The process belongs to `owner` and ends with it.
+    static void run(QObject *owner, const QString &adb, const QStringList &args, const std::function<void(int, const QString &)> &done,
+                    int timeoutMs = 15000);
+
+signals:
+    void changed();
+
+private:
+    void onListed(int code, const QString &out);
+
+    QString m_adb, m_error;
+    QList<Device> m_devices;
+    QHash<QString, QString> m_avds; // emulator serial → AVD name
+    QList<std::function<void()>> m_waiting;
+    QTimer *m_timer;
+    bool m_running = false, m_listed = false;
+    int m_generation = 0;
+};

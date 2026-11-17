@@ -467,8 +467,20 @@ JvmProject JvmProject::detect(const QString &root, const QString &androidVariant
     // Test / build helpers for the same build.
     if (androidApps) {
         const QString base = tool + QStringLiteral(" --console=plain ");
+        // The release counterpart of the variant (freeStagingDebug → freeStagingRelease), for a build to publish.
+        QString release;
+        if (const AndroidProject::Module *main = android.mainModule()) {
+            const AndroidProject::BuildType *bt = main->buildTypeOf(variant);
+            const QString r = bt ? variant.left(variant.size() - bt->name.size()) + QStringLiteral("Release") : QString();
+            release = r == QLatin1String("Release") ? QStringLiteral("release") : r;
+            if (!main->variants().contains(release) || release == variant)
+                release.clear();
+        }
         p.m_configs.append({QStringLiteral("Assemble (%1)").arg(variant), base + AndroidProject::task(QStringLiteral("assemble"), variant), false});
-        p.m_configs.append({QStringLiteral("Bundle (%1)").arg(variant), base + AndroidProject::task(QStringLiteral("bundle"), variant), false});
+        if (!release.isEmpty())
+            p.m_configs.append({QStringLiteral("Assemble (%1)").arg(release), base + AndroidProject::task(QStringLiteral("assemble"), release), false});
+        const QString bundled = release.isEmpty() ? variant : release; // a bundle is what Google Play takes: release
+        p.m_configs.append({QStringLiteral("Bundle (%1)").arg(bundled), base + AndroidProject::task(QStringLiteral("bundle"), bundled), false});
         p.m_configs.append({QStringLiteral("Run unit tests (%1)").arg(variant),
                             base + AndroidProject::task(QStringLiteral("test"), variant, QStringLiteral("UnitTest")), false});
         p.m_configs.append({QStringLiteral("Run instrumented tests on a device (%1)").arg(variant),

@@ -357,6 +357,34 @@ void SettingsManager::setAndroidVariant(const QString &variant)
     saveProject();
 }
 
+QString SettingsManager::androidDevice() const
+{
+    return m_data.value(QStringLiteral("androidDevice")).toString();
+}
+
+void SettingsManager::setAndroidDevice(const QString &serial)
+{
+    if (serial.isEmpty())
+        m_data.remove(QStringLiteral("androidDevice"));
+    else
+        m_data.insert(QStringLiteral("androidDevice"), serial);
+    saveProject();
+}
+
+QString SettingsManager::androidModule() const
+{
+    return m_data.value(QStringLiteral("androidModule")).toString();
+}
+
+void SettingsManager::setAndroidModule(const QString &path)
+{
+    if (path.isEmpty())
+        m_data.remove(QStringLiteral("androidModule"));
+    else
+        m_data.insert(QStringLiteral("androidModule"), path);
+    saveProject();
+}
+
 bool SettingsManager::androidSdkIsProjects() const
 {
     return !m_data.value(QStringLiteral("androidSdk")).toString().isEmpty();

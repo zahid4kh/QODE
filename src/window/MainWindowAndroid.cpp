@@ -1,8 +1,19 @@
 #include "MainWindow.h"
+#include "android/AndroidAppDebug.h"
+#include "android/AndroidBar.h"
+#include "android/AndroidDevices.h"
 #include "android/AndroidProject.h"
 #include "android/AndroidSdk.h"
 #include "android/AndroidSdkDialog.h"
+#include "debug/DebugPanel.h"
+#include "debug/DebugSession.h"
+#include "dialogs/RunConfigDialog.h"
+#include "editor/Document.h"
 #include "editor/EditorManager.h"
+#include "filesystem/FileManager.h"
+#include "gradle/GradleBuildView.h"
+#include "gradle/GradleEvents.h"
+#include "gradle/GradlePanel.h"
 #include "jvm/JvmTools.h"
 #include "platform/Platform.h"
 #include "project/JvmProject.h"
@@ -13,6 +24,14 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QApplication>
+#include <QDateTime>
+#include <QDirIterator>
+#include <QLocale>
+#include <QRegularExpression>
+#include <QToolBar>
+
+#include <utility>
 #include <QCursor>
 #include <QDir>
 #include <QFileInfo>
@@ -313,4 +332,498 @@ void MainWindow::agpClicked()
         updateJvmStatus();
         restartJvmServers();
     }
+}
+
+// --- the Android bar: run, debug, stop and restart on a device ------------------------------------------------------------
+
+namespace {
+
+// The variant `wanted` if the module has it, else the module's own first debug variant (a module without the flavors
+// of the main one), else its first.
+QString variantOf(const AndroidProject::Module &m, const QString &wanted)
+{
+    const QStringList own = m.variants();
+    if (own.contains(wanted))
+        return wanted;
+    for (const QString &o : own)
+        if (o.endsWith(QLatin1String("ebug")))
+            return o;
+    return own.value(0);
+}
+
+// The application module Run / Debug use: the chosen one (SettingsManager::androidModule), else the main module if it is an
+// application, else the first application module.
+const AndroidProject::Module *chosenAppModule(const AndroidProject &p)
+{
+    const QString wanted = SettingsManager::instance().androidModule();
+    const AndroidProject::Module *first = nullptr;
+    for (const AndroidProject::Module &m : p.modules()) {
+        if (!m.isApp())
+            continue;
+        if (m.path == wanted)
+            return &m;
+        if (!first)
+            first = &m;
+    }
+    const AndroidProject::Module *main = p.mainModule();
+    return main && main->isApp() ? main : first;
+}
+
+const AndroidProject::Module *moduleOfFile(const AndroidProject &p, const QString &file)
+{
+    const AndroidProject::Module *best = nullptr;
+    for (const AndroidProject::Module &m : p.modules())
+        if (Platform::isUnder(file, m.dir) && (!best || m.dir.size() > best->dir.size()))
+            best = &m;
+    return best;
+}
+
+QString gradleOf(const QString &root)
+{
+    const QString w = Platform::wrapperCommand(root, QStringLiteral("gradlew"));
+    return w.isEmpty() ? QStringLiteral("gradle") : w;
+}
+
+QString taskPrefix(const QString &modulePath)
+{
+    return modulePath == QLatin1String(":") ? QStringLiteral(":") : modulePath + QLatin1Char(':');
+}
+
+// The variant instrumented tests run on: AGP makes connected…AndroidTest only for the test build type (debug unless the
+// build sets testBuildType, which QODE does not read), so a release variant's flavors with Debug.
+QString testVariantOf(const AndroidProject::Module &m, const QString &variant)
+{
+    const AndroidProject::BuildType *bt = m.buildTypeOf(variant);
+    if (!bt || bt->name == QLatin1String("debug"))
+        return variant;
+    const QString flavors = variant.left(variant.size() - bt->name.size());
+    return flavors.isEmpty() ? QStringLiteral("debug") : flavors + QStringLiteral("Debug");
+}
+
+} // namespace
+
+void MainWindow::setupAndroidBar(QToolBar *tb)
+{
+    m_androidDevices = new AndroidDevices(this);
+    m_androidDebug = new AndroidAppDebug(this);
+    m_androidBar = new AndroidBar(m_androidDevices, this);
+    m_androidBarAct = tb->addWidget(m_androidBar);
+    m_androidBarAct->setVisible(false);
+    connect(m_androidBar, &AndroidBar::runRequested, this, [this] {
+        if (m_editors->saveAll())
+            runAndroid();
+    });
+    connect(m_androidBar, &AndroidBar::debugRequested, this, [this] {
+        if (m_debug->isActive() && m_androidSession)
+            m_debug->stop(true); // the checked Debug button ends the session
+        else
+            debugAndroid();
+    });
+    connect(m_androidBar, &AndroidBar::stopRequested, this, &MainWindow::stopAndroid);
+    connect(m_androidBar, &AndroidBar::restartRequested, this, &MainWindow::restartAndroid);
+    connect(m_androidBar, &AndroidBar::variantChosen, this, &MainWindow::setAndroidVariant);
+    connect(m_androidBar, &AndroidBar::moduleChosen, this, [this](const QString &path) {
+        SettingsManager::instance().setAndroidModule(path);
+        updateJvmStatus();
+    });
+    connect(m_androidBar, &AndroidBar::deviceChosen, this, [this](const QString &serial) {
+        SettingsManager::instance().setAndroidDevice(serial);
+        m_androidBar->setDevice(serial);
+    });
+    connect(m_androidBar, &AndroidBar::revealRequested, this, [](const QString &path) { FileManager::revealInFileManager(path); });
+    connect(m_androidBar, &AndroidBar::sdkRequested, this, &MainWindow::showAndroidSdk);
+    m_androidBar->setOutputs([this] { return androidOutputs(); });
+
+    // Devices are listed while the bar shows and QODE is in front.
+    auto activity = [this] {
+        m_androidDevices->setActive(m_androidBarAct->isVisible() && QGuiApplication::applicationState() == Qt::ApplicationActive);
+    };
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, activity);
+    connect(m_androidBarAct, &QAction::changed, this, activity);
+
+    // Debugging an app: the session follows the forward, the forward goes with the session.
+    connect(m_androidDebug, &AndroidAppDebug::forwarded, this, [this](int pid) {
+        statusBar()->showMessage(tr("Attaching to %1 (process %2)…").arg(m_androidDebug->appId()).arg(pid), 6000);
+    });
+    connect(m_androidDebug, &AndroidAppDebug::failed, this, [this](const QString &reason) {
+        if (m_debug->isActive())
+            m_debug->stop(true, reason);
+        else
+            statusBar()->showMessage(reason, 8000);
+    });
+    // Only the session started for the app: a previous one's late "finished" must not cancel a launch under way.
+    connect(m_debug, &DebugSession::finished, this, [this] {
+        if (std::exchange(m_androidSession, false))
+            m_androidDebug->cancel();
+        m_androidBar->setDebugging(false);
+    });
+    connect(m_debug, &DebugSession::stateChanged, this, [this] { m_androidBar->setDebugging(m_debug->isActive() && m_androidSession); });
+
+    // A finished assemble / bundle names what it built.
+    connect(m_gradle->buildView(), &GradleBuildView::buildFinished, this, [this](bool failed) {
+        const qint64 since = std::exchange(m_androidBuildSince, 0);
+        if (failed || since == 0)
+            return;
+        const QStringList files = androidOutputs();
+        if (files.isEmpty())
+            return;
+        const QFileInfo newest(files.first());
+        if (newest.lastModified().toMSecsSinceEpoch() < since - 2000)
+            return;
+        statusBar()->showMessage(tr("Built %1 (%2): the package button in the Android bar shows it in the file manager")
+                                     .arg(QDir::toNativeSeparators(QDir(m_projects->root()).relativeFilePath(newest.filePath())),
+                                          QLocale().formattedDataSize(newest.size())),
+                                 12000);
+    });
+}
+
+bool MainWindow::androidAvailable() const
+{
+    return m_androidBarAct && m_androidBarAct->isVisible();
+}
+
+void MainWindow::updateAndroidBar(const QString &root)
+{
+    if (!m_androidBar)
+        return;
+    const AndroidProject p = root.isEmpty() ? AndroidProject() : AndroidProject::detect(root);
+    QStringList modules;
+    for (const AndroidProject::Module &m : p.modules())
+        if (m.isApp())
+            modules << m.path;
+    const bool show = !modules.isEmpty();
+    const bool changed = show != m_androidBarAct->isVisible();
+    if (show) {
+        const AndroidProject::Module *m = chosenAppModule(p);
+        const QString variant = variantOf(*m, p.pickVariant(SettingsManager::instance().androidVariant()));
+        m_androidBar->setTargets(modules, m->path, p.variants(), variant);
+        m_androidBar->setDevice(SettingsManager::instance().androidDevice());
+        m_androidDevices->setAdb(AndroidSdk::tool(AndroidSdk::root(root), QStringLiteral("adb")));
+    } else {
+        m_androidDevices->setAdb(QString());
+    }
+    m_androidBarAct->setVisible(show);
+    if (changed) {
+        updateRunToolbar();
+        updateActions();
+    }
+}
+
+bool MainWindow::androidOwns(const QString &file) const
+{
+    if (!androidAvailable())
+        return false;
+    SettingsManager &s = SettingsManager::instance();
+    if (!file.isEmpty() && !s.runCommand(RunConfigDialog::keyFor(file)).isEmpty() && !inAndroidModule(file))
+        return false; // this kind of file has a command of its own (a script next to the app)
+    // A project command the user chose that does not start the app (assemble, tests) runs as it is.
+    const QString cmd = s.runCommand(QStringLiteral("@project"));
+    return cmd.isEmpty() || cmd.contains(QLatin1String("am start"));
+}
+
+QString MainWindow::androidDeviceSerial() const
+{
+    if (!m_androidDevices)
+        return {};
+    const QString chosen = SettingsManager::instance().androidDevice();
+    if (const AndroidDevices::Device *d = chosen.isEmpty() ? nullptr : m_androidDevices->find(chosen); d && d->online())
+        return chosen;
+    const QList<AndroidDevices::Device> online = m_androidDevices->online();
+    return chosen.isEmpty() && online.size() == 1 ? online.first().serial : QString();
+}
+
+QString MainWindow::withAndroidDevice(const QString &command) const
+{
+    if (!androidAvailable())
+        return command;
+    const QString serial = androidDeviceSerial();
+    if (serial.isEmpty())
+        return command;
+    QString out = command;
+    if (GradleEvents::runsGradle(out) && !out.contains(QLatin1String("ANDROID_SERIAL="))) {
+        static const QRegularExpression gradle(QStringLiteral(R"((?:^|(?<=[;&|(]))\s*(?=(?:sh\s+)?(?:\./gradlew|\.\\gradlew|gradlew|gradle)\b))"));
+        const QRegularExpressionMatch m = gradle.match(out);
+        if (m.hasMatch())
+            out.insert(m.capturedEnd(), QStringLiteral("ANDROID_SERIAL=%1 ").arg(JvmTools::shellQuote(serial)));
+    }
+    static const QRegularExpression adb(QStringLiteral(R"((\badb(?:\.exe)?'?)\s+(?=shell\b|install\b|uninstall\b|logcat\b|reverse\b|forward\b))"));
+    if (!out.contains(QLatin1String(" -s ")))
+        out.replace(adb, QStringLiteral("\\1 -s %1 ").arg(JvmTools::shellQuote(serial)));
+    return out;
+}
+
+void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(const AndroidTarget &)> &then)
+{
+    if (!m_projects->hasProject())
+        return;
+    const QString root = m_projects->root();
+    const AndroidProject p = AndroidProject::detect(root);
+    const AndroidProject::Module *m = chosenAppModule(p);
+    if (!m) {
+        statusBar()->showMessage(tr("No Android application module in this project"), 6000);
+        return;
+    }
+    AndroidTarget t;
+    t.root = root;
+    t.module = m->path;
+    t.moduleDir = m->dir;
+    t.variant = variantOf(*m, p.pickVariant(SettingsManager::instance().androidVariant()));
+    t.appId = m->applicationIdOf(t.variant);
+    if (const AndroidProject::Activity *launcher = m->manifest.launcher())
+        t.activity = launcher->name;
+    if (const AndroidProject::BuildType *bt = m->buildTypeOf(t.variant))
+        t.debuggable = bt->debuggable;
+    t.gradle = gradleOf(root);
+    t.adb = AndroidSdk::tool(AndroidSdk::root(root), QStringLiteral("adb"));
+    if (t.appId.isEmpty()) {
+        statusBar()->showMessage(tr("No application id found for %1 (%2): set applicationId or namespace in its build file").arg(t.module, t.variant), 8000);
+        return;
+    }
+    if (!needDevice) {
+        then(t);
+        return;
+    }
+    if (t.adb.isEmpty()) {
+        statusBar()->showMessage(tr("adb not found in the Android SDK: install Platform-Tools (Project > Android SDK…)"), 8000);
+        return;
+    }
+    m_androidDevices->setAdb(t.adb);
+    m_androidDevices->whenListed([this, t, then]() mutable {
+        const QString chosen = SettingsManager::instance().androidDevice();
+        const QList<AndroidDevices::Device> online = m_androidDevices->online();
+        const AndroidDevices::Device *d = chosen.isEmpty() ? nullptr : m_androidDevices->find(chosen);
+        if (!m_androidDevices->error().isEmpty()) {
+            statusBar()->showMessage(m_androidDevices->error(), 8000);
+            return;
+        }
+        if (d && !d->online()) {
+            statusBar()->showMessage(d->state == QLatin1String("unauthorized")
+                                         ? tr("%1: allow USB debugging on the device (unlock it and accept the prompt)").arg(d->label())
+                                         : tr("%1 is not ready (%2)").arg(d->label(), d->detail),
+                                     8000);
+            return;
+        }
+        if (!d && !chosen.isEmpty()) {
+            statusBar()->showMessage(tr("%1 is not connected: connect it or choose another device").arg(chosen), 8000);
+            m_androidBar->showDeviceMenu();
+            return;
+        }
+        if (!d) {
+            if (online.size() > 1) {
+                statusBar()->showMessage(tr("Several devices are connected: choose the one to use"), 6000);
+                m_androidBar->showDeviceMenu();
+                return;
+            }
+            if (online.isEmpty()) {
+                QString why = tr("No device or emulator connected: plug in a phone with USB debugging on, or start an emulator");
+                for (const AndroidDevices::Device &x : m_androidDevices->devices())
+                    if (x.state == QLatin1String("unauthorized"))
+                        why = tr("%1: allow USB debugging on the device (unlock it and accept the prompt)").arg(x.label());
+                    else if (x.state == QLatin1String("no permissions"))
+                        why = tr("%1: this user may not open the device (%2)").arg(x.label(), x.detail);
+                statusBar()->showMessage(why, 10000);
+                return;
+            }
+            d = m_androidDevices->find(online.first().serial);
+        }
+        t.serial = d->serial;
+        t.deviceLabel = d->label();
+        then(t);
+    });
+}
+
+void MainWindow::runAndroid()
+{
+    withAndroidTarget(true, [this](const AndroidTarget &t) {
+        const QString serial = JvmTools::shellQuote(t.serial);
+        QString cmd = QStringLiteral("ANDROID_SERIAL=%1 %2 --console=plain %3%4")
+                          .arg(serial, t.gradle, taskPrefix(t.module), AndroidProject::task(QStringLiteral("install"), t.variant));
+        if (t.activity.isEmpty()) {
+            statusBar()->showMessage(tr("No launcher activity in the manifest: QODE installs the app but cannot start it"), 8000);
+        } else {
+            cmd += QStringLiteral(" && %1 -s %2 shell am start -n %3")
+                       .arg(JvmTools::shellQuote(t.adb), serial, JvmTools::shellQuote(t.appId + QLatin1Char('/') + t.activity));
+            statusBar()->showMessage(tr("Installing %1 (%2) on %3…").arg(t.appId, t.variant, t.deviceLabel), 6000);
+        }
+        runInTerminal(cmd, t.root);
+    });
+}
+
+void MainWindow::debugAndroid()
+{
+    withAndroidTarget(true, [this](const AndroidTarget &t) {
+        if (!t.debuggable) {
+            statusBar()->showMessage(tr("The %1 variant is not debuggable: choose a debug variant to debug the app").arg(t.variant), 8000);
+            return;
+        }
+        if (t.activity.isEmpty()) {
+            statusBar()->showMessage(tr("No launcher activity in the manifest: nothing to start for the debugger"), 8000);
+            return;
+        }
+        if (m_debug->isActive()) {
+            if (QMessageBox::question(this, tr("Debug"), tr("A debug session is running. Stop it and start a new one?")) != QMessageBox::Yes)
+                return;
+            m_debug->stop(true);
+        }
+        if (!m_editors->saveAll())
+            return;
+        m_debugFile.clear();
+        const int port = DebugSession::freePort();
+        const QString serial = JvmTools::shellQuote(t.serial);
+        const QString cmd = QStringLiteral("ANDROID_SERIAL=%1 %2 --console=plain %3%4 && %5 -s %1 shell am start -D -n %6")
+                                .arg(serial, t.gradle, taskPrefix(t.module), AndroidProject::task(QStringLiteral("install"), t.variant),
+                                     JvmTools::shellQuote(t.adb), JvmTools::shellQuote(t.appId + QLatin1Char('/') + t.activity));
+        m_androidDebug->begin(t.adb, t.serial, t.appId, port, [this, t, cmd, port] {
+            debugPanel()->setTarget(t.appId);
+            breakpointsEdited(nullptr, nullptr);
+            m_debug->start(port, breakpointSpecs(), m_debugPanel->breakOnUncaught());
+            m_androidSession = true;
+            m_androidBar->setDebugging(true);
+            showDebugPanel();
+            runInTerminal(cmd, t.root);
+            statusBar()->showMessage(tr("Installing %1 on %2; it waits for the debugger when it starts…").arg(t.appId, t.deviceLabel), 8000);
+        });
+    });
+}
+
+void MainWindow::stopAndroid()
+{
+    withAndroidTarget(true, [this](const AndroidTarget &t) {
+        AndroidDevices::run(this, t.adb, {QStringLiteral("-s"), t.serial, QStringLiteral("shell"), QStringLiteral("am"), QStringLiteral("force-stop"), t.appId},
+                            [this, t](int code, const QString &out) {
+                                statusBar()->showMessage(code == 0 ? tr("Stopped %1 on %2").arg(t.appId, t.deviceLabel)
+                                                                   : tr("Could not stop %1: %2").arg(t.appId, out),
+                                                         6000);
+                            });
+    });
+}
+
+void MainWindow::restartAndroid()
+{
+    withAndroidTarget(true, [this](const AndroidTarget &t) {
+        if (t.activity.isEmpty()) {
+            statusBar()->showMessage(tr("No launcher activity in the manifest: nothing to start"), 6000);
+            return;
+        }
+        // -S: force-stop first, so the app starts fresh (the installed build, not a new one).
+        AndroidDevices::run(this, t.adb,
+                            {QStringLiteral("-s"), t.serial, QStringLiteral("shell"), QStringLiteral("am"), QStringLiteral("start"), QStringLiteral("-S"),
+                             QStringLiteral("-n"), t.appId + QLatin1Char('/') + t.activity},
+                            [this, t](int code, const QString &out) {
+                                // am prints "Error: Activity class … does not exist" with exit code 0 on older devices.
+                                const bool failed = code != 0 || out.contains(QLatin1String("Error"));
+                                statusBar()->showMessage(failed ? tr("Could not start %1: %2 (is it installed? Run installs it)")
+                                                                      .arg(t.appId, out.section(QLatin1Char('\n'), -1).trimmed())
+                                                                : tr("Restarted %1 on %2").arg(t.appId, t.deviceLabel),
+                                                         failed ? 10000 : 5000);
+                            });
+    });
+}
+
+bool MainWindow::runAndroidTest(Document *doc, const QString &testClass, const QString &method, bool debug)
+{
+    const QString file = doc->filePath();
+    if (!inAndroidModule(file))
+        return false;
+    const QString root = m_projects->root();
+    const AndroidProject p = AndroidProject::detect(root);
+    const AndroidProject::Module *m = moduleOfFile(p, file);
+    if (!m)
+        return false;
+    const QString variant = variantOf(*m, p.pickVariant(SettingsManager::instance().androidVariant()));
+    const QString set = QDir(m->dir).relativeFilePath(file).section(QLatin1Char('/'), 1, 1); // src/<set>/…
+    const QString pre = taskPrefix(m->path);
+    const QString gradle = gradleOf(root);
+    const QString filter = method.isEmpty() ? testClass : testClass + QLatin1Char('.') + method;
+
+    if (!set.startsWith(QLatin1String("androidTest"))) {
+        // A JVM unit test: test<Variant>UnitTest, cleaned first so an up-to-date task still runs.
+        const QString task = AndroidProject::task(QStringLiteral("test"), variant, QStringLiteral("UnitTest"));
+        const int port = debug ? DebugSession::freePort() : 0;
+        QString cmd = gradle + QStringLiteral(" --console=plain");
+        if (debug)
+            cmd += QStringLiteral(" --init-script ") + JvmTools::shellQuote(debugInitScript(port, true));
+        cmd += QStringLiteral(" %1clean%2 %1%3 --tests %4")
+                   .arg(pre, task.left(1).toUpper() + task.mid(1), task, JvmTools::shellQuote(filter));
+        const QString simple = testClass.section(QLatin1Char('.'), -1);
+        if (debug) {
+            m_debugFile.clear();
+            launchDebug(cmd, method.isEmpty() ? simple : simple + QLatin1Char('.') + method, root, port);
+        } else {
+            m_lastTestClass = testClass;
+            m_lastTestFile = file;
+            runInTerminal(cmd, root);
+        }
+        return true;
+    }
+
+    // An instrumented test: on the device, through the test build type's variant.
+    const QString testVariant = testVariantOf(*m, variant);
+    const QString appId = m->isApp() ? m->applicationIdOf(testVariant) : m->effectiveNamespace() + QStringLiteral(".test");
+    withAndroidTarget(true, [this, root, pre, gradle, testVariant, appId, testClass, method, debug, file](const AndroidTarget &t) {
+        const QString klass = method.isEmpty() ? testClass : testClass + QLatin1Char('#') + method;
+        QString cmd = QStringLiteral("ANDROID_SERIAL=%1 %2 --console=plain %3%4 -Pandroid.testInstrumentationRunnerArguments.class=%5")
+                          .arg(JvmTools::shellQuote(t.serial), gradle, pre,
+                               AndroidProject::task(QStringLiteral("connected"), testVariant, QStringLiteral("AndroidTest")),
+                               JvmTools::shellQuote(klass));
+        if (!debug) {
+            m_lastTestClass = testClass;
+            m_lastTestFile = file;
+            runInTerminal(cmd, root);
+            return;
+        }
+        if (m_debug->isActive()) {
+            if (QMessageBox::question(this, tr("Debug"), tr("A debug session is running. Stop it and start a new one?")) != QMessageBox::Yes)
+                return;
+            m_debug->stop(true);
+        }
+        // The runner waits for the debugger in the app's process (debug=true).
+        cmd += QStringLiteral(" -Pandroid.testInstrumentationRunnerArguments.debug=true");
+        m_debugFile.clear();
+        const int port = DebugSession::freePort();
+        const QString simple = testClass.section(QLatin1Char('.'), -1);
+        const QString target = method.isEmpty() ? simple : simple + QLatin1Char('.') + method;
+        m_androidDebug->begin(t.adb, t.serial, appId, port, [this, cmd, port, root, target] {
+            debugPanel()->setTarget(target);
+            breakpointsEdited(nullptr, nullptr);
+            m_debug->start(port, breakpointSpecs(), m_debugPanel->breakOnUncaught());
+            m_androidSession = true;
+            m_androidBar->setDebugging(true);
+            showDebugPanel();
+            runInTerminal(cmd, root);
+        });
+    });
+    return true;
+}
+
+QStringList MainWindow::androidOutputs() const
+{
+    if (!m_projects->hasProject())
+        return {};
+    const AndroidProject p = AndroidProject::detect(m_projects->root());
+    const AndroidProject::Module *m = chosenAppModule(p);
+    if (!m)
+        return {};
+    const QString variant = variantOf(*m, p.pickVariant(SettingsManager::instance().androidVariant()));
+    const AndroidProject::BuildType *bt = m->buildTypeOf(variant);
+    // AGP's folders: apk/<flavors>/<buildType>/*.apk (apk/<buildType>/ without flavors) and bundle/<variant>/*.aab.
+    QString apkDir = QStringLiteral("apk/");
+    if (bt) {
+        const QString flavors = variant.left(variant.size() - bt->name.size());
+        apkDir += (flavors.isEmpty() ? QString() : flavors + QLatin1Char('/')) + bt->name;
+    } else {
+        apkDir += variant;
+    }
+    QList<QFileInfo> found;
+    const QString outputs = m->dir + QStringLiteral("/build/outputs/");
+    for (const QString &dir : {apkDir, QStringLiteral("bundle/") + variant}) {
+        QDirIterator it(outputs + dir, {QStringLiteral("*.apk"), QStringLiteral("*.aab")}, QDir::Files);
+        while (it.hasNext())
+            found << QFileInfo(it.next());
+    }
+    std::sort(found.begin(), found.end(), [](const QFileInfo &a, const QFileInfo &b) { return a.lastModified() > b.lastModified(); });
+    QStringList out;
+    for (const QFileInfo &f : std::as_const(found))
+        out << f.absoluteFilePath();
+    return out;
 }

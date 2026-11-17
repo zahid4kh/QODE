@@ -279,15 +279,22 @@ private:
     QSet<QString> m_jdkFixOffered; // projects whose missing JDK was already explained this session
 
     // Android (MainWindowAndroid.cpp): Project > Android SDK…, the AGP and API buttons of the status bar with their
-    // compatibility checks (AGP vs Gradle wrapper, JDK and compileSdk; the platform installed in the SDK)
+    // compatibility checks (AGP vs Gradle wrapper, JDK and compileSdk; Compose vs Kotlin; the platform installed in the
+    // SDK), the build variant button (Run / Build commands follow it)
     void createAndroidActions();
     void showAndroidSdk();
-    void updateAndroidStatus(const QString &root, const QString &wrapperGradle, int jdkMajor);
+    void updateAndroidStatus(const QString &root, const QString &wrapperGradle, int jdkMajor, const QString &kotlin);
     void agpClicked();
+    void chooseAndroidVariant();
+    void setAndroidVariant(const QString &variant);
+    // Build files or the manifest changed outside QODE (git checkout, another editor): the status bar again.
+    void refreshAndroidIfChanged();
+    // True for a file inside an Android module: its main functions do not run on the desktop JVM.
+    bool inAndroidModule(const QString &path) const;
     // ANDROID_HOME for what QODE starts, when the project's SDK is one Gradle would not find by itself (AndroidSdk::exportRoot).
     void applyAndroidEnvironment(const QString &root);
     QAction *m_androidSdkAct = nullptr;
-    QToolButton *m_agpBtn = nullptr, *m_androidApiBtn = nullptr;
+    QToolButton *m_agpBtn = nullptr, *m_androidApiBtn = nullptr, *m_androidVariantBtn = nullptr;
     QPointer<QDialog> m_androidSdkDialog;
 
     // Java / Kotlin editing: Copy Reference, New Kotlin / Java class, Kotlin scratch files, completion of gradle.properties /

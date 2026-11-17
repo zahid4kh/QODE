@@ -152,7 +152,7 @@ QVector<LspCodeLens> MainWindow::localCodeLenses(Document *doc) const
             out << localLens(t.line, t.method.isEmpty() ? tr("$(play) Run Tests") : tr("$(play) Run"), kRunTest, arg)
                 << localLens(t.line, tr("Debug"), kRunTest, debug);
         }
-    if (text.contains(QLatin1String("main")))
+    if (text.contains(QLatin1String("main")) && !inAndroidModule(path))
         for (const JvmTools::MainEntry &m : JvmTools::findMains(path, text)) {
             out << localLens(m.line, tr("$(play) Run"), kRunMain, QJsonObject{{QStringLiteral("class"), m.cls}})
                 << localLens(m.line, tr("Debug"), kRunMain, QJsonObject{{QStringLiteral("class"), m.cls}, {QStringLiteral("debug"), true}});

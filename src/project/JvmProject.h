@@ -15,7 +15,10 @@ public:
     };
 
     // Looks at `root` and, for multi-module builds, at its direct sub-folders; invalid when nothing runnable is found.
-    static JvmProject detect(const QString &root);
+    // Android application modules (AndroidProject) get install / launch / assemble commands for `androidVariant`
+    // (AndroidProject::pickVariant: "debug" when empty or unknown) instead of a main-function scan: their code does not
+    // run on the desktop JVM.
+    static JvmProject detect(const QString &root, const QString &androidVariant = QString());
 
     bool isValid() const { return m_valid; }
     // Runnable configurations first (best first), then test / build helpers.
@@ -24,6 +27,8 @@ public:
     QString runCommand() const { return m_configs.isEmpty() ? QString() : m_configs.first().command; }
     // Human-readable summary, e.g. "Kotlin · Gradle (Kotlin DSL) · Compose Desktop".
     QString kind() const { return m_kind; }
+    // True when the configurations come from an Android application module (they follow the build variant).
+    bool isAndroid() const { return m_android; }
 
     // The command that runs `mainClass` of the module holding `file`: Gradle through QODE's qodeRun init script (any
     // module with the java plugin, application plugin or not), Maven through exec:java. `initScripts` are added as
@@ -41,4 +46,5 @@ private:
     QList<Config> m_configs;
     QString m_kind;
     bool m_valid = false;
+    bool m_android = false;
 };

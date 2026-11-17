@@ -343,6 +343,20 @@ QString SettingsManager::androidSdk() const
     return local.isEmpty() ? m_settings.value(QStringLiteral("android/sdk")).toString() : local;
 }
 
+QString SettingsManager::androidVariant() const
+{
+    return m_data.value(QStringLiteral("androidVariant")).toString();
+}
+
+void SettingsManager::setAndroidVariant(const QString &variant)
+{
+    if (variant.isEmpty())
+        m_data.remove(QStringLiteral("androidVariant"));
+    else
+        m_data.insert(QStringLiteral("androidVariant"), variant);
+    saveProject();
+}
+
 bool SettingsManager::androidSdkIsProjects() const
 {
     return !m_data.value(QStringLiteral("androidSdk")).toString().isEmpty();

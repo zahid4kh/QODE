@@ -4,13 +4,19 @@
 #include "android/AndroidSdkDialog.h"
 #include "editor/EditorManager.h"
 #include "jvm/JvmTools.h"
+#include "platform/Platform.h"
+#include "project/JvmProject.h"
 #include "project/ProjectManager.h"
 #include "settings/Icons.h"
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
 
 #include <QAction>
+#include <QActionGroup>
+#include <QCursor>
 #include <QDir>
+#include <QFileInfo>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSet>
@@ -62,7 +68,7 @@ void MainWindow::applyAndroidEnvironment(const QString &root)
 namespace {
 
 // Problems between the AGP and the rest of the build, for the AGP button's tooltip.
-QStringList agpProblems(const AndroidProject &p, const QString &wrapperGradle, QString *neededGradle)
+QStringList agpProblems(const AndroidProject &p, const QString &wrapperGradle, QString *neededGradle, const QString &kotlin = QString())
 {
     QStringList out;
     const QString agp = p.agp().value;
@@ -84,18 +90,20 @@ QStringList agpProblems(const AndroidProject &p, const QString &wrapperGradle, Q
             told.insert(key);
             out << QObject::tr("%1 %2 (%3) needs AGP %4 or newer.").arg(what, level.value, m.path, need);
         }
+    out << p.composeProblems(kotlin);
     return out;
 }
 
 } // namespace
 
-void MainWindow::updateAndroidStatus(const QString &root, const QString &wrapperGradle, int jdkMajor)
+void MainWindow::updateAndroidStatus(const QString &root, const QString &wrapperGradle, int jdkMajor, const QString &kotlin)
 {
     if (!m_agpBtn)
         return;
     const AndroidProject p = AndroidProject::detect(root);
     m_agpBtn->setVisible(p.isValid() && !p.agp().isEmpty());
     m_androidApiBtn->setVisible(p.isValid());
+    m_androidVariantBtn->setVisible(p.isValid());
     if (!p.isValid())
         return;
     const Theme t = Theme::byName(SettingsManager::instance().theme());
@@ -108,7 +116,7 @@ void MainWindow::updateAndroidStatus(const QString &root, const QString &wrapper
     // AGP: its version, checked against the wrapper's Gradle, the JDK and the API levels the modules use.
     if (!p.agp().isEmpty()) {
         QString neededGradle;
-        QStringList problems = agpProblems(p, wrapperGradle, &neededGradle);
+        QStringList problems = agpProblems(p, wrapperGradle, &neededGradle, kotlin);
         const int java = Agp::minJava(p.agp().value);
         if (jdkMajor > 0 && java > jdkMajor)
             problems << tr("AGP %1 runs on Java %2 or newer; the project JDK is %3.").arg(p.agp().value).arg(java).arg(jdkMajor);
@@ -157,6 +165,112 @@ void MainWindow::updateAndroidStatus(const QString &root, const QString &wrapper
     m_androidApiBtn->setIcon(p.agp().isEmpty() ? robot : QIcon());
     m_androidApiBtn->setToolTip(tip.join(QLatin1Char('\n')) + trademark);
     m_androidApiBtn->setStyleSheet(warn ? warned : plain);
+
+    // Build variant: what Run / Build commands build and install.
+    const QString variant = p.pickVariant(SettingsManager::instance().androidVariant());
+    QStringList vtip{tr("Build variant: %1").arg(variant)};
+    if (main && main->isApp()) {
+        const QString appId = main->applicationIdOf(variant);
+        if (!appId.isEmpty())
+            vtip << tr("Application id: %1").arg(appId);
+        const AndroidProject::Activity *launcher = main->manifest.launcher();
+        vtip << (launcher ? tr("Launcher activity: %1").arg(launcher->name)
+                          : tr("No launcher activity in %1: the app installs but does not start by itself.")
+                                .arg(QDir(root).relativeFilePath(main->manifest.file)));
+    }
+    vtip << tr("Click to choose the variant QODE's Run and Build commands use.");
+    m_androidVariantBtn->setText(variant);
+    m_androidVariantBtn->setIcon(QIcon());
+    m_androidVariantBtn->setToolTip(vtip.join(QLatin1Char('\n')));
+    m_androidVariantBtn->setStyleSheet(plain);
+}
+
+void MainWindow::refreshAndroidIfChanged()
+{
+    if (m_androidVariantBtn && m_androidVariantBtn->isVisible() && m_projects->hasProject() && !AndroidProject::isFresh(m_projects->root()))
+        updateJvmStatus();
+}
+
+bool MainWindow::inAndroidModule(const QString &path) const
+{
+    if (path.isEmpty() || !m_projects->hasProject())
+        return false;
+    const QString root = m_projects->root();
+    if (!Platform::isUnder(path, root))
+        return false;
+    const AndroidProject p = AndroidProject::detect(root);
+    const AndroidProject::Module *best = nullptr; // the deepest module holding the file (the root project holds all)
+    for (const AndroidProject::Module &m : p.modules())
+        if (Platform::isUnder(path, m.dir) && (!best || m.dir.size() > best->dir.size()))
+            best = &m;
+    if (!best)
+        return false;
+    // A non-Android module below the root project (a :server next to an Android root) is not one.
+    if (best->path == QLatin1String(":") && path.mid(root.size() + 1).contains(QLatin1Char('/'))) {
+        const QString first = root + QLatin1Char('/') + path.mid(root.size() + 1).section(QLatin1Char('/'), 0, 0);
+        if (QFileInfo::exists(first + QStringLiteral("/build.gradle.kts")) || QFileInfo::exists(first + QStringLiteral("/build.gradle")))
+            return false;
+    }
+    return true;
+}
+
+void MainWindow::chooseAndroidVariant()
+{
+    if (!m_projects->hasProject())
+        return;
+    const AndroidProject p = AndroidProject::detect(m_projects->root());
+    if (!p.isValid())
+        return;
+    const QString current = p.pickVariant(SettingsManager::instance().androidVariant());
+    QMenu menu(this);
+    menu.setToolTipsVisible(true);
+    auto *group = new QActionGroup(&menu);
+    const AndroidProject::Module *main = p.mainModule();
+    for (const QString &v : p.variants()) {
+        QAction *a = menu.addAction(v);
+        a->setCheckable(true);
+        a->setChecked(v == current);
+        group->addAction(a);
+        if (main) {
+            const AndroidProject::BuildType *bt = main->buildTypeOf(v);
+            const QString appId = main->applicationIdOf(v);
+            QStringList tip;
+            if (!appId.isEmpty())
+                tip << appId;
+            if (bt)
+                tip << (bt->debuggable ? tr("debuggable") : tr("not debuggable"));
+            a->setToolTip(tip.join(QStringLiteral(" · ")));
+        }
+        connect(a, &QAction::triggered, this, [this, v] { setAndroidVariant(v); });
+    }
+    menu.exec(m_androidVariantBtn && m_androidVariantBtn->isVisible() ? m_androidVariantBtn->mapToGlobal(QPoint(0, -menu.sizeHint().height()))
+                                                                     : QCursor::pos());
+}
+
+void MainWindow::setAndroidVariant(const QString &variant)
+{
+    if (!m_projects->hasProject())
+        return;
+    const QString root = m_projects->root();
+    SettingsManager &s = SettingsManager::instance();
+    const QString before = s.androidVariant();
+    if (variant == AndroidProject::detect(root).pickVariant(before))
+        return;
+    // A project run command picked from the detected ones follows the variant (one the user wrote stays as it is).
+    const QString projectKey = QStringLiteral("@project");
+    const QString stored = s.runCommand(projectKey);
+    const JvmProject old = JvmProject::detect(root, before);
+    s.setAndroidVariant(variant);
+    if (!stored.isEmpty()) {
+        const JvmProject now = JvmProject::detect(root, variant);
+        for (int i = 0; i < old.configs().size() && i < now.configs().size(); ++i)
+            if (old.configs().at(i).command == stored) {
+                s.setRunCommand(projectKey, now.configs().at(i).command);
+                break;
+            }
+    }
+    updateJvmStatus();
+    statusBar()->showMessage(tr("Build variant: %1").arg(variant), 4000);
 }
 
 void MainWindow::agpClicked()

@@ -1,4 +1,6 @@
 #include "project/JvmProject.h"
+#include "android/AndroidProject.h"
+#include "android/AndroidSdk.h"
 #include "platform/Platform.h"
 #include "platform/AppPaths.h"
 
@@ -258,7 +260,7 @@ QString JvmProject::testCommand(const QString &root, const QString &file, const 
     return cmd;
 }
 
-JvmProject JvmProject::detect(const QString &root)
+JvmProject JvmProject::detect(const QString &root, const QString &androidVariant)
 {
     JvmProject p;
     if (root.isEmpty())
@@ -270,6 +272,15 @@ JvmProject JvmProject::detect(const QString &root)
     const bool maven = !gradle && QFileInfo::exists(root + QStringLiteral("/pom.xml"));
     if (!gradle && !maven)
         return p;
+
+    // Android modules (any kind): their mains are not desktop programs.
+    const AndroidProject android = gradle ? AndroidProject::detect(root) : AndroidProject();
+    auto isAndroidDir = [&android](const QString &abs) {
+        for (const AndroidProject::Module &am : android.modules())
+            if (Platform::samePath(am.dir, abs))
+                return true;
+        return false;
+    };
 
     // The root and (multi-module builds, e.g. composeApp/, desktopApp/, app/) its direct sub-folders.
     QList<Module> modules;
@@ -283,6 +294,11 @@ JvmProject JvmProject::detect(const QString &root)
         m.build = readText(f);
         m.kts = f.endsWith(QLatin1String(".kts"));
         gradle ? analyseGradle(m) : analyseMaven(m);
+        if (isAndroidDir(abs)) {
+            m.android = true; // covered by the Android configurations below (libraries too: nothing to run)
+            modules.append(m);
+            return;
+        }
         m.mains = scanMains(abs);
         if (!m.kotlin && !m.mains.isEmpty())
             m.kotlin = m.mains.first().kotlin;
@@ -337,7 +353,8 @@ JvmProject JvmProject::detect(const QString &root)
             const QString pre = m.dir.isEmpty() ? QString() : QLatin1Char(':') + m.dir + QLatin1Char(':');
             const QString base = tool + QStringLiteral(" --console=plain ");
             if (m.android) {
-                add(40, QStringLiteral("Install debug build on a device"), base + pre + QStringLiteral("installDebug"), QStringLiteral("Android"));
+                if (!android.isValid()) // a build file AndroidProject could not read
+                    add(40, QStringLiteral("Install debug build on a device"), base + pre + QStringLiteral("installDebug"), QStringLiteral("Android"));
                 continue;
             }
             if (m.compose) {
@@ -390,6 +407,55 @@ JvmProject JvmProject::detect(const QString &root)
             }
         }
     }
+    // Android application modules: install and start the launcher activity, install only, assemble / bundle / tests,
+    // all for the chosen variant (a module without it uses its own first debug variant).
+    QString variant;
+    bool androidApps = false;
+    if (android.isValid()) {
+        variant = android.pickVariant(androidVariant);
+        QString adb = AndroidSdk::tool(AndroidSdk::root(root), QStringLiteral("adb"));
+        adb = adb.isEmpty() ? QStringLiteral("adb") : shellQuote(adb);
+        const QString base = tool + QStringLiteral(" --console=plain ");
+        int appModules = 0;
+        for (const AndroidProject::Module &am : android.modules())
+            appModules += am.isApp() ? 1 : 0;
+        for (const AndroidProject::Module &am : android.modules()) {
+            if (!am.isApp())
+                continue;
+            androidApps = true;
+            QString v = variant;
+            if (!am.variants().contains(v)) {
+                const QStringList own = am.variants();
+                v = own.value(0);
+                for (const QString &o : own)
+                    if (o.endsWith(QLatin1String("ebug"))) { // "debug" / "freeDebug"
+                        v = o;
+                        break;
+                    }
+            }
+            Module info;
+            info.build = readText(am.buildFile);
+            info.kts = am.buildFile.endsWith(QLatin1String(".kts"));
+            analyseGradle(info);
+            if (!info.kotlin)
+                info.kotlin = info.build.contains(QLatin1String("kotlin"));
+            const QString pre = am.path == QLatin1String(":") ? QString() : am.path + QLatin1Char(':');
+            const QString where = appModules > 1 || am.path != QLatin1String(":app") ? QStringLiteral(" (%1, %2)").arg(am.path, v)
+                                                                                                    : QStringLiteral(" (%1)").arg(v);
+            auto addAndroid = [&](int score, const QString &name, const QString &cmd) {
+                runs.append({score, {name + where, cmd, true}, kindOf(info, QStringLiteral("Android"))});
+            };
+            const AndroidProject::Activity *launcher = am.manifest.launcher();
+            const QString appId = am.applicationIdOf(v);
+            if (launcher && !appId.isEmpty())
+                addAndroid(97, QStringLiteral("Install and launch the app"),
+                           base + pre + AndroidProject::task(QStringLiteral("install"), v) + QStringLiteral(" && ") + adb
+                               + QStringLiteral(" shell am start -n ") + shellQuote(appId + QLatin1Char('/') + launcher->name));
+            addAndroid(96, QStringLiteral("Install the app"), base + pre + AndroidProject::task(QStringLiteral("install"), v));
+            p.m_android = true;
+        }
+    }
+
     if (runs.isEmpty())
         return p;
 
@@ -399,7 +465,17 @@ JvmProject JvmProject::detect(const QString &root)
     p.m_kind = runs.first().kind;
 
     // Test / build helpers for the same build.
-    if (gradle) {
+    if (androidApps) {
+        const QString base = tool + QStringLiteral(" --console=plain ");
+        p.m_configs.append({QStringLiteral("Assemble (%1)").arg(variant), base + AndroidProject::task(QStringLiteral("assemble"), variant), false});
+        p.m_configs.append({QStringLiteral("Bundle (%1)").arg(variant), base + AndroidProject::task(QStringLiteral("bundle"), variant), false});
+        p.m_configs.append({QStringLiteral("Run unit tests (%1)").arg(variant),
+                            base + AndroidProject::task(QStringLiteral("test"), variant, QStringLiteral("UnitTest")), false});
+        p.m_configs.append({QStringLiteral("Run instrumented tests on a device (%1)").arg(variant),
+                            base + AndroidProject::task(QStringLiteral("connected"), variant, QStringLiteral("AndroidTest")), false});
+        p.m_configs.append({QStringLiteral("Uninstall the app (%1)").arg(variant), base + AndroidProject::task(QStringLiteral("uninstall"), variant), false});
+        p.m_configs.append({QStringLiteral("Clean"), base + QStringLiteral("clean"), false});
+    } else if (gradle) {
         p.m_configs.append({QStringLiteral("Run tests"), tool + QStringLiteral(" --console=plain test"), false});
         p.m_configs.append({QStringLiteral("Build"), tool + QStringLiteral(" --console=plain build"), false});
     } else {

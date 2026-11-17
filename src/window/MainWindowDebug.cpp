@@ -327,7 +327,7 @@ void MainWindow::startDebug()
         runKotlinScript(doc, true);
         return;
     }
-    if (doc && (path.endsWith(QLatin1String(".kt")) || path.endsWith(QLatin1String(".java")))) {
+    if (doc && (path.endsWith(QLatin1String(".kt")) || path.endsWith(QLatin1String(".java"))) && !inAndroidModule(path)) {
         const QList<JvmTools::MainEntry> mains = JvmTools::findMains(path, doc->text());
         if (!mains.isEmpty()) {
             // The main at or above the caret, else the first one.
@@ -344,8 +344,14 @@ void MainWindow::startDebug()
     if (JvmTools::isJvmBuild(root)) {
         QString cmd = SettingsManager::instance().runCommand(kProjectRun);
         QString target = tr("the project");
+        const JvmProject jvm = JvmProject::detect(root, SettingsManager::instance().androidVariant());
+        static const QRegularExpression androidTask(QStringLiteral(R"((?:\b(?:install|connected|assemble|bundle)[A-Z]\w*|\bam\s+start\b))"));
+        if (jvm.isAndroid() && (cmd.isEmpty() || androidTask.match(cmd).hasMatch() || inAndroidModule(path))) {
+            // The JDWP agent QODE adds would go to Gradle's JVM, not to the app on the device.
+            statusBar()->showMessage(tr("An Android app runs on a device or emulator: QODE cannot attach its debugger there yet"), 8000);
+            return;
+        }
         if (cmd.isEmpty()) {
-            const JvmProject jvm = JvmProject::detect(root);
             cmd = jvm.runCommand();
             if (!jvm.configs().isEmpty())
                 target = jvm.configs().first().name;

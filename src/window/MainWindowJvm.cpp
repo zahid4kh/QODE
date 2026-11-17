@@ -130,7 +130,8 @@ void MainWindow::setupJvm()
         if (isJvmSource(path))
             checkPackage(doc);
         if (LspManager::isJvmBuildFile(path) || path.endsWith(QLatin1String("libs.versions.toml"))
-            || path.endsWith(QLatin1String("gradle-wrapper.properties")) || QFileInfo(path).fileName() == QLatin1String("local.properties"))
+            || path.endsWith(QLatin1String("gradle-wrapper.properties")) || QFileInfo(path).fileName() == QLatin1String("local.properties")
+            || QFileInfo(path).fileName() == QLatin1String("AndroidManifest.xml"))
             updateJvmStatus();
     });
 
@@ -174,6 +175,8 @@ void MainWindow::setupJvm()
     m_buildToolBtn = button();
     m_agpBtn = button();
     m_androidApiBtn = button();
+    m_androidVariantBtn = button();
+    connect(m_androidVariantBtn, &QToolButton::clicked, this, &MainWindow::chooseAndroidVariant);
     connect(m_agpBtn, &QToolButton::clicked, this, &MainWindow::agpClicked);
     connect(m_androidApiBtn, &QToolButton::clicked, this, &MainWindow::showAndroidSdk);
     auto openFound = [this](const QString &file, int line) {
@@ -238,7 +241,7 @@ void MainWindow::updateMainMarkers(Document *doc)
         return;
     const QString path = doc->filePath();
     QList<int> lines;
-    if (isJvmSource(path) && !JarSource::isLibraryPath(path) && doc->text().contains(QLatin1String("main")))
+    if (isJvmSource(path) && !JarSource::isLibraryPath(path) && doc->text().contains(QLatin1String("main")) && !inAndroidModule(path))
         for (const JvmTools::MainEntry &m : JvmTools::findMains(path, doc->text()))
             lines << m.line;
     ed->setRunMarkers(lines, tr("Run or debug this program"));
@@ -246,7 +249,7 @@ void MainWindow::updateMainMarkers(Document *doc)
 
 void MainWindow::showMainMenu(Document *doc, int line)
 {
-    if (!isJvmSource(doc->filePath()))
+    if (!isJvmSource(doc->filePath()) || inAndroidModule(doc->filePath()))
         return;
     QString cls;
     for (const JvmTools::MainEntry &m : JvmTools::findMains(doc->filePath(), doc->text()))
@@ -769,7 +772,7 @@ void MainWindow::updateJvmStatus()
     m_buildToolBtn->setText(QStringLiteral("%1 %2").arg(v.maven ? QStringLiteral("Maven") : QStringLiteral("Gradle"), v.build.value));
     m_buildToolBtn->setIcon(Icons::tinted(v.maven ? QStringLiteral(":/new-icons/apachemaven.svg") : QStringLiteral(":/new-icons/gradle.svg"), t.number));
     m_buildToolBtn->setToolTip(tr("Wrapper version, declared in %1 (click to open)").arg(where(v.build)));
-    updateAndroidStatus(root, v.maven ? QString() : v.build.value, used.isValid() ? used.major : 0);
+    updateAndroidStatus(root, v.maven ? QString() : v.build.value, used.isValid() ? used.major : 0, v.kotlin.value);
     m_jvmStatus->show();
     if (m_gradle)
         m_gradle->updateWrapper();

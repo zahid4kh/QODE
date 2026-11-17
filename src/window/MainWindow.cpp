@@ -1189,7 +1189,7 @@ static QString detectedRunCommand(const QString &root, QString *note, QList<QPai
 {
     if (root.isEmpty())
         return {};
-    const JvmProject jvm = JvmProject::detect(root);
+    const JvmProject jvm = JvmProject::detect(root, SettingsManager::instance().androidVariant());
     if (jvm.isValid()) {
         if (note)
             *note = MainWindow::tr("<b>%1</b> project detected: <b>%2</b> is the suggested run command. Pick another detected configuration below if it fits better.")

@@ -53,8 +53,15 @@ These follow Google's Android brand guidelines and apply to all user-visible tex
   - AGP 9's block `compileSdk { version = release(36) { minorApiLevel = 1 } }` gives `36.1`, and `version = preview("…")` gives the codename.
   - `compileSdkPreview`, `compileSdkExtension`, and the same forms for `minSdk` and `targetSdk`.
   - `buildToolsVersion`, `ndkVersion`, `namespace` and `applicationId` are read too.
-  - `compose` is set by `buildFeatures { compose = true }` (Groovy `compose true`), the Compose compiler plugin or Compose Multiplatform.
+  - `compose` is set by `buildFeatures { compose = true }` (Groovy `compose true`), the Compose compiler plugin or Compose Multiplatform. `composeFeature` is the build file's own switch, `composeCompiler` the `org.jetbrains.kotlin.plugin.compose` plugin (or a `*.compose` convention plugin), `conventionPlugin` an Android plugin that comes from a convention plugin (which may apply the Compose compiler itself). `composeProblems(kotlin)` reports a module that turns Compose on without the compiler plugin while Kotlin is 2.0 or newer (builds fail); the Kotlin version comes from `JvmTools::detectVersions`.
+  - `applicationId` is defaultConfig's: one inside a flavor is not taken for it.
   - A value missing from the module's own file is looked up in the root build (`subprojects { }`) and the convention sources (`buildSrc`, `build-logic`, `includeBuild(…)`; up to 400 `.kt` / `.kts` / `.gradle` / `.java` files).
+- **Build types and flavors** (module's own build file only; a convention plugin that adds flavors is not followed):
+  - `buildTypes { … }`: debug (debuggable) and release always exist; entries are `release { }` / `debug { }`, `getByName("x")`, `create` / `register` / `maybeCreate` / `named("x")` (also with `.configure`), and Groovy `staging { }`. Per type: `applicationIdSuffix` and `isDebuggable = true` / `debuggable true`.
+  - `productFlavors { … }`: each flavor's `dimension` (`dimension = "x"`, `dimension "x"`, `setDimension("x")`), `applicationId` and `applicationIdSuffix`. `flavorDimensions` is read from `flavorDimensions("a", "b")`, `flavorDimensions "a", "b"`, `+= listOf(…)`, `.add(…)`, `.addAll(…)`; a flavor without a dimension takes the only one there is, and a dimension a flavor names that the list lacks is appended.
+  - `Module::variants()` combines them the way AGP names variants: flavors in dimension order, then the build type (`freeStagingDebug`). `applicationIdOf(variant)` = the first flavor's `applicationId`, else defaultConfig's, else the namespace (else the manifest's `package`), plus the flavors' and the build type's suffixes. Variant filters (`beforeVariants { enable = false }`, `variantFilter`) are not read, so a filtered-out variant is still offered.
+  - `AndroidProject::variants()` is the union over the application modules (the main module's order first); `pickVariant(wanted)` keeps a known variant, else `debug`, else the first; `task("assemble", "freeDebug")` = `assembleFreeDebug`, `task("test", v, "UnitTest")`, `task("compile", v, "Kotlin")`.
+- **Manifest** (`Module::manifest`): `src/main/AndroidManifest.xml` (`src/androidMain/` for a KMP library, or `sourceSets`' `manifest.srcFile '…'`), read with `QXmlStreamReader`, so comments are ignored. It gives the `package` attribute, the activities and activity aliases with their lines (names resolved against the namespace: `.Main` and `Main` go below it), the launcher (the first enabled one with MAIN + LAUNCHER, else MAIN + LEANBACK_LAUNCHER for a TV app; `tools:node="remove"` entries are skipped), the `uses-permission` / `uses-permission-sdk-23` names and `<application>`'s attributes. The manifest is stamped like the build files, so editing it refreshes the model. Merged manifests (build-type / flavor source sets, libraries) are not read.
 - **Values** are followed to the literal behind them, and the location reported is that literal's line:
   - catalog versions: `libs.versions.compileSdk.get().toInt()`, `libs.versions.android.compileSdk`
   - templates: `"$agpVersion"`, `"${…}"`
@@ -70,7 +77,22 @@ These follow Google's Android brand guidelines and apply to all user-visible tex
   - nowinandroid style: `build-logic` convention plugins, the AGP version only in the catalog
   - Kotlin Multiplatform: `alias(libs.plugins.androidApplication)`, `libs.versions.android.compileSdk`
 
-  A Compose Desktop build is not taken for Android.
+  A Compose Desktop build is not taken for Android. Variants and manifests were checked against three more builds (Kotlin DSL with two flavor dimensions, a custom build type and suffixes; old Groovy with `manifest.srcFile`, a `package` attribute and a relative activity name; a TV app with a LEANBACK_LAUNCHER alias) and the 21 Android Studio projects on the development machine (each launcher activity found).
+
+`AndroidProject::isFresh(root)` tells, by stats only, whether `detect` would read the build again. QODE checks it when its window becomes active and after each git refresh, so a checkout or an edit in another program updates the status bar; saving a build file, catalog, properties file or `AndroidManifest.xml` in QODE refreshes it at once.
+
+## Run configurations and build variant
+
+`project/JvmProject::detect(root, androidVariant)` asks `AndroidProject` for the Android modules. Their sources are not scanned for `main` functions (an Android module does not run on the desktop JVM), and the editor shows no ▶ Run / Debug marker or lens on a `main` in a file of an Android module (`MainWindow::inAndroidModule`: the deepest Android module holding the file; a non-Android sub-module of an Android root project is not one). For each application module, with the chosen variant (a module without it uses its own first debug variant):
+
+- **Install and launch the app** (when the manifest has a launcher activity and the application id is known): `gradlew :app:install<Variant> && <sdk>/platform-tools/adb shell am start -n <applicationId>/<activity>` (`adb` from `PATH` when the SDK has none)
+- **Install the app**: `:app:install<Variant>`
+
+and for the build: Assemble, Bundle, Run unit tests (`test<Variant>UnitTest`), Run instrumented tests on a device (`connected<Variant>AndroidTest`), Uninstall the app and Clean. The names carry the variant, and the module when there is more than one application module (or it is not `:app`). Device choice (`ANDROID_SERIAL`) comes with the Android toolbar strip.
+
+The **build variant** button (status bar, next to API) shows the chosen variant, with the application id and launcher activity in its tooltip (or a note that the app has no launcher activity), and a click lists `AndroidProject::variants()` with each one's application id and whether its build type is debuggable. The choice is stored per project (`SettingsManager::androidVariant`, default `debug`). Choosing another one also updates the project's run command when it was one of the detected configurations (the same entry for the new variant); a command the user wrote stays as it is.
+
+Debug (F6 / the Debug action) in an Android project does not add QODE's JDWP agent to an install or launch command (it would go to Gradle's JVM, not the app on the device) and says so in the status bar.
 
 **AGP compatibility** (`Agp` in the same header, from developer.android.com/build/releases/about-agp, checked November 2026 up to AGP 9.5):
 
@@ -121,9 +143,10 @@ Verified: `ZipExtract` unpacks a zip of the real `cmdline-tools/latest` identica
   - the project JDK is older than `Agp::minJava`. The Java button warns about this too.
 
   AGP runs inside Gradle's JVM, so `JdkScanner::needsOf` takes it into account as well (`Needs::agp` / `agpJava`): `forGradle(…, minJava)` only picks a JDK of at least `Agp::minJava` for the Kotlin / Java servers' Gradle import, the download offer (`offerJdkFix`) names a release that satisfies both Gradle and AGP, and **Project > Project JDK…** warns when the selected JDK is too old for the AGP (✓ when it is fine).
+- The AGP ⚠ also covers `AndroidProject::composeProblems`: Compose turned on without the Compose compiler plugin under Kotlin 2.
 - **API x** shows the main module's compileSdk (the first application module), lists every module's compileSdk / minSdk / targetSdk with locations, the SDK, and what it lacks. It shows ⚠ when there is no SDK or a needed package is missing, and a click opens the SDK dialog.
 
-Both refresh when a build file, version catalog, `gradle.properties`, `local.properties` or the wrapper properties are saved, and when the SDK dialog closes. Tooltips end with "Android is a trademark of Google LLC.".
+They refresh when a build file, version catalog, `gradle.properties`, `local.properties`, `AndroidManifest.xml` or the wrapper properties are saved, when the SDK dialog closes, and when `AndroidProject::isFresh` says the build changed outside QODE. Tooltips end with "Android is a trademark of Google LLC.".
 
 ## Template
 
@@ -154,4 +177,5 @@ Checked on Linux: the template was instantiated with minSdk 26 / 24 / 33, with a
 - **local.properties:** a Windows `sdk.dir` is written with escaped backslashes and colon.
 - **Command-line Tools download:** the manifest's `windows` archive on Windows, `linux` on Linux; `ZipExtract` is the same code on both (the mode bits only matter on Unix). The default folder comes from `Platform::androidSdkDefaultDir()`. `exportRoot` uses `qputenv` with the local 8-bit encoding: an SDK path with characters outside the Windows ANSI code page would not reach child processes intact.
 - **Tools:** `AndroidSdk::tool` finds `adb.exe`, `emulator.exe`, `sdkmanager.bat` and `avdmanager.bat` with no `#ifdef`. The sdkmanager line is written for sh and translated for the Windows shell by `runInTerminal`.
-- **Not yet tried on Windows:** SDK discovery, the inventory, the SDK dialog (sdkmanager through cmd / PowerShell), the Command-line Tools download, the `ANDROID_HOME` export and the template build.
+- **Run configurations:** `gradlew.bat` comes from `Platform::wrapperCommand`, `adb.exe` from `AndroidSdk::tool`; the `install && adb shell am start` line is written for sh and translated for cmd / PowerShell by `runInTerminal`.
+- **Not yet tried on Windows:** the Android run configurations, SDK discovery, the inventory, the SDK dialog (sdkmanager through cmd / PowerShell), the Command-line Tools download, the `ANDROID_HOME` export and the template build.

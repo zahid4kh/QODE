@@ -2,6 +2,7 @@
 
 #include "jvm/JvmTools.h"
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -22,10 +23,42 @@
 //   values:     literals, libs.versions.x.get().toInt(), "$name" / ${name}, property("x"), providers.gradleProperty,
 //               extra["x"] / rootProject.ext.x / ext { x = 1 }, and constants (`const val X = 35`) in buildSrc or
 //               build-logic.
+//   variants:   buildTypes { … } (debug and release always exist; getByName / create / register / maybeCreate / named,
+//               Groovy `staging { }`) and productFlavors { … } with flavorDimensions / dimension, combined the way AGP
+//               names variants (freeStagingDebug). Variant filters (beforeVariants / variantFilter) are not read.
+//   manifest:   src/main/AndroidManifest.xml (or sourceSets' manifest.srcFile): activities, the launcher activity
+//               (MAIN + LAUNCHER, else LEANBACK_LAUNCHER), permissions and <application>'s attributes.
 class AndroidProject
 {
 public:
     enum class Kind { Application, Library, Test, DynamicFeature, KmpLibrary };
+
+    struct BuildType {
+        QString name;
+        JvmTools::Found where;               // the declaration (value: the name); empty for an implicit debug / release
+        JvmTools::Found applicationIdSuffix; // ".debug"
+        bool debuggable = false;             // debug by default, else isDebuggable = true / debuggable true
+    };
+    struct Flavor {
+        QString name, dimension;
+        JvmTools::Found where;
+        JvmTools::Found applicationId, applicationIdSuffix;
+    };
+    struct Activity {
+        QString name; // fully qualified (".MainActivity" resolved against the namespace)
+        int line = 0;
+        bool alias = false;    // <activity-alias>
+        bool launcher = false; // MAIN + LAUNCHER (or LEANBACK_LAUNCHER)
+    };
+    struct Manifest {
+        QString file;    // the main manifest (it may not exist)
+        QString package; // its package attribute (projects from before AGP's namespace)
+        QList<Activity> activities;
+        QStringList permissions;               // uses-permission / uses-permission-sdk-23
+        QHash<QString, QString> application;   // <application>'s attributes without their prefix: label, icon, theme …
+        int applicationLine = 0;
+        const Activity *launcher() const;      // the activity a tap on the app icon starts; null when there is none
+    };
 
     struct Module {
         QString path;      // Gradle path, ":app" (":" for the root project)
@@ -40,12 +73,30 @@ public:
         JvmTools::Found buildTools; // buildToolsVersion, when set
         JvmTools::Found ndk;        // ndkVersion, when set
         bool compose = false;       // buildFeatures { compose = true } or the Compose compiler plugin
+        bool composeFeature = false;  // buildFeatures { compose = true } in the module's own build file
+        bool composeCompiler = false; // org.jetbrains.kotlin.plugin.compose (or a *.compose convention plugin) applied
+        bool conventionPlugin = false; // the Android plugin comes from a convention plugin (it may apply more)
+        QList<BuildType> buildTypes;   // debug, release, then the build's own, in declaration order
+        QList<Flavor> flavors;
+        QStringList dimensions;        // flavorDimensions in order (plus any a flavor names that the list lacks)
+        Manifest manifest;
         bool isApp() const { return kind == Kind::Application; }
         QString kindName() const;   // "application", "library", …
+        // Variant names as AGP makes them: every flavor combination (dimension order) × build type, "freeStagingDebug";
+        // just the build types without flavors.
+        QStringList variants() const;
+        // The installed application id of a variant: the flavor's applicationId, else defaultConfig's, else the namespace
+        // (else the manifest's package), plus the flavors' and the build type's applicationIdSuffix. "" when unknown.
+        QString applicationIdOf(const QString &variant) const;
+        const BuildType *buildTypeOf(const QString &variant) const;
+        // The namespace for names in the manifest: namespace, else the manifest's package.
+        QString effectiveNamespace() const;
     };
 
     // Cached until one of the files it read changes (or appears).
     static AndroidProject detect(const QString &root);
+    // False when detect(root) would read the build again (a file it read changed, or it never ran): stats only.
+    static bool isFresh(const QString &root);
 
     bool isValid() const { return !m_modules.isEmpty(); }
     QString root() const { return m_root; }
@@ -54,6 +105,17 @@ public:
     const Module *mainModule() const;
     // The Android Gradle plugin version and where its number is written; empty when not found.
     const JvmTools::Found &agp() const { return m_agp; }
+
+    // The variants QODE offers: those of the application modules (the main module's order first), else of all
+    // modules; {"debug", "release"} for a build that declares none.
+    QStringList variants() const;
+    // `wanted` when the build has that variant, else "debug" when it has that, else its first variant.
+    QString pickVariant(const QString &wanted) const;
+    // A variant's Gradle task: task("assemble", "freeDebug") = "assembleFreeDebug", task("compile", "debug", "Kotlin") =
+    // "compileDebugKotlin", task("test", "debug", "UnitTest") = "testDebugUnitTest".
+    static QString task(const QString &verb, const QString &variant, const QString &suffix = QString());
+    // Problems between the modules' Compose setup and the Kotlin version (Kotlin 2 needs the Compose compiler plugin).
+    QStringList composeProblems(const QString &kotlinVersion) const;
 
     // The SDK packages the modules need (compileSdk platforms, build-tools and NDK when the build pins them), each once,
     // as sdkmanager names them: "platforms;android-37.0", "build-tools;36.0.0", "ndk;27.0.12077973".

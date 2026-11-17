@@ -3,6 +3,7 @@
 #include "editor/TextEncoding.h"
 #include "project/VersionCatalog.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -11,6 +12,7 @@
 #include <QHash>
 #include <QRegularExpression>
 #include <QSet>
+#include <QXmlStreamReader>
 
 namespace {
 
@@ -178,6 +180,156 @@ AndroidProject::Kind classify(const QString &id, bool *ok)
     return AndroidProject::Kind::Application;
 }
 
+QString capitalized(const QString &s)
+{
+    return s.isEmpty() ? s : s.left(1).toUpper() + s.mid(1);
+}
+
+// One named entry of a domain object block (buildTypes { … } / productFlavors { … }): Kotlin getByName("x") / create /
+// register / maybeCreate / named, or `x { … }` (Groovy, and debug / release in Kotlin). `body` is the entry's own
+// { … } with its offset in the file; empty for a call without a block.
+struct Entry {
+    QString name;
+    qsizetype pos = 0;      // offset of the name in the file
+    qsizetype bodyFrom = 0; // offset of its '{' (0 / 0: no body)
+    qsizetype bodyTo = 0;   // offset of its '}'
+};
+
+QList<Entry> blockEntries(const QString &t, qsizetype open)
+{
+    QList<Entry> out;
+    const qsizetype close = matching(t, open);
+    if (close < 0)
+        return out;
+    static const QRegularExpression call(QStringLiteral(R"re((?:getByName|create|register|maybeCreate|named)\s*\(\s*["']([\w\-]+)["']\s*\)(?:\s*\.configure)?\s*(\{)?)re"));
+    static const QRegularExpression ident(QStringLiteral(R"(([A-Za-z_]\w*)\s*\{)"));
+    static const QSet<QString> notNames = {QStringLiteral("all"), QStringLiteral("configureEach"), QStringLiteral("each"), QStringLiteral("forEach"),
+                                           QStringLiteral("whenObjectAdded"), QStringLiteral("matching"), QStringLiteral("withType"),
+                                           QStringLiteral("if"), QStringLiteral("else"), QStringLiteral("for"), QStringLiteral("when"),
+                                           QStringLiteral("apply"), QStringLiteral("also"), QStringLiteral("run"), QStringLiteral("let"),
+                                           QStringLiteral("with"), QStringLiteral("try"), QStringLiteral("catch"), QStringLiteral("finally")};
+    int depth = 0;
+    for (qsizetype i = open + 1; i < close; ++i) {
+        const QChar c = t.at(i);
+        if (c == QLatin1Char('"') || c == QLatin1Char('\'')) {
+            for (++i; i < close && t.at(i) != c && t.at(i) != QLatin1Char('\n'); ++i)
+                if (t.at(i) == QLatin1Char('\\'))
+                    ++i;
+            continue;
+        }
+        if (c == QLatin1Char('(') || c == QLatin1Char('{') || c == QLatin1Char('[')) {
+            ++depth;
+            continue;
+        }
+        if (c == QLatin1Char(')') || c == QLatin1Char('}') || c == QLatin1Char(']')) {
+            --depth;
+            continue;
+        }
+        if (depth != 0 || !c.isLetter() || (i > 0 && (t.at(i - 1).isLetterOrNumber() || t.at(i - 1) == QLatin1Char('_') || t.at(i - 1) == QLatin1Char('.'))))
+            continue;
+        Entry e;
+        qsizetype brace = -1, end = -1;
+        const auto mc = call.match(t, i, QRegularExpression::NormalMatch, QRegularExpression::AnchorAtOffsetMatchOption);
+        if (mc.hasMatch()) {
+            e.name = mc.captured(1);
+            e.pos = mc.capturedStart(1);
+            brace = mc.capturedStart(2);
+            end = mc.capturedEnd();
+        } else {
+            const auto mi = ident.match(t, i, QRegularExpression::NormalMatch, QRegularExpression::AnchorAtOffsetMatchOption);
+            if (!mi.hasMatch() || notNames.contains(mi.captured(1))) {
+                while (i + 1 < close && (t.at(i + 1).isLetterOrNumber() || t.at(i + 1) == QLatin1Char('_')))
+                    ++i; // the rest of this word
+                continue;
+            }
+            e.name = mi.captured(1);
+            e.pos = i;
+            brace = mi.capturedEnd() - 1;
+            end = mi.capturedEnd();
+        }
+        if (brace >= 0) {
+            const qsizetype bodyEnd = matching(t, brace);
+            if (bodyEnd < 0 || bodyEnd > close)
+                break;
+            e.bodyFrom = brace;
+            e.bodyTo = bodyEnd;
+            end = bodyEnd + 1;
+        }
+        out << e;
+        i = end - 1;
+    }
+    return out;
+}
+
+// Offsets of the '{' of every `name {` block in the text.
+QList<qsizetype> blocksNamed(const QString &t, const QString &name)
+{
+    QList<qsizetype> out;
+    if (!t.contains(name))
+        return out;
+    const QRegularExpression re(QStringLiteral(R"((?<![\w.])%1\s*\{)").arg(name));
+    for (auto it = re.globalMatch(t); it.hasNext();)
+        out << it.next().capturedEnd() - 1;
+    return out;
+}
+
+// The variants of a module with the flavors and build type each is made of.
+struct Combo {
+    QString name, buildType;
+    QStringList flavors; // dimension order
+};
+
+QList<Combo> combos(const AndroidProject::Module &m)
+{
+    QList<QStringList> groups;
+    QStringList dims = m.dimensions;
+    for (const AndroidProject::Flavor &f : m.flavors)
+        if (!dims.contains(f.dimension))
+            dims << f.dimension;
+    for (const QString &d : std::as_const(dims)) {
+        QStringList g;
+        for (const AndroidProject::Flavor &f : m.flavors)
+            if (f.dimension == d)
+                g << f.name;
+        if (!g.isEmpty())
+            groups << g;
+    }
+    QList<QStringList> product{{}};
+    for (const QStringList &g : std::as_const(groups)) {
+        QList<QStringList> next;
+        for (const QStringList &prefix : std::as_const(product))
+            for (const QString &f : g)
+                next << (QStringList(prefix) << f);
+        product = next;
+    }
+    QList<Combo> out;
+    for (const QStringList &fl : std::as_const(product))
+        for (const AndroidProject::BuildType &bt : m.buildTypes) {
+            Combo c;
+            c.flavors = fl;
+            c.buildType = bt.name;
+            QStringList parts = fl;
+            parts << bt.name;
+            c.name = parts.first();
+            for (int i = 1; i < parts.size(); ++i)
+                c.name += capitalized(parts.at(i));
+            out << c;
+        }
+    return out;
+}
+
+// A class name from the manifest, fully qualified: ".MainActivity" and "MainActivity" go below the namespace.
+QString qualified(const QString &name, const QString &ns)
+{
+    if (ns.isEmpty())
+        return name.startsWith(QLatin1Char('.')) ? name.mid(1) : name;
+    if (name.startsWith(QLatin1Char('.')))
+        return ns + name;
+    if (!name.contains(QLatin1Char('.')))
+        return ns + QLatin1Char('.') + name;
+    return name;
+}
+
 int rank(AndroidProject::Kind k)
 {
     switch (k) {
@@ -218,7 +370,10 @@ private:
     JvmTools::Found lookupName(const QString &name, int depth);
     JvmTools::Found field(const QString &file, const QStringList &names, const QString &blockName = QString(),
                           int *extension = nullptr);
+    JvmTools::Found assignment(const QString &file, qsizetype from, qsizetype to, const QStringList &names);
     void readModule(AndroidProject::Module &m);
+    void readVariants(AndroidProject::Module &m);
+    void readManifest(AndroidProject::Module &m);
     JvmTools::Found findAgp(const QStringList &moduleFiles);
 
     QString m_root;
@@ -468,12 +623,22 @@ JvmTools::Found AndroidProjectReader::field(const QString &file, const QStringLi
                 return {p.captured(1), file, lineAt(t, open + p.capturedStart(1))};
         }
     }
+    return assignment(file, 0, t.size(), names);
+}
+
+// The first assignment of one of `names` between two offsets of a build file: `name = X`, `name X` (Groovy), `name(X)`,
+// `name.set(X)`.
+JvmTools::Found AndroidProjectReader::assignment(const QString &file, qsizetype from, qsizetype to, const QStringList &names)
+{
+    const QString t = text(file);
     for (const QString &name : names) {
         if (!t.contains(name))
             continue;
         const QRegularExpression re(QStringLiteral(R"((?<![\w])%1(\s*=|\s*\.set\s*\(|\s*\(|[ \t]+)\s*([^\n;]*))").arg(name));
-        for (auto it = re.globalMatch(t); it.hasNext();) {
+        for (auto it = re.globalMatch(t, from); it.hasNext();) {
             const auto m = it.next();
+            if (m.capturedStart() >= to)
+                break;
             QString expr = m.captured(2);
             if (expr.isEmpty() || expr.startsWith(QLatin1Char('{')) || expr.startsWith(QLatin1Char('=')))
                 continue;
@@ -525,12 +690,182 @@ void AndroidProjectReader::readModule(AndroidProject::Module &m)
             return v.isEmpty() ? field(file, {QStringLiteral("targetSdkPreview")}) : v;
         });
     m.namespace_ = field(f, {QStringLiteral("namespace")});
-    if (m.isApp())
-        m.applicationId = field(f, {QStringLiteral("applicationId")});
+    if (m.isApp()) {
+        // defaultConfig's, not a flavor's
+        for (qsizetype open : blocksNamed(t, QStringLiteral("defaultConfig")))
+            if (m.applicationId.isEmpty())
+                m.applicationId = assignment(f, open, matching(t, open), {QStringLiteral("applicationId")});
+        if (m.applicationId.isEmpty() && !t.contains(QLatin1String("productFlavors")))
+            m.applicationId = field(f, {QStringLiteral("applicationId")});
+    }
     m.buildTools = withFallback([&](const QString &file) { return field(file, {QStringLiteral("buildToolsVersion")}); });
     m.ndk = withFallback([&](const QString &file) { return field(file, {QStringLiteral("ndkVersion")}); });
     static const QRegularExpression compose(QStringLiteral(R"(\bcompose\s*(?:=\s*|\s+)true\b)"));
-    m.compose = compose.match(t).hasMatch();
+    m.composeFeature = compose.match(t).hasMatch();
+    m.compose = m.composeFeature;
+    readVariants(m);
+    readManifest(m);
+}
+
+void AndroidProjectReader::readVariants(AndroidProject::Module &m)
+{
+    const QString f = m.buildFile;
+    const QString t = text(f);
+    AndroidProject::BuildType debug;
+    debug.name = QStringLiteral("debug");
+    debug.debuggable = true;
+    AndroidProject::BuildType release;
+    release.name = QStringLiteral("release");
+    m.buildTypes = {debug, release};
+    static const QRegularExpression debuggable(QStringLiteral(R"(\b(?:isDebuggable\s*=\s*|debuggable\s*(?:=\s*)?\(?\s*)(true|false)\b)"));
+    for (qsizetype open : blocksNamed(t, QStringLiteral("buildTypes"))) {
+        for (const Entry &e : blockEntries(t, open)) {
+            AndroidProject::BuildType *bt = nullptr;
+            for (AndroidProject::BuildType &b : m.buildTypes)
+                if (b.name == e.name)
+                    bt = &b;
+            if (!bt) {
+                AndroidProject::BuildType b;
+                b.name = e.name;
+                m.buildTypes << b;
+                bt = &m.buildTypes.last();
+            }
+            if (bt->where.isEmpty())
+                bt->where = {e.name, f, lineAt(t, e.pos)};
+            if (e.bodyTo > e.bodyFrom) {
+                const JvmTools::Found suffix = assignment(f, e.bodyFrom, e.bodyTo, {QStringLiteral("applicationIdSuffix")});
+                if (!suffix.isEmpty())
+                    bt->applicationIdSuffix = suffix;
+                const auto d = debuggable.match(t.mid(e.bodyFrom, e.bodyTo - e.bodyFrom));
+                if (d.hasMatch())
+                    bt->debuggable = d.captured(1) == QLatin1String("true");
+            }
+        }
+    }
+
+    for (qsizetype open : blocksNamed(t, QStringLiteral("productFlavors"))) {
+        for (const Entry &e : blockEntries(t, open)) {
+            AndroidProject::Flavor fl;
+            fl.name = e.name;
+            fl.where = {e.name, f, lineAt(t, e.pos)};
+            if (e.bodyTo > e.bodyFrom) {
+                fl.dimension = assignment(f, e.bodyFrom, e.bodyTo, {QStringLiteral("dimension"), QStringLiteral("setDimension")}).value;
+                fl.applicationId = assignment(f, e.bodyFrom, e.bodyTo, {QStringLiteral("applicationId")});
+                fl.applicationIdSuffix = assignment(f, e.bodyFrom, e.bodyTo, {QStringLiteral("applicationIdSuffix")});
+            }
+            bool dup = false;
+            for (const AndroidProject::Flavor &o : std::as_const(m.flavors))
+                dup = dup || o.name == fl.name;
+            if (!dup)
+                m.flavors << fl;
+        }
+    }
+    if (m.flavors.isEmpty())
+        return;
+
+    // flavorDimensions("a", "b") / flavorDimensions "a", "b" / flavorDimensions += listOf("a") / .add("a") / .addAll(…)
+    static const QRegularExpression dimStmt(QStringLiteral(R"((?<![\w.])flavorDimensions\b)"));
+    static const QRegularExpression quotedName(QStringLiteral(R"re(["']([\w\-]+)["'])re"));
+    for (auto it = dimStmt.globalMatch(t); it.hasNext();) {
+        const qsizetype from = it.next().capturedEnd();
+        const qsizetype eol = t.indexOf(QLatin1Char('\n'), from);
+        const qsizetype paren = t.indexOf(QLatin1Char('('), from);
+        qsizetype to = eol < 0 ? t.size() : eol;
+        if (paren >= 0 && paren < to) {
+            const qsizetype close = matching(t, paren);
+            if (close > 0)
+                to = qMax(to, close);
+        }
+        for (auto q = quotedName.globalMatch(t.mid(from, to - from)); q.hasNext();) {
+            const QString d = q.next().captured(1);
+            if (!m.dimensions.contains(d))
+                m.dimensions << d;
+        }
+    }
+    // A flavor without a dimension takes the only one there is (AGP does the same).
+    for (AndroidProject::Flavor &fl : m.flavors)
+        if (fl.dimension.isEmpty() && m.dimensions.size() == 1)
+            fl.dimension = m.dimensions.first();
+}
+
+void AndroidProjectReader::readManifest(AndroidProject::Module &m)
+{
+    const QString t = text(m.buildFile);
+    static const QRegularExpression srcFile(QStringLiteral(R"re(\bmanifest\s*\.\s*(?:srcFile|setSrcFile)\s*(?:=\s*)?\(?\s*(?:file\s*\(\s*)?["']([^"'\n]+)["'])re"));
+    const auto sm = srcFile.match(t);
+    QString file;
+    if (sm.hasMatch())
+        file = QDir::cleanPath(QDir(m.dir).absoluteFilePath(sm.captured(1)));
+    else
+        file = m.dir + (m.kind == AndroidProject::Kind::KmpLibrary ? QStringLiteral("/src/androidMain/AndroidManifest.xml")
+                                                                   : QStringLiteral("/src/main/AndroidManifest.xml"));
+    m.manifest.file = file;
+    m_stamps.insert(file, stampOf(file)); // one that appears later invalidates the cache
+    QFile in(file);
+    if (!in.open(QIODevice::ReadOnly))
+        return;
+
+    const QString android = QStringLiteral("http://schemas.android.com/apk/res/android");
+    const QString tools = QStringLiteral("http://schemas.android.com/tools");
+    QXmlStreamReader x(&in);
+    int current = -1; // activity being read
+    bool inFilter = false, main = false, launcher = false, leanback = false, disabled = false;
+    QList<int> leanbackOnes;
+    QStringList rawNames;
+    while (!x.atEnd()) {
+        const QXmlStreamReader::TokenType tok = x.readNext();
+        if (tok == QXmlStreamReader::StartElement) {
+            const QStringView name = x.name();
+            const QXmlStreamAttributes a = x.attributes();
+            if (name == QLatin1String("manifest")) {
+                m.manifest.package = a.value(QStringLiteral("package")).toString();
+            } else if (name == QLatin1String("application")) {
+                m.manifest.applicationLine = int(x.lineNumber());
+                for (const QXmlStreamAttribute &attr : a)
+                    if (attr.namespaceUri() == android)
+                        m.manifest.application.insert(attr.name().toString(), attr.value().toString());
+            } else if (name == QLatin1String("activity") || name == QLatin1String("activity-alias")) {
+                if (a.value(tools, QStringLiteral("node")) == QLatin1String("remove"))
+                    continue;
+                AndroidProject::Activity act;
+                act.line = int(x.lineNumber());
+                act.alias = name == QLatin1String("activity-alias");
+                rawNames << a.value(android, QStringLiteral("name")).toString();
+                m.manifest.activities << act;
+                current = int(m.manifest.activities.size()) - 1;
+                disabled = a.value(android, QStringLiteral("enabled")) == QLatin1String("false");
+            } else if (name == QLatin1String("intent-filter") && current >= 0) {
+                inFilter = true;
+                main = launcher = leanback = false;
+            } else if (inFilter && name == QLatin1String("action")) {
+                main = main || a.value(android, QStringLiteral("name")) == QLatin1String("android.intent.action.MAIN");
+            } else if (inFilter && name == QLatin1String("category")) {
+                const QStringView c = a.value(android, QStringLiteral("name"));
+                launcher = launcher || c == QLatin1String("android.intent.category.LAUNCHER");
+                leanback = leanback || c == QLatin1String("android.intent.category.LEANBACK_LAUNCHER");
+            } else if (name == QLatin1String("uses-permission") || name == QLatin1String("uses-permission-sdk-23")) {
+                const QString perm = a.value(android, QStringLiteral("name")).toString();
+                if (!perm.isEmpty() && !m.manifest.permissions.contains(perm))
+                    m.manifest.permissions << perm;
+            }
+        } else if (tok == QXmlStreamReader::EndElement) {
+            const QStringView name = x.name();
+            if (name == QLatin1String("intent-filter") && inFilter) {
+                inFilter = false;
+                if (main && launcher && !disabled)
+                    m.manifest.activities[current].launcher = true;
+                else if (main && leanback && !disabled)
+                    leanbackOnes << current;
+            } else if (name == QLatin1String("activity") || name == QLatin1String("activity-alias")) {
+                current = -1;
+            }
+        }
+    }
+    const QString ns = m.effectiveNamespace();
+    for (int i = 0; i < m.manifest.activities.size(); ++i)
+        m.manifest.activities[i].name = qualified(rawNames.value(i), ns);
+    if (!m.manifest.launcher() && !leanbackOnes.isEmpty()) // a TV app
+        m.manifest.activities[leanbackOnes.first()].launcher = true;
 }
 
 JvmTools::Found AndroidProjectReader::findAgp(const QStringList &moduleFiles)
@@ -681,14 +1016,20 @@ AndroidProject AndroidProjectReader::read()
             continue;
         bool found = false;
         AndroidProject::Module m;
+        bool composeCompiler = false, convention = false;
         for (const PluginRef &r : plugins(bf, false)) {
             if (r.id == QLatin1String("org.jetbrains.kotlin.plugin.compose") || r.id == QLatin1String("org.jetbrains.compose")
                 || r.id.endsWith(QLatin1String(".compose")))
                 m.compose = true;
+            if (r.id == QLatin1String("org.jetbrains.kotlin.plugin.compose")
+                || (r.id.endsWith(QLatin1String(".compose")) && r.id != QLatin1String("org.jetbrains.compose")))
+                composeCompiler = true;
             bool ok = false;
             const AndroidProject::Kind k = classify(r.id, &ok);
             if (!ok)
                 continue;
+            if (!r.id.startsWith(QLatin1String("com.android.")))
+                convention = true;
             if (!found || rank(k) < rank(m.kind)) {
                 m.kind = k;
                 m.plugin = r.where;
@@ -705,6 +1046,8 @@ AndroidProject AndroidProjectReader::read()
         m.buildFile = bf;
         readModule(m);
         m.compose = m.compose || composePlugin;
+        m.composeCompiler = composeCompiler;
+        m.conventionPlugin = convention;
         moduleFiles << bf;
         p.m_modules << m;
     }
@@ -725,25 +1068,134 @@ QString AndroidProject::Module::kindName() const
     return {};
 }
 
+bool AndroidProject::isFresh(const QString &root)
+{
+    auto it = cache().constFind(QDir::cleanPath(root));
+    if (it == cache().constEnd())
+        return false;
+    for (auto s = it->stamps.constBegin(); s != it->stamps.constEnd(); ++s)
+        if (!(stampOf(s.key()) == s.value()))
+            return false;
+    return true;
+}
+
 AndroidProject AndroidProject::detect(const QString &root)
 {
     if (root.isEmpty())
         return {};
     const QString key = QDir::cleanPath(root);
     auto it = cache().constFind(key);
-    if (it != cache().constEnd()) {
-        bool fresh = true;
-        for (auto s = it->stamps.constBegin(); fresh && s != it->stamps.constEnd(); ++s)
-            fresh = stampOf(s.key()) == s.value();
-        if (fresh)
-            return it->project;
-    }
+    if (it != cache().constEnd() && isFresh(key))
+        return it->project;
     AndroidProjectReader reader(key);
     CacheEntry e;
     e.project = reader.read();
     e.stamps = reader.stamps();
     cache().insert(key, e);
     return e.project;
+}
+
+const AndroidProject::Activity *AndroidProject::Manifest::launcher() const
+{
+    for (const Activity &a : activities)
+        if (a.launcher)
+            return &a;
+    return nullptr;
+}
+
+QString AndroidProject::Module::effectiveNamespace() const
+{
+    return namespace_.isEmpty() ? manifest.package : namespace_.value;
+}
+
+QStringList AndroidProject::Module::variants() const
+{
+    QStringList out;
+    for (const Combo &c : combos(*this))
+        out << c.name;
+    return out;
+}
+
+const AndroidProject::BuildType *AndroidProject::Module::buildTypeOf(const QString &variant) const
+{
+    for (const Combo &c : combos(*this))
+        if (c.name == variant)
+            for (const BuildType &b : buildTypes)
+                if (b.name == c.buildType)
+                    return &b;
+    return nullptr;
+}
+
+QString AndroidProject::Module::applicationIdOf(const QString &variant) const
+{
+    for (const Combo &c : combos(*this)) {
+        if (c.name != variant)
+            continue;
+        QString id, suffix;
+        for (const QString &fn : c.flavors)
+            for (const Flavor &f : flavors)
+                if (f.name == fn) {
+                    if (id.isEmpty() && !f.applicationId.isEmpty())
+                        id = f.applicationId.value;
+                    suffix += f.applicationIdSuffix.value;
+                }
+        if (id.isEmpty())
+            id = applicationId.isEmpty() ? effectiveNamespace() : applicationId.value;
+        if (id.isEmpty() || id.contains(QLatin1Char('$')))
+            return {};
+        for (const BuildType &b : buildTypes)
+            if (b.name == c.buildType)
+                suffix += b.applicationIdSuffix.value;
+        return id + suffix;
+    }
+    return {};
+}
+
+QStringList AndroidProject::variants() const
+{
+    QStringList out;
+    auto addFrom = [&out](const Module &m) {
+        for (const QString &v : m.variants())
+            if (!out.contains(v))
+                out << v;
+    };
+    if (const Module *main = mainModule())
+        addFrom(*main);
+    bool apps = false;
+    for (const Module &m : m_modules)
+        apps = apps || m.isApp();
+    for (const Module &m : m_modules)
+        if (m.isApp() || !apps)
+            addFrom(m);
+    if (out.isEmpty())
+        out = QStringList{QStringLiteral("debug"), QStringLiteral("release")};
+    return out;
+}
+
+QString AndroidProject::pickVariant(const QString &wanted) const
+{
+    const QStringList all = variants();
+    if (!wanted.isEmpty() && all.contains(wanted))
+        return wanted;
+    return all.contains(QLatin1String("debug")) ? QStringLiteral("debug") : all.value(0, QStringLiteral("debug"));
+}
+
+QString AndroidProject::task(const QString &verb, const QString &variant, const QString &suffix)
+{
+    return verb + capitalized(variant) + suffix;
+}
+
+QStringList AndroidProject::composeProblems(const QString &kotlinVersion) const
+{
+    QStringList out;
+    if (kotlinVersion.isEmpty() || !kotlinVersion.at(0).isDigit() || JvmTools::compareVersions(kotlinVersion, QStringLiteral("2.0")) < 0)
+        return out;
+    for (const Module &m : m_modules)
+        if (m.composeFeature && !m.composeCompiler && !m.conventionPlugin)
+            out << QCoreApplication::translate("AndroidProject", "%1 turns Compose on, but Kotlin %2 also needs the Compose compiler "
+                                                                 "plugin (org.jetbrains.kotlin.plugin.compose) in its plugins { }: builds fail.")
+                       .arg(m.path, kotlinVersion);
+    return out;
 }
 
 const AndroidProject::Module *AndroidProject::mainModule() const

@@ -93,6 +93,9 @@ public:
     QString androidSdk() const;
     bool androidSdkIsProjects() const; // the value comes from the project's settings
     void setAndroidSdk(const QString &path, bool forProject);
+    // The Android build variant the project's Run / Build commands use ("freeDebug"); "" = the default (debug). Per project.
+    QString androidVariant() const;
+    void setAndroidVariant(const QString &variant);
 
     QStringList terminalTabs() const;
     void setTerminalTabs(const QStringList &names);

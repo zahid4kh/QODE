@@ -3,6 +3,9 @@
 #include "android/AndroidBar.h"
 #include "android/AndroidDevices.h"
 #include "android/AndroidProject.h"
+#include "android/AndroidRunner.h"
+#include "android/Logcat.h"
+#include "android/LogcatPanel.h"
 #include "android/AndroidSdk.h"
 #include "android/AndroidSdkDialog.h"
 #include "debug/DebugPanel.h"
@@ -17,6 +20,10 @@
 #include "jvm/JvmTools.h"
 #include "platform/Platform.h"
 #include "project/JvmProject.h"
+#include "project/ProjectFiles.h"
+#include "spring/SpringLogView.h"
+#include "tasks/TasksPanel.h"
+#include "terminal/ProblemScanner.h"
 #include "project/ProjectManager.h"
 #include "settings/Icons.h"
 #include "settings/SettingsManager.h"
@@ -29,6 +36,9 @@
 #include <QDirIterator>
 #include <QLocale>
 #include <QRegularExpression>
+#include <QStackedWidget>
+#include <QTime>
+#include <QTimer>
 #include <QToolBar>
 
 #include <utility>
@@ -49,6 +59,12 @@ void MainWindow::createAndroidActions()
     m_androidSdkAct = new QAction(tr("Android SDK…"), this);
     m_androidSdkAct->setToolTip(tr("The Android SDK this project uses, its installed packages and the ones the build needs"));
     connect(m_androidSdkAct, &QAction::triggered, this, &MainWindow::showAndroidSdk);
+    m_logcatAct = new QAction(tr("Logcat"), this);
+    m_logcatAct->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L));
+    m_logcatAct->setToolTip(tr("The Android app's log on the device, and what Run printed (Ctrl+Alt+L)"));
+    m_logcatAct->setEnabled(false);
+    Icons::bind(m_logcatAct, QStringLiteral(":/new-icons/scroll-text.svg"));
+    connect(m_logcatAct, &QAction::triggered, this, &MainWindow::toggleLogcat);
 }
 
 void MainWindow::showAndroidSdk()
@@ -433,10 +449,44 @@ void MainWindow::setupAndroidBar(QToolBar *tb)
     connect(m_androidBar, &AndroidBar::revealRequested, this, [](const QString &path) { FileManager::revealInFileManager(path); });
     connect(m_androidBar, &AndroidBar::sdkRequested, this, &MainWindow::showAndroidSdk);
     m_androidBar->setOutputs([this] { return androidOutputs(); });
+    connect(m_androidBar, &AndroidBar::logcatRequested, this, &MainWindow::toggleLogcat);
+    connect(m_androidBar, &AndroidBar::liveToggled, this, [this](bool on) {
+        SettingsManager::instance().setAndroidLive(on);
+        if (!on && m_androidRunner->isLive()) {
+            m_androidRunner->stop(); // the app keeps running; the next Run builds once
+            statusBar()->showMessage(tr("Live reload off: saving no longer rebuilds the app"), 5000);
+        } else if (on && !m_androidRunner->isRunning()) {
+            statusBar()->showMessage(tr("Live reload on: after Run, every saved change rebuilds, reinstalls and restarts the app"), 6000);
+        }
+    });
+    connect(m_androidDevices, &AndroidDevices::changed, this, &MainWindow::updateAndroidLogcat);
+    connect(m_androidBar, &AndroidBar::deviceChosen, this, &MainWindow::updateAndroidLogcat);
+    setupAndroidRunner();
+    // The project's own choices load after the bar first shows (the device, live reload).
+    connect(&SettingsManager::instance(), &SettingsManager::projectSettingsChanged, this, [this] {
+        m_androidBar->setDevice(SettingsManager::instance().androidDevice());
+        m_androidBar->setLive(SettingsManager::instance().androidLive());
+        updateAndroidLogcat();
+    });
+
+    // Whether the app runs on the device: every 2 s while the bar shows and QODE is in front.
+    m_androidAppPoll = new QTimer(this);
+    m_androidAppPoll->setInterval(2000);
+    connect(m_androidAppPoll, &QTimer::timeout, this, &MainWindow::pollAndroidApp);
+    m_logcat = new Logcat(this);
+    connect(m_logcat, &Logcat::entries, this, [this](const QList<Logcat::Entry> &batch) { logcatPanel()->logcat()->append(batch); });
+    connect(m_logcat, &Logcat::stateChanged, this, &MainWindow::updateAndroidLogcat);
 
     // Devices are listed while the bar shows and QODE is in front.
     auto activity = [this] {
-        m_androidDevices->setActive(m_androidBarAct->isVisible() && QGuiApplication::applicationState() == Qt::ApplicationActive);
+        const bool on = m_androidBarAct->isVisible() && QGuiApplication::applicationState() == Qt::ApplicationActive;
+        m_androidDevices->setActive(on);
+        if (on && !m_androidAppPoll->isActive()) {
+            m_androidAppPoll->start();
+            pollAndroidApp();
+        } else if (!on) {
+            m_androidAppPoll->stop();
+        }
     };
     connect(qApp, &QGuiApplication::applicationStateChanged, this, activity);
     connect(m_androidBarAct, &QAction::changed, this, activity);
@@ -498,11 +548,24 @@ void MainWindow::updateAndroidBar(const QString &root)
         const QString variant = variantOf(*m, p.pickVariant(SettingsManager::instance().androidVariant()));
         m_androidBar->setTargets(modules, m->path, p.variants(), variant);
         m_androidBar->setDevice(SettingsManager::instance().androidDevice());
+        m_androidBar->setLive(SettingsManager::instance().androidLive());
         m_androidDevices->setAdb(AndroidSdk::tool(AndroidSdk::root(root), QStringLiteral("adb")));
+        m_androidAppId = m->applicationIdOf(variant);
+        if (m_logcatPanel)
+            m_logcatPanel->logcat()->setApp(m_androidAppId);
     } else {
         m_androidDevices->setAdb(QString());
+        m_androidAppId.clear();
+        if (m_androidRunner->isRunning())
+            m_androidRunner->stop(); // another project: its live reload ends
+        m_androidBar->setAppRunning(false);
     }
+    if (m_logcatAct)
+        m_logcatAct->setEnabled(show);
+    if (!show && m_logcatPanel && rightPanelShows(m_logcatPanel))
+        hideMedia();
     m_androidBarAct->setVisible(show);
+    updateAndroidLogcat();
     if (changed) {
         updateRunToolbar();
         updateActions();
@@ -518,7 +581,7 @@ bool MainWindow::androidOwns(const QString &file) const
         return false; // this kind of file has a command of its own (a script next to the app)
     // A project command the user chose that does not start the app (assemble, tests) runs as it is.
     const QString cmd = s.runCommand(QStringLiteral("@project"));
-    return cmd.isEmpty() || cmd.contains(QLatin1String("am start"));
+    return cmd.isEmpty() || cmd.contains(QLatin1String("am start")) || cmd.contains(QLatin1String("qodeDeploy"));
 }
 
 QString MainWindow::androidDeviceSerial() const
@@ -635,17 +698,9 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
 void MainWindow::runAndroid()
 {
     withAndroidTarget(true, [this](const AndroidTarget &t) {
-        const QString serial = JvmTools::shellQuote(t.serial);
-        QString cmd = QStringLiteral("ANDROID_SERIAL=%1 %2 --console=plain %3%4")
-                          .arg(serial, t.gradle, taskPrefix(t.module), AndroidProject::task(QStringLiteral("install"), t.variant));
-        if (t.activity.isEmpty()) {
+        if (t.activity.isEmpty())
             statusBar()->showMessage(tr("No launcher activity in the manifest: QODE installs the app but cannot start it"), 8000);
-        } else {
-            cmd += QStringLiteral(" && %1 -s %2 shell am start -n %3")
-                       .arg(JvmTools::shellQuote(t.adb), serial, JvmTools::shellQuote(t.appId + QLatin1Char('/') + t.activity));
-            statusBar()->showMessage(tr("Installing %1 (%2) on %3…").arg(t.appId, t.variant, t.deviceLabel), 6000);
-        }
-        runInTerminal(cmd, t.root);
+        startAndroidRunner(t, m_androidBar->isLive(), false);
     });
 }
 
@@ -669,31 +724,217 @@ void MainWindow::debugAndroid()
             return;
         m_debugFile.clear();
         const int port = DebugSession::freePort();
-        const QString serial = JvmTools::shellQuote(t.serial);
-        const QString cmd = QStringLiteral("ANDROID_SERIAL=%1 %2 --console=plain %3%4 && %5 -s %1 shell am start -D -n %6")
-                                .arg(serial, t.gradle, taskPrefix(t.module), AndroidProject::task(QStringLiteral("install"), t.variant),
-                                     JvmTools::shellQuote(t.adb), JvmTools::shellQuote(t.appId + QLatin1Char('/') + t.activity));
-        m_androidDebug->begin(t.adb, t.serial, t.appId, port, [this, t, cmd, port] {
+        m_androidDebug->begin(t.adb, t.serial, t.appId, port, [this, t, port] {
             debugPanel()->setTarget(t.appId);
             breakpointsEdited(nullptr, nullptr);
             m_debug->start(port, breakpointSpecs(), m_debugPanel->breakOnUncaught());
             m_androidSession = true;
             m_androidBar->setDebugging(true);
             showDebugPanel();
-            runInTerminal(cmd, t.root);
-            statusBar()->showMessage(tr("Installing %1 on %2; it waits for the debugger when it starts…").arg(t.appId, t.deviceLabel), 8000);
+            // Built once (no live reload: every rebuild would end the session), started waiting for the debugger.
+            startAndroidRunner(t, false, true);
         });
     });
 }
 
+QString MainWindow::androidApkDir(const QString &moduleDir, const QString &variant) const
+{
+    const AndroidProject p = AndroidProject::detect(m_projects->root());
+    for (const AndroidProject::Module &m : p.modules())
+        if (m.dir == moduleDir)
+            if (const AndroidProject::BuildType *bt = m.buildTypeOf(variant)) {
+                const QString flavors = variant.left(variant.size() - bt->name.size());
+                return moduleDir + QStringLiteral("/build/outputs/apk/") + (flavors.isEmpty() ? QString() : flavors + QLatin1Char('/')) + bt->name;
+            }
+    return moduleDir + QStringLiteral("/build/outputs/apk/") + variant;
+}
+
+void MainWindow::startAndroidRunner(const AndroidTarget &t, bool live, bool waitForDebugger)
+{
+    AndroidRunner::Options o;
+    o.root = t.root;
+    o.module = t.module;
+    o.variant = t.variant;
+    o.serial = t.serial;
+    o.adb = t.adb;
+    o.apkDir = androidApkDir(t.moduleDir, t.variant);
+    o.component = t.activity.isEmpty() ? QString() : t.appId + QLatin1Char('/') + t.activity;
+    o.initScripts = {GradleEvents::initScript(t.root)}; // task timings and the Gradle panel's Build tab
+    o.live = live;
+    o.waitForDebugger = waitForDebugger;
+    LogcatPanel *panel = logcatPanel();
+    panel->runLog()->addMarker(tr("%1 %2 (%3) on %4 · %5")
+                                   .arg(waitForDebugger ? tr("Debug") : live ? tr("Run with live reload") : tr("Run"), t.appId, t.variant,
+                                        t.deviceLabel, QTime::currentTime().toString(QStringLiteral("HH:mm:ss"))));
+    panel->logcat()->setApp(t.appId);
+    // Show what happens, without replacing another open panel.
+    if (!m_rightStack->parentWidget()->isVisible() && !waitForDebugger) {
+        panel->showRun();
+        showInRightPanel(panel);
+    }
+    statusBar()->showMessage(live ? tr("Building %1 for %2; live reload: saving a change rebuilds and restarts it").arg(t.appId, t.deviceLabel)
+                                  : tr("Building %1 for %2…").arg(t.appId, t.deviceLabel),
+                             6000);
+    m_androidRunner->start(o);
+}
+
+void MainWindow::setupAndroidRunner()
+{
+    m_androidRunner = new AndroidRunner(this);
+    m_androidProblems = new ProblemScanner;
+    m_androidProblems->setFolders([this] { return m_projects->hasProject() ? QStringList{m_projects->root()} : QStringList(); });
+    connect(this, &QObject::destroyed, this, [this] { delete m_androidProblems; });
+    connect(m_androidRunner, &AndroidRunner::output, this, [this](const QString &text) { logcatPanel()->runLog()->feed(text); });
+    connect(m_androidRunner, &AndroidRunner::line, this, [this](const QString &line) {
+        const QList<BuildProblem> found = m_androidProblems->feed(line.toUtf8() + '\n');
+        if (!found.isEmpty()) {
+            m_tasks->addProblems(m_androidRunner, found);
+            m_gradle->buildView()->addProblems(found);
+        }
+    });
+    connect(m_androidRunner, &AndroidRunner::buildStarted, this, [this](bool afterChange) {
+        if (afterChange) // a divider per rebuild; it also makes the log read the next lines as build output again
+            logcatPanel()->runLog()->addMarker(tr("Change saved: rebuilding · %1").arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss"))));
+        m_androidProblems->reset();
+        m_tasks->clearProblems(m_androidRunner);
+        m_gradle->buildView()->follow();
+    });
+    connect(m_androidRunner, &AndroidRunner::buildFinished, this, [this](bool failed) {
+        if (!failed)
+            return;
+        statusBar()->showMessage(m_androidRunner->isLive() ? tr("Build failed: fix it and save, live reload builds again (Logcat panel > Run shows why)")
+                                                           : tr("Build failed: the Logcat panel's Run page and Tasks > Problems show why"),
+                                 10000);
+        if (m_logcatPanel && rightPanelShows(m_logcatPanel))
+            m_logcatPanel->showRun();
+    });
+    connect(m_androidRunner, &AndroidRunner::appStarted, this, [this] {
+        const AndroidRunner::Options &o = m_androidRunner->options();
+        statusBar()->showMessage(o.waitForDebugger ? tr("Started %1, waiting for the debugger…").arg(o.component.section(QLatin1Char('/'), 0, 0))
+                                 : o.live          ? tr("Started %1: live reload watches for changes").arg(o.component.section(QLatin1Char('/'), 0, 0))
+                                                   : tr("Started %1").arg(o.component.section(QLatin1Char('/'), 0, 0)),
+                                 6000);
+        if (m_logcatPanel && m_logcatPanel->showsRun())
+            m_logcatPanel->showLogcat(); // built and started: now the app's log matters
+        pollAndroidApp();
+    });
+    auto state = [this] {
+        const AndroidRunner::State st = m_androidRunner->state();
+        const bool live = m_androidRunner->isLive();
+        m_androidBar->setRunActive(m_androidRunner->isRunning());
+        switch (st) {
+        case AndroidRunner::State::Building:
+            m_androidBar->setRunState(tr("Building…"), tr("Gradle builds the app (the Logcat panel's Run page shows the output)"));
+            break;
+        case AndroidRunner::State::Installing:
+            m_androidBar->setRunState(tr("Installing…"), tr("adb installs the app for the current user and starts it"));
+            break;
+        case AndroidRunner::State::Watching:
+            m_androidBar->setRunState(tr("Live"), tr("Live reload: saving a change rebuilds, reinstalls and restarts the app. Stop ends it."));
+            break;
+        case AndroidRunner::State::Idle:
+            m_androidBar->setRunState(QString());
+            break;
+        }
+        Q_UNUSED(live)
+    };
+    connect(m_androidRunner, &AndroidRunner::stateChanged, this, state);
+    connect(m_androidRunner, &AndroidRunner::finished, this, state);
+}
+
+void MainWindow::pollAndroidApp()
+{
+    if (m_androidPolling || m_androidAppId.isEmpty() || !m_androidDevices)
+        return;
+    const QString serial = androidDeviceSerial();
+    if (serial.isEmpty()) {
+        m_androidBar->setAppRunning(false);
+        return;
+    }
+    m_androidPolling = true;
+    const QString appId = m_androidAppId;
+    AndroidDevices::run(this, m_androidDevices->adb(), {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("pidof"), appId},
+                        [this, appId](int, const QString &out) {
+                            m_androidPolling = false;
+                            if (appId != m_androidAppId)
+                                return;
+                            const int pid = AndroidAppDebug::pidFromPidof(out);
+                            m_androidBar->setAppRunning(pid > 0);
+                            if (pid > 0 && m_logcatPanel)
+                                m_logcatPanel->logcat()->addAppPid(pid);
+                        });
+}
+
+void MainWindow::updateAndroidLogcat()
+{
+    if (!m_logcat)
+        return;
+    const QString serial = androidAvailable() ? androidDeviceSerial() : QString();
+    m_logcat->setDevice(serial.isEmpty() ? QString() : m_androidDevices->adb(), serial);
+    if (!m_logcatPanel)
+        return;
+    const AndroidDevices::Device *d = serial.isEmpty() ? nullptr : m_androidDevices->find(serial);
+    if (!d)
+        m_logcatPanel->setStatus(tr("No device"), tr("Connect a device or start an emulator; the log follows the device the Android bar uses"));
+    else
+        m_logcatPanel->setStatus(QStringLiteral("%1 · %2").arg(d->label(), m_androidAppId),
+                                 m_logcat->isRunning() ? tr("Reading the log of %1 (%2)").arg(d->label(), d->serial) : tr("adb logcat is not running"));
+}
+
+LogcatPanel *MainWindow::logcatPanel()
+{
+    if (m_logcatPanel)
+        return m_logcatPanel;
+    m_logcatPanel = new LogcatPanel(this);
+    m_rightStack->addWidget(m_logcatPanel);
+    auto resolver = [this](const QString &pkgPath, const QString &file) { return resolveSource(pkgPath, file); };
+    m_logcatPanel->logcat()->setResolver(resolver);
+    m_logcatPanel->runLog()->setResolver(resolver);
+    m_logcatPanel->logcat()->setApp(m_androidAppId);
+    connect(m_logcatPanel, &LogcatPanel::closeRequested, this, &MainWindow::hideMedia);
+    connect(m_logcatPanel, &LogcatPanel::clearDeviceRequested, m_logcat, &Logcat::clearOnDevice);
+    auto open = [this](const QString &path, int line, int column) {
+        m_editorHiddenByUser = false;
+        if (m_editors->openFileAt(path, line, column))
+            setEditorColumnVisible(true);
+    };
+    connect(m_logcatPanel->logcat(), &LogcatView::locationRequested, this, [open](const QString &path, int line) { open(path, line, 1); });
+    connect(m_logcatPanel->runLog(), &SpringLogView::locationRequested, this, open);
+    connect(m_logcatPanel->logcat(), &LogcatView::crashed, this, [this](const QString &) {
+        statusBar()->showMessage(tr("The app crashed: the Logcat panel shows the exception (its frames link to your code)"), 10000);
+        if (!m_rightStack->parentWidget()->isVisible()) {
+            m_logcatPanel->showLogcat();
+            showInRightPanel(m_logcatPanel);
+        }
+    });
+    updateAndroidLogcat();
+    return m_logcatPanel;
+}
+
+void MainWindow::toggleLogcat()
+{
+    if (!androidAvailable())
+        return;
+    if (m_logcatPanel && rightPanelShows(m_logcatPanel)) {
+        hideMedia();
+        return;
+    }
+    showInRightPanel(logcatPanel());
+    m_projectFiles->ensureFresh(); // stack frames are matched against the project's files
+}
+
 void MainWindow::stopAndroid()
 {
+    const bool wasLive = m_androidRunner->isRunning();
+    if (wasLive)
+        m_androidRunner->stop(); // the build / live reload ends with the app
     withAndroidTarget(true, [this](const AndroidTarget &t) {
         AndroidDevices::run(this, t.adb, {QStringLiteral("-s"), t.serial, QStringLiteral("shell"), QStringLiteral("am"), QStringLiteral("force-stop"), t.appId},
                             [this, t](int code, const QString &out) {
                                 statusBar()->showMessage(code == 0 ? tr("Stopped %1 on %2").arg(t.appId, t.deviceLabel)
                                                                    : tr("Could not stop %1: %2").arg(t.appId, out),
                                                          6000);
+                                pollAndroidApp();
                             });
     });
 }

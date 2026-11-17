@@ -6,13 +6,15 @@
 #include <functional>
 
 class AndroidDevices;
+class QLabel;
 class QMenu;
 class QToolButton;
 
 // Toolbar strip for an Android app project, in place of the generic Run / Debug buttons: the application module (only
-// when the build has several), the build variant and the device pickers, then Run (install and start, F5), Debug,
-// Stop (force-stop the app), Restart (start it again without building) and the build outputs (APK / AAB files of the
-// variant). It only shows choices and asks: MainWindow (MainWindowAndroid.cpp) runs everything.
+// when the build has several), the build variant and the device pickers, then Run (build, install and start, F5),
+// Debug, the live reload switch, Stop and Restart (only while the app runs, or for Stop a Run / live reload build),
+// what the Run is doing ("Building…", "Live"), the Logcat panel and the build outputs (APK / AAB files of the variant).
+// It only shows choices and asks: MainWindow (MainWindowAndroid.cpp) runs everything.
 class AndroidBar : public QWidget
 {
     Q_OBJECT
@@ -26,6 +28,11 @@ public:
     // The files the outputs menu lists (newest first), asked each time it opens.
     void setOutputs(const std::function<QStringList()> &list) { m_outputs = list; }
     void setDebugging(bool on); // Debug shows as checked while a session for the app runs
+    void setAppRunning(bool on);  // the app has a process on the device: Stop and Restart show
+    void setRunActive(bool on);   // a Run / live reload build is going: Stop shows
+    void setLive(bool on);        // the live reload switch
+    bool isLive() const;
+    void setRunState(const QString &text, const QString &tip = QString()); // "Building…", "Live"; "" hides it
 
 signals:
     void runRequested();
@@ -37,6 +44,8 @@ signals:
     void deviceChosen(const QString &serial);
     void revealRequested(const QString &path);
     void sdkRequested();
+    void liveToggled(bool on);
+    void logcatRequested();
 
 private:
     void refresh();
@@ -47,6 +56,8 @@ private:
     QString m_serial, m_module, m_variant;
     QStringList m_modules, m_variants;
     std::function<QStringList()> m_outputs;
-    QToolButton *m_moduleBtn, *m_variantBtn, *m_deviceBtn, *m_run, *m_debug, *m_stop, *m_restart, *m_outputsBtn;
+    bool m_appRunning = false, m_runActive = false;
+    QToolButton *m_moduleBtn, *m_variantBtn, *m_deviceBtn, *m_run, *m_debug, *m_live, *m_stop, *m_restart, *m_logcat, *m_outputsBtn;
+    QLabel *m_state;
     QMenu *m_moduleMenu, *m_variantMenu, *m_deviceMenu, *m_outputsMenu;
 };

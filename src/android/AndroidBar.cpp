@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLocale>
 #include <QMenu>
 #include <QToolButton>
@@ -22,12 +23,14 @@ AndroidBar::AndroidBar(AndroidDevices *devices, QWidget *parent)
     auto *l = new QHBoxLayout(this);
     l->setContentsMargins(4, 0, 4, 0);
     l->setSpacing(2);
-    auto icon = [this, l](const QString &resource, const QString &tip) {
+    // Run / Debug / Stop / Restart / live get their colours in refresh(); the rest follow the theme (Icons::bind).
+    auto icon = [this, l](const QString &resource, const QString &tip, bool themed = true) {
         auto *b = new QToolButton(this);
         b->setAutoRaise(true);
         b->setIconSize(QSize(16, 16));
         b->setToolTip(tip);
-        Icons::bind(b, resource);
+        if (themed)
+            Icons::bind(b, resource);
         l->addWidget(b);
         return b;
     };
@@ -46,10 +49,17 @@ AndroidBar::AndroidBar(AndroidDevices *devices, QWidget *parent)
     m_variantBtn = picker(m_variantMenu);
     m_deviceBtn = picker(m_deviceMenu);
     Icons::bind(m_deviceBtn, QStringLiteral(":/new-icons/smartphone.svg"));
-    m_run = icon(QStringLiteral(":/new-icons/play.svg"), tr("Run: install the app on the device and start it (F5)"));
-    m_debug = icon(QStringLiteral(":/new-icons/bug.svg"), tr("Debug: install the app, start it waiting for the debugger and attach (Shift+F9)"));
-    m_stop = icon(QStringLiteral(":/new-icons/square.svg"), tr("Stop the app on the device (force-stop)"));
-    m_restart = icon(QStringLiteral(":/new-icons/rotate-ccw.svg"), tr("Restart the app on the device without building"));
+    m_run = icon(QStringLiteral(":/new-icons/play.svg"), QString(), false);
+    m_debug = icon(QStringLiteral(":/new-icons/bug.svg"), tr("Debug: build and install the app, start it waiting for the debugger and attach (Shift+F9)"), false);
+    m_live = icon(QStringLiteral(":/new-icons/zap.svg"), QString(), false);
+    m_live->setCheckable(true);
+    m_stop = icon(QStringLiteral(":/new-icons/square.svg"), QString(), false);
+    m_restart = icon(QStringLiteral(":/new-icons/rotate-ccw.svg"), tr("Restart the app on the device (the installed build, without building)"), false);
+    m_state = new QLabel(this);
+    m_state->setContentsMargins(4, 0, 4, 0);
+    l->addWidget(m_state);
+    m_state->hide();
+    m_logcat = icon(QStringLiteral(":/new-icons/scroll-text.svg"), tr("Logcat: the app's log on the device (Ctrl+Alt+L)"));
     m_outputsBtn = icon(QStringLiteral(":/new-icons/package.svg"), tr("Built APK / AAB files of the variant"));
     m_outputsBtn->setPopupMode(QToolButton::InstantPopup);
     m_outputsBtn->setMenu(m_outputsMenu);
@@ -62,6 +72,11 @@ AndroidBar::AndroidBar(AndroidDevices *devices, QWidget *parent)
     });
     connect(m_stop, &QToolButton::clicked, this, &AndroidBar::stopRequested);
     connect(m_restart, &QToolButton::clicked, this, &AndroidBar::restartRequested);
+    connect(m_live, &QToolButton::toggled, this, [this](bool on) {
+        refresh();
+        emit liveToggled(on);
+    });
+    connect(m_logcat, &QToolButton::clicked, this, &AndroidBar::logcatRequested);
     connect(m_deviceMenu, &QMenu::aboutToShow, this, [this] {
         m_devices->refresh();
         fillDeviceMenu();
@@ -123,6 +138,41 @@ void AndroidBar::setDebugging(bool on)
     m_debug->setChecked(on);
 }
 
+void AndroidBar::setAppRunning(bool on)
+{
+    if (on == m_appRunning)
+        return;
+    m_appRunning = on;
+    refresh();
+}
+
+void AndroidBar::setRunActive(bool on)
+{
+    if (on == m_runActive)
+        return;
+    m_runActive = on;
+    refresh();
+}
+
+void AndroidBar::setLive(bool on)
+{
+    const QSignalBlocker block(m_live);
+    m_live->setChecked(on);
+    refresh();
+}
+
+bool AndroidBar::isLive() const
+{
+    return m_live->isChecked();
+}
+
+void AndroidBar::setRunState(const QString &text, const QString &tip)
+{
+    m_state->setText(text);
+    m_state->setToolTip(tip);
+    m_state->setVisible(!text.isEmpty());
+}
+
 void AndroidBar::refresh()
 {
     const Theme t = Theme::byName(SettingsManager::instance().theme());
@@ -130,6 +180,26 @@ void AndroidBar::refresh()
     m_moduleBtn->setText(m_module);
     m_moduleBtn->setToolTip(tr("Application module that Run and Debug install: %1").arg(m_module));
     m_variantBtn->setText(m_variant);
+
+    // Run and Debug green, Stop red, live reload yellow when on; Stop / Restart only when there is something to stop.
+    const QColor off = t.textMuted;
+    m_run->setIcon(Icons::tinted(QStringLiteral(":/new-icons/play.svg"), t.success, off));
+    m_debug->setIcon(Icons::tinted(QStringLiteral(":/new-icons/bug.svg"), t.success, off));
+    m_stop->setIcon(Icons::tinted(QStringLiteral(":/new-icons/square.svg"), t.danger, off));
+    m_restart->setIcon(Icons::tinted(QStringLiteral(":/new-icons/rotate-ccw.svg"), t.success, off));
+    m_live->setIcon(Icons::tinted(QStringLiteral(":/new-icons/zap.svg"), m_live->isChecked() ? t.warning : off, off));
+    m_run->setToolTip(m_live->isChecked() ? tr("Run with live reload: build, install and start the app, then do it again whenever you save a "
+                                               "change (F5)")
+                                          : tr("Run: build the app, install it on the device and start it (F5)"));
+    m_live->setToolTip(m_live->isChecked() ? tr("Live reload is on: after Run, every saved change rebuilds, reinstalls and restarts the app. "
+                                                "Click to turn it off.")
+                                           : tr("Live reload is off: Run builds and starts the app once. Click to turn it on."));
+    m_stop->setVisible(m_appRunning || m_runActive);
+    m_stop->setToolTip(m_runActive && !m_appRunning ? tr("Stop the build / live reload")
+                       : m_runActive              ? tr("Stop the app and live reload")
+                                                  : tr("Stop the app on the device"));
+    m_restart->setVisible(m_appRunning);
+    m_state->setStyleSheet(QStringLiteral("color: %1;").arg(t.textMuted.name()));
     m_variantBtn->setToolTip(tr("Build variant: %1").arg(m_variant));
 
     // The chosen device, else the only one online.
@@ -150,6 +220,9 @@ void AndroidBar::refresh()
         text = tr("%1 (not connected)").arg(m_serial);
         tip = tr("The chosen device %1 is not connected.").arg(m_serial);
         warn = true;
+    } else if (!m_devices->listed() && m_devices->error().isEmpty()) {
+        text = tr("Device");
+        tip = tr("Asking adb for the connected devices…");
     } else if (!m_devices->error().isEmpty()) {
         text = tr("No adb");
         tip = m_devices->error();

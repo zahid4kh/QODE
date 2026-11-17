@@ -385,6 +385,20 @@ void SettingsManager::setAndroidModule(const QString &path)
     saveProject();
 }
 
+bool SettingsManager::androidLive() const
+{
+    return m_data.value(QStringLiteral("androidLive")).toBool(true);
+}
+
+void SettingsManager::setAndroidLive(bool on)
+{
+    if (on)
+        m_data.remove(QStringLiteral("androidLive"));
+    else
+        m_data.insert(QStringLiteral("androidLive"), false);
+    saveProject();
+}
+
 bool SettingsManager::androidSdkIsProjects() const
 {
     return !m_data.value(QStringLiteral("androidSdk")).toString().isEmpty();

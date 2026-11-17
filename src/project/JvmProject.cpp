@@ -1,5 +1,6 @@
 #include "project/JvmProject.h"
 #include "android/AndroidProject.h"
+#include "android/AndroidRunner.h"
 #include "android/AndroidSdk.h"
 #include "platform/Platform.h"
 #include "platform/AppPaths.h"
@@ -413,8 +414,7 @@ JvmProject JvmProject::detect(const QString &root, const QString &androidVariant
     bool androidApps = false;
     if (android.isValid()) {
         variant = android.pickVariant(androidVariant);
-        QString adb = AndroidSdk::tool(AndroidSdk::root(root), QStringLiteral("adb"));
-        adb = adb.isEmpty() ? QStringLiteral("adb") : shellQuote(adb);
+        const QString adbFile = AndroidSdk::tool(AndroidSdk::root(root), QStringLiteral("adb"));
         const QString base = tool + QStringLiteral(" --console=plain ");
         int appModules = 0;
         for (const AndroidProject::Module &am : android.modules())
@@ -445,13 +445,31 @@ JvmProject JvmProject::detect(const QString &root, const QString &androidVariant
             auto addAndroid = [&](int score, const QString &name, const QString &cmd) {
                 runs.append({score, {name + where, cmd, true}, kindOf(info, QStringLiteral("Android"))});
             };
+            // Built with assemble<Variant>, then installed for the current user only and started by QODE's qodeDeploy
+            // task (Gradle's install<Variant> installs for every user: a work profile or Secure Folder gets a copy too).
             const AndroidProject::Activity *launcher = am.manifest.launcher();
             const QString appId = am.applicationIdOf(v);
-            if (launcher && !appId.isEmpty())
-                addAndroid(97, QStringLiteral("Install and launch the app"),
-                           base + pre + AndroidProject::task(QStringLiteral("install"), v) + QStringLiteral(" && ") + adb
-                               + QStringLiteral(" shell am start -n ") + shellQuote(appId + QLatin1Char('/') + launcher->name));
-            addAndroid(96, QStringLiteral("Install the app"), base + pre + AndroidProject::task(QStringLiteral("install"), v));
+            const AndroidProject::BuildType *bt = am.buildTypeOf(v);
+            AndroidRunner::Options o;
+            o.module = am.path;
+            o.variant = v;
+            o.adb = adbFile;
+            o.apkDir = am.dir + QStringLiteral("/build/outputs/apk/")
+                       + (bt ? (v.size() > bt->name.size() ? v.left(v.size() - bt->name.size()) + QLatin1Char('/') : QString()) + bt->name : v);
+            auto deploy = [&](const AndroidRunner::Options &opts) {
+                QStringList args;
+                for (const QString &a : AndroidRunner::arguments(opts))
+                    args << (a.contains(QLatin1Char(' ')) || a.contains(QLatin1Char('\'')) || a.contains(QLatin1Char('$')) || a.contains(QLatin1Char('/'))
+                                 ? shellQuote(a)
+                                 : a);
+                return tool + QLatin1Char(' ') + args.join(QLatin1Char(' '));
+            };
+            if (launcher && !appId.isEmpty()) {
+                AndroidRunner::Options run = o;
+                run.component = appId + QLatin1Char('/') + launcher->name;
+                addAndroid(97, QStringLiteral("Run the app"), deploy(run));
+            }
+            addAndroid(96, QStringLiteral("Install the app"), deploy(o));
             p.m_android = true;
         }
     }

@@ -42,6 +42,10 @@ class KtorBar;
 class AndroidBar;
 class AndroidDevices;
 class AndroidAppDebug;
+class AndroidRunner;
+class Logcat;
+class LogcatPanel;
+class ProblemScanner;
 class KtorPanel;
 class HttpPanel;
 struct HttpResult;
@@ -320,6 +324,22 @@ private:
     // through connected<Variant>AndroidTest on the device. False when `file` is not in an Android module.
     bool runAndroidTest(Document *doc, const QString &testClass, const QString &method, bool debug);
     QStringList androidOutputs() const; // the variant's built APK / AAB files, newest first
+    QString androidApkDir(const QString &moduleDir, const QString &variant) const; // build/outputs/apk/<flavors>/<buildType>
+    // Run / Debug / live reload through AndroidRunner; its output goes to the Logcat panel's Run page and Problems.
+    void startAndroidRunner(const AndroidTarget &t, bool live, bool waitForDebugger);
+    void setupAndroidRunner();
+    void pollAndroidApp();     // pidof the app on the device: Stop / Restart, the log's pids
+    void updateAndroidLogcat(); // the log follows the device
+    LogcatPanel *logcatPanel();
+    void toggleLogcat();
+    AndroidRunner *m_androidRunner = nullptr;
+    ProblemScanner *m_androidProblems = nullptr;
+    Logcat *m_logcat = nullptr;
+    LogcatPanel *m_logcatPanel = nullptr;
+    QAction *m_logcatAct = nullptr;
+    QTimer *m_androidAppPoll = nullptr;
+    bool m_androidPolling = false;
+    QString m_androidAppId; // the chosen module's application id for the chosen variant
     AndroidBar *m_androidBar = nullptr;
     QAction *m_androidBarAct = nullptr;
     AndroidDevices *m_androidDevices = nullptr;

@@ -101,6 +101,9 @@ public:
     void setAndroidDevice(const QString &serial);
     // The application module Run / Debug use when the build has several (a Gradle path, ":app"); "" = the main one.
     QString androidModule() const;
+    // Live reload for the Android bar's Run (rebuild, reinstall and restart on every saved change). Per project, on by default.
+    bool androidLive() const;
+    void setAndroidLive(bool on);
     void setAndroidModule(const QString &path);
 
     QStringList terminalTabs() const;

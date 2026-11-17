@@ -194,12 +194,15 @@ SOURCES += \
     src/jvm/JvmTools.cpp \
     src/jvm/GradleProperties.cpp \
     src/android/AndroidProject.cpp \
+    src/android/AndroidRunner.cpp \
     src/android/AndroidSdk.cpp \
     src/android/AndroidAppDebug.cpp \
     src/android/AndroidBar.cpp \
     src/android/AndroidDevices.cpp \
     src/android/AndroidSdkDialog.cpp \
     src/android/AndroidSdkInstaller.cpp \
+    src/android/Logcat.cpp \
+    src/android/LogcatPanel.cpp \
     src/jvm/JvmNewFile.cpp \
     src/jvm/JvmReference.cpp \
     src/jvm/KotlinAnnotations.cpp \
@@ -461,12 +464,15 @@ HEADERS += \
     src/jvm/JvmTools.h \
     src/jvm/GradleProperties.h \
     src/android/AndroidProject.h \
+    src/android/AndroidRunner.h \
     src/android/AndroidSdk.h \
     src/android/AndroidAppDebug.h \
     src/android/AndroidBar.h \
     src/android/AndroidDevices.h \
     src/android/AndroidSdkDialog.h \
     src/android/AndroidSdkInstaller.h \
+    src/android/Logcat.h \
+    src/android/LogcatPanel.h \
     src/jvm/JvmNewFile.h \
     src/jvm/JvmReference.h \
     src/jvm/KotlinAnnotations.h \

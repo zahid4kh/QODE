@@ -2,11 +2,14 @@
 #include "platform/AppPaths.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QPair>
+#include <QRegularExpression>
 #include <QVector>
 #include <QStandardPaths>
 #include <QUrl>
@@ -46,14 +49,10 @@ bool split(const QString &uri, QString *jar, QString *entry)
     return !jar->isEmpty() && !entry->isEmpty();
 }
 
-// Reads one entry out of a zip/jar (stored or deflated; no zip64, which source jars never need).
-bool readEntry(const QString &jarPath, const QString &entry, QByteArray *out, QString *error)
+// The central directory of an open zip/jar (no zip64, which source jars and AARs never need).
+bool centralDirectory(QFile &f, QByteArray *cd, QString *error)
 {
-    QFile f(jarPath);
-    if (!f.open(QIODevice::ReadOnly)) {
-        *error = QStringLiteral("Cannot open %1").arg(jarPath);
-        return false;
-    }
+    const QString jarPath = f.fileName();
     const qint64 size = f.size();
     const qint64 tail = qMin<qint64>(size, 22 + 65535);
     f.seek(size - tail);
@@ -74,7 +73,46 @@ bool readEntry(const QString &jarPath, const QString &entry, QByteArray *out, QS
         return false;
     }
     f.seek(cdOffset);
-    const QByteArray cd = f.read(cdSize);
+    *cd = f.read(cdSize);
+    return true;
+}
+
+// Name, CRC-32 and uncompressed size of every entry of a zip/jar.
+struct ZipEntry {
+    QString name;
+    quint32 crc = 0;
+    quint32 size = 0;
+};
+
+bool listEntries(const QString &jarPath, QVector<ZipEntry> *out)
+{
+    QFile f(jarPath);
+    QByteArray cd;
+    QString ignored;
+    if (!f.open(QIODevice::ReadOnly) || !centralDirectory(f, &cd, &ignored))
+        return false;
+    int p = 0;
+    while (p + 46 <= cd.size() && u32(cd, p) == 0x02014b50) {
+        const quint16 nameLen = u16(cd, p + 28), extraLen = u16(cd, p + 30), commentLen = u16(cd, p + 32);
+        if (p + 46 + nameLen > cd.size())
+            break;
+        out->append({QString::fromUtf8(cd.constData() + p + 46, nameLen), u32(cd, p + 16), u32(cd, p + 24)});
+        p += 46 + nameLen + extraLen + commentLen;
+    }
+    return true;
+}
+
+// Reads one entry out of a zip/jar (stored or deflated).
+bool readEntry(const QString &jarPath, const QString &entry, QByteArray *out, QString *error)
+{
+    QFile f(jarPath);
+    if (!f.open(QIODevice::ReadOnly)) {
+        *error = QStringLiteral("Cannot open %1").arg(jarPath);
+        return false;
+    }
+    QByteArray cd;
+    if (!centralDirectory(f, &cd, error))
+        return false;
     const QByteArray wanted = entry.toUtf8();
     int p = 0;
     while (p + 46 <= cd.size() && u32(cd, p) == 0x02014b50) {
@@ -177,7 +215,10 @@ QString g_failure, g_missingJar;
 bool g_class = false;
 
 // The sources jar belonging to `jar`: next to it (Maven, and Gradle's own copies), or in a sibling folder of the
-// version directory (Gradle's cache keeps every file in a folder named by its hash).
+// version directory (Gradle's cache keeps every file in a folder named by its hash). In Gradle's cache the name may
+// differ from the binary's: Google's Kotlin Multiplatform libraries ship `material3.aar` with
+// `material3-android-1.4.0-sources.jar`, so any `-sources.jar` there counts (the `<artifact>-<version>` one first;
+// `-samples-sources.jar` never).
 QString findSourcesJar(const QString &jar)
 {
     const QFileInfo fi(jar);
@@ -191,7 +232,124 @@ QString findSourcesJar(const QString &jar)
     for (const QString &h : hashes)
         if (QFile::exists(version.filePath(h + QLatin1Char('/') + name)))
             return version.filePath(h + QLatin1Char('/') + name);
-    return {};
+    if (!jar.contains(QLatin1String("/files-2.1/")))
+        return {};
+    const JarSource::Coordinates c = JarSource::coordinatesOf(jar);
+    const QString preferred = c.artifact + QLatin1Char('-') + c.version + QStringLiteral("-sources.jar");
+    QString any;
+    for (const QString &h : hashes) {
+        const QStringList jars = QDir(version.filePath(h)).entryList({QStringLiteral("*-sources.jar")}, QDir::Files);
+        for (const QString &j : jars) {
+            if (j == preferred)
+                return version.filePath(h + QLatin1Char('/') + j);
+            if (any.isEmpty() && !j.endsWith(QLatin1String("-samples-sources.jar")))
+                any = version.filePath(h + QLatin1Char('/') + j);
+        }
+    }
+    return any;
+}
+
+// CRC-32 of a whole file, 0 when it cannot be read.
+quint32 fileCrc(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return 0;
+    uLong crc = crc32(0L, Z_NULL, 0);
+    while (!f.atEnd()) {
+        const QByteArray chunk = f.read(1 << 20);
+        crc = crc32(crc, reinterpret_cast<const Bytef *>(chunk.constData()), uInt(chunk.size()));
+    }
+    return quint32(crc);
+}
+
+// The library an Android dependency's classes come from. Gradle unpacks every AAR into
+// <gradle home>/caches/<version>/transforms/<hash>/transformed/<name>/jars/classes.jar, a path that names neither the
+// library nor its version, and servers point there. That classes.jar is the AAR's own entry, byte for byte, so the
+// .aar in caches/modules-2/files-2.1 whose `classes.jar` entry has the same CRC-32 and size is the library. Returns
+// that .aar (its path gives the coordinates and the sources jar's folder), or "" for any other jar or when no AAR
+// matches. Folders named like the unpacked one are searched first, then the whole module cache; results are kept.
+QString aarOf(const QString &jar)
+{
+    static const QString jarsTail = QStringLiteral("/jars/classes.jar");
+    const int transforms = jar.indexOf(QLatin1String("/transforms/"));
+    const int caches = jar.lastIndexOf(QLatin1String("/caches/"), transforms);
+    if (transforms < 0 || caches < 0 || !jar.endsWith(jarsTail))
+        return {};
+    static QHash<QString, QString> found; // unpacked classes.jar -> .aar
+    if (const auto it = found.constFind(jar); it != found.constEnd() && (it->isEmpty() || QFileInfo::exists(*it)))
+        return *it;
+    const QFileInfo fi(jar);
+    const quint32 size = quint32(fi.size()), crc = fileCrc(jar);
+    const QString modules = jar.left(caches) + QStringLiteral("/caches/modules-2/files-2.1");
+    // "activity-compose-1.13.0" or "material3": the artifact without a trailing version.
+    QString name = QFileInfo(jar.chopped(jarsTail.size())).fileName();
+    static const QRegularExpression versionTail(QStringLiteral(R"(-\d[\w.+-]*$)"));
+    name.remove(versionTail);
+    auto matches = [&](const QString &aar) {
+        static QHash<QString, QPair<qint64, ZipEntry>> entries; // .aar -> (mtime, its classes.jar entry)
+        const qint64 mtime = QFileInfo(aar).lastModified().toMSecsSinceEpoch();
+        auto it = entries.find(aar);
+        if (it == entries.end() || it->first != mtime) {
+            QVector<ZipEntry> list;
+            ZipEntry classes;
+            if (listEntries(aar, &list))
+                for (const ZipEntry &e : std::as_const(list))
+                    if (e.name == QLatin1String("classes.jar"))
+                        classes = e;
+            it = entries.insert(aar, qMakePair(mtime, classes));
+        }
+        return it->second.size == size && it->second.crc == crc;
+    };
+    auto search = [&](const QStringList &artifactDirs) {
+        for (const QString &dir : artifactDirs) {
+            QDirIterator files(dir, {QStringLiteral("*.aar")}, QDir::Files, QDirIterator::Subdirectories);
+            while (files.hasNext()) {
+                const QString aar = files.next();
+                if (matches(aar))
+                    return aar;
+            }
+        }
+        return QString();
+    };
+    QStringList likely, all;
+    for (const QString &group : QDir(modules).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+        for (const QString &artifact : QDir(modules + QLatin1Char('/') + group).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            const QString dir = modules + QLatin1Char('/') + group + QLatin1Char('/') + artifact;
+            (artifact == name || artifact.startsWith(name + QLatin1Char('-')) ? likely : all) << dir;
+        }
+    QString aar = search(likely);
+    if (aar.isEmpty())
+        aar = search(all);
+    found.insert(jar, aar);
+    return aar;
+}
+
+// The entry of `sources` holding source file `rel` ("androidx/compose/material3/Text.kt"). Kotlin Multiplatform
+// libraries keep sources per source set ("commonMain/androidx/…", "androidMain/…", "jvmMain/…"): the Android / JVM
+// one is the actual declaration a compiled class comes from, so those come first, then any other, `common*` last.
+QString sourceEntry(const QString &sources, const QString &rel)
+{
+    QVector<ZipEntry> list;
+    if (!listEntries(sources, &list))
+        return {};
+    const QString suffix = QLatin1Char('/') + rel;
+    QString best;
+    int bestRank = 99;
+    for (const ZipEntry &e : std::as_const(list)) {
+        if (e.name == rel)
+            return rel;
+        if (!e.name.endsWith(suffix))
+            continue;
+        const QString set = e.name.left(e.name.size() - suffix.size());
+        const int rank = set.startsWith(QLatin1String("android")) ? 0 : set.startsWith(QLatin1String("jvm")) ? 1
+                         : set.startsWith(QLatin1String("common")) ? 3 : 2;
+        if (rank < bestRank) {
+            best = e.name;
+            bestRank = rank;
+        }
+    }
+    return best;
 }
 
 } // namespace
@@ -243,10 +401,12 @@ QString extract(const QString &uri, QString *error)
     if (entry.endsWith(QLatin1String(".class"))) {
         // Compiled code is unreadable: open the source file it was built from, from the library's sources jar.
         const QString cls = QFileInfo(entry).completeBaseName();
-        const QString sources = findSourcesJar(jar);
+        const QString aar = aarOf(jar);         // an Android library unpacked by Gradle: the .aar it came from
+        const QString library = aar.isEmpty() ? jar : aar;
+        const QString sources = findSourcesJar(library);
         if (sources.isEmpty()) {
             g_failure = QStringLiteral("No sources available for %1").arg(cls);
-            g_missingJar = jar;
+            g_missingJar = library;
             *e = g_failure;
             return {};
         }
@@ -263,10 +423,10 @@ QString extract(const QString &uri, QString *error)
             names << outer.chopped(2) + QStringLiteral(".kt");
         names << outer + QStringLiteral(".kt") << outer + QStringLiteral(".java");
         for (const QString &n : names) {
-            QByteArray probe;
-            if (readEntry(sources, dir + n, &probe, &ignored)) {
+            const QString found = sourceEntry(sources, dir + n);
+            if (!found.isEmpty()) {
                 const QString path = extract(QStringLiteral("jar://") + QString::fromLatin1(QUrl::toPercentEncoding(sources, "/")) + QStringLiteral("!/") +
-                                                 QString::fromLatin1(QUrl::toPercentEncoding(dir + n, "/")),
+                                                 QString::fromLatin1(QUrl::toPercentEncoding(found, "/")),
                                              error);
                 g_class = !path.isEmpty();
                 return path;

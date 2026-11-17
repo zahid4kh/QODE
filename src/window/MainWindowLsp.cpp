@@ -479,7 +479,10 @@ void MainWindow::fetchLibrarySources(const JarSource::Coordinates &coords, CodeE
             proc->deleteLater();
         }
     });
-    Platform::setCommand(proc, program, {QStringLiteral("-q"), QStringLiteral("-I"), script, QStringLiteral("-Pqode.sources=") + coords.text(), QStringLiteral("qodeLibrarySources")});
+    // --no-configuration-cache: the task reaches the Project at execution time, which projects with
+    // org.gradle.configuration-cache=true (Android Studio's default) reject, failing the run after the download.
+    Platform::setCommand(proc, program, {QStringLiteral("-q"), QStringLiteral("--no-configuration-cache"), QStringLiteral("-I"), script,
+                                         QStringLiteral("-Pqode.sources=") + coords.text(), QStringLiteral("qodeLibrarySources")});
     proc->start();
 }
 

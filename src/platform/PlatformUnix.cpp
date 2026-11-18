@@ -408,14 +408,6 @@ QStringList Platform::androidSdkDirs()
     return QFileInfo(dir).isDir() ? QStringList{dir} : QStringList{};
 }
 
-QString Platform::kotlinServerIndexDir()
-{
-    QString cache = qEnvironmentVariable("XDG_CACHE_HOME");
-    if (cache.isEmpty())
-        cache = QDir::homePath() + QStringLiteral("/.cache");
-    return cache + QStringLiteral("/JetBrains/IntelliJServer");
-}
-
 QString Platform::androidStudioConfigRoot()
 {
     QString config = qEnvironmentVariable("XDG_CONFIG_HOME");

@@ -261,10 +261,6 @@ QList<JdkPlace> jdkHomes();
 // - androidStudioConfigRoot: the folder holding Android Studio's per-version settings (AndroidStudio<version>/options,
 //   where android.sdk.path.xml records the SDK the user chose). Unix: ~/.config/Google. Windows: %APPDATA%\Google.
 QStringList androidSdkDirs();
-// The Kotlin language server's (kotlin-lsp, IntelliJ) own per-project indexes, which it writes outside the folder QODE
-// gives it (--system-path): Unix ~/.cache/JetBrains/IntelliJServer ($XDG_CACHE_HOME), Windows
-// %LOCALAPPDATA%\JetBrains\IntelliJServer. Listed in Help > QODE's Files.
-QString kotlinServerIndexDir();
 // Where Android Studio puts a new SDK, existing or not: ~/Android/Sdk (Windows: %LOCALAPPDATA%\Android\Sdk). QODE's
 // command-line tools download goes there too.
 QString androidSdkDefaultDir();

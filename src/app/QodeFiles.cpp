@@ -28,6 +28,57 @@ bool exists(const QString &path)
     return fi.exists() || fi.isSymLink();
 }
 
+struct KotlinWorkspace {
+    QString dir, project;
+};
+
+// kotlin-lsp writes a project's index to <JetBrains cache>/IntelliJServer/workspaces/<hash>/ whatever --system-path
+// says, and the hash is not derived from anything QODE knows. Each start logs it ("Index directory: …/workspaces/<hash>/
+// index/kotlin-server") into the server's log under QODE's --system-path ({cache}/system/log/intellij-server.log*),
+// next to the project's rootUri. So the folders QODE's servers used are exactly those its logs name; a folder made by
+// kotlin-lsp in another editor is never listed. A few MB of log per project: plain byte searches, no line splitting.
+QList<KotlinWorkspace> kotlinWorkspaces()
+{
+    QList<KotlinWorkspace> out;
+    QStringList seen;
+    const QDir servers(AppPaths::cache(QStringLiteral("lsp/kotlin")));
+    for (const QString &key : servers.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QDir logs(servers.filePath(key + QStringLiteral("/system/log")));
+        for (const QString &name : logs.entryList({QStringLiteral("intellij-server.log*")}, QDir::Files, QDir::Time)) {
+            QFile f(logs.filePath(name));
+            if (!f.open(QIODevice::ReadOnly))
+                continue;
+            const QByteArray text = f.readAll();
+            QString project;
+            const qsizetype root = text.indexOf("\"rootUri\": \"");
+            if (root >= 0) {
+                const qsizetype start = root + 12, end = text.indexOf('"', start);
+                if (end > start)
+                    project = Platform::uriToPath(QString::fromUtf8(text.mid(start, end - start)));
+            }
+            static const QByteArray marker("Index directory: ");
+            for (qsizetype at = text.indexOf(marker); at >= 0; at = text.indexOf(marker, at + 1)) {
+                const qsizetype start = at + marker.size();
+                qsizetype end = text.indexOf('\n', start);
+                if (end < 0)
+                    end = text.size();
+                QString dir = QDir::fromNativeSeparators(QString::fromUtf8(text.mid(start, end - start)).trimmed());
+                const qsizetype ws = dir.lastIndexOf(QLatin1String("/workspaces/"));
+                if (ws < 0)
+                    continue;
+                const qsizetype slash = dir.indexOf(QLatin1Char('/'), ws + 12);
+                if (slash > 0)
+                    dir.truncate(slash); // …/workspaces/<hash>
+                if (dir.size() <= ws + 12 || seen.contains(Platform::pathKey(dir)) || !QFileInfo(dir).isDir())
+                    continue;
+                seen << Platform::pathKey(dir);
+                out.append({dir, project});
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 namespace QodeFiles {
@@ -86,11 +137,14 @@ QList<Item> created(bool sizes)
     const QString target = Platform::commandLinkTarget(link);
     if (!target.isEmpty() && LspInstaller::isManaged(target))
         add({QStringLiteral("kotlin-link"), link, tr("Command link to the Kotlin language server QODE downloaded"), false, true});
-    // The Kotlin server keeps per-project indexes in a JetBrains folder of its own (not under the --system-path QODE gives
-    // it). Listed while QODE's own copy of the server is installed; other editors' kotlin-lsp share it, so unticked.
-    if (!LspInstaller::installedVersion().isEmpty())
-        add({QStringLiteral("kotlin-index"), Platform::kotlinServerIndexDir(),
-             tr("The Kotlin language server's project indexes (also used by kotlin-lsp in other editors)"), true, false});
+    // The Kotlin server keeps each project's index in a JetBrains folder of its own, not under the --system-path QODE
+    // gives it. Only the workspaces QODE's servers used are listed (their logs name them); others belong to other editors.
+    for (const KotlinWorkspace &w : kotlinWorkspaces()) {
+        add({QStringLiteral("kotlin-index-") + QFileInfo(w.dir).fileName(), w.dir,
+             w.project.isEmpty() ? tr("Kotlin language server index of a project opened in QODE (rebuilt when needed)")
+                                 : tr("Kotlin language server index of %1 (rebuilt when needed)").arg(QDir::toNativeSeparators(w.project)),
+             true, true});
+    }
 
     // JDKs QODE downloaded into the shared ~/.jdks (inside the data folder for portable QODE: already covered).
     int n = 0;

@@ -338,7 +338,7 @@ void MainWindow::restartKotlinForResources()
     if (!m)
         return;
     // Only when the R class first appears: the server imports it as a new library. A changed R.jar it never reads again,
-    // restarted or not: its index (Platform::kotlinServerIndexDir) keeps the jar's old contents, so resources added
+    // restarted or not: its index (~/.cache/JetBrains/IntelliJServer/workspaces/<hash>) keeps the jar's old contents, so resources added
     // later stay unknown to it (the filter hides those errors; the build check reports the real ones).
     if (m_androidRStamp > 0)
         return;

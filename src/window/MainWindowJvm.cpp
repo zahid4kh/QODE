@@ -231,6 +231,7 @@ void MainWindow::applyDiagnostics(const QString &path)
     QVector<LspDiagnostic> list = m_lsp->diagnostics(path);
     if (list.isEmpty() && m_scriptCheck)
         list = m_scriptCheck->diagnostics(path);
+    list += androidCheckDiagnostics(path, list); // the Android build check's errors the server does not report
     ed->setDiagnostics(list);
 }
 

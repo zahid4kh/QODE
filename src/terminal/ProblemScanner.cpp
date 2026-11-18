@@ -22,6 +22,10 @@ void ProblemScanner::reset()
     m_makeDir.clear();
     m_rustMessage.clear();
     m_cmakePending = false;
+    m_manifestPending = false;
+    m_whereState = 0;
+    m_whereText.clear();
+    m_located.clear();
     m_seen.clear();
 }
 
@@ -62,8 +66,22 @@ void ProblemScanner::scanLine(const QString &line, QList<BuildProblem> *out)
     // Kotlin through Gradle / Maven: "e: file:///abs/Main.kt:12:5 Unresolved reference 'x'." (also "w:", older builds
     // without the file:// prefix or with (12, 5)); Maven's javac: "[ERROR] /abs/Main.java:[12,5] cannot find symbol".
     // On Windows the path is file:///C:/…, C:\… or /C:/….
+    // Build scripts put a colon after the column: "…/build.gradle.kts:15:9: Unresolved reference 'x'.".
     static const QRegularExpression kotlinc(
-        QStringLiteral("^([ew]): (?:file://)?/?((?:[A-Za-z]:)?[\\\\/][^:]+?\\.kts?)(?::(\\d+):(\\d+)|: \\((\\d+), (\\d+)\\):?) (.+)$"));
+        QStringLiteral("^([ew]): (?:file://)?/?((?:[A-Za-z]:)?[\\\\/][^:]+?\\.kts?)(?::(\\d+):(\\d+):?|: \\((\\d+), (\\d+)\\):?) (.+)$"));
+    // KSP / kapt: "e: [ksp] /abs/Model.kt:12: message".
+    static const QRegularExpression ksp(
+        QStringLiteral("^([ew]): \\[(?:ksp|kapt)\\] (?:file://)?((?:[A-Za-z]:)?[\\\\/].+?):(\\d+)(?::(\\d+))?: (.+)$"));
+    // Android: the manifest merger ("/abs/AndroidManifest.xml:14:9-24:20 Error:", the message on the next line), AGP's
+    // AAPT and R8 lines ("ERROR: /abs/AndroidManifest.xml:14:9-25:20: AAPT: error: …", "ERROR: /abs/rules.keep:15:1: R8: …")
+    // and AAPT's linking errors at merged-resource locations ("qode.app.app-main-41:/layout/x.xml:5: error: …").
+    static const QRegularExpression manifest(
+        QStringLiteral("^((?:[A-Za-z]:)?[\\\\/].*AndroidManifest\\.xml):(\\d+):(\\d+)(?:-\\d+:\\d+)? (Error|Warning):\\s*(.*)$"));
+    static const QRegularExpression agpTool(
+        QStringLiteral("^\\s*(ERROR|WARNING):\\s*((?:[A-Za-z]:)?[\\\\/].+?):(\\d+)(?::(\\d+))?(?:-\\d+(?::\\d+)?)?: (?:(?:AAPT|R8|D8): )?(?:(?:error|warning): )?(.+)$"));
+    static const QRegularExpression aapt(
+        QStringLiteral("^\\s*([A-Za-z0-9_.]+-[A-Za-z0-9_]+-\\d+):(/[^:]+):(\\d+)(?::\\d+)?: (error|warning): (.+)$"));
+    static const QRegularExpression gradleWhere(QStringLiteral("^(?:Build|Settings|Script) file '(.+)' line: (\\d+)$"));
     static const QRegularExpression maven(
         QStringLiteral("^\\[(ERROR|WARNING)\\] (/?(?:[A-Za-z]:)?[\\\\/][^:\\[]+?\\.(?:java|kt|kts|groovy|scala)):\\[(\\d+),(\\d+)\\] (.+)$"));
 
@@ -76,8 +94,104 @@ void ProblemScanner::scanLine(const QString &line, QList<BuildProblem> *out)
             return;
         }
     }
+    if (m_manifestPending) {
+        const QString text = line.trimmed();
+        if (!text.isEmpty()) {
+            m_manifestPending = false;
+            m_manifest.message = text;
+            add(m_manifest, out);
+            return;
+        }
+    }
+    if (m_whereState == 1 && line == QLatin1String("* What went wrong:")) {
+        m_whereState = 2;
+        return;
+    }
+    if (m_whereState == 2) {
+        QString text = line.trimmed();
+        while (text.startsWith(QLatin1Char('>')))
+            text = text.mid(1).trimmed();
+        if (line.startsWith(QLatin1String("* ")) || (text.isEmpty() && !m_whereText.isEmpty()) || m_whereText.size() >= 3) {
+            m_whereState = 0;
+            const QString key = resolve(m_where.path) + QLatin1Char(':') + QString::number(m_where.line);
+            if (!m_whereText.isEmpty() && !m_located.contains(key)) { // a script compilation error was reported by its e: line
+                m_where.message = m_whereText.join(QLatin1Char(' '));
+                add(m_where, out);
+            }
+            m_whereText.clear();
+        } else if (!text.isEmpty()) {
+            m_whereText << text;
+            return;
+        }
+    }
     if (line.size() < 6 || line.size() > kMaxLine)
         return;
+    if (line.contains(QLatin1String(" file '")) && line.contains(QLatin1String("' line: "))) {
+        if (const QRegularExpressionMatch m = gradleWhere.match(line); m.hasMatch()) {
+            m_where = BuildProblem();
+            m_where.path = m.captured(1);
+            m_where.line = m.captured(2).toInt();
+            m_whereState = 1;
+            m_whereText.clear();
+            return;
+        }
+    }
+    if (line.startsWith(QLatin1String("e: [")) || line.startsWith(QLatin1String("w: ["))) {
+        if (const QRegularExpressionMatch m = ksp.match(line); m.hasMatch()) {
+            BuildProblem p;
+            p.path = m.captured(2);
+            p.line = m.captured(3).toInt();
+            p.column = m.captured(4).toInt();
+            p.error = m.captured(1) == QLatin1String("e");
+            p.message = m.captured(5).trimmed();
+            add(p, out);
+            return;
+        }
+    }
+    if (line.contains(QLatin1String("AndroidManifest.xml:"))) {
+        if (const QRegularExpressionMatch m = manifest.match(line); m.hasMatch()) {
+            BuildProblem p;
+            p.path = m.captured(1);
+            p.line = m.captured(2).toInt();
+            p.column = m.captured(3).toInt();
+            p.error = m.captured(4) == QLatin1String("Error");
+            p.message = m.captured(5).trimmed();
+            if (p.message.isEmpty()) {
+                m_manifest = p;
+                m_manifestPending = true;
+            } else {
+                add(p, out);
+            }
+            return;
+        }
+    }
+    if (const QString lead = line.trimmed(); lead.startsWith(QLatin1String("ERROR:")) || lead.startsWith(QLatin1String("WARNING:"))) {
+        if (const QRegularExpressionMatch m = agpTool.match(line); m.hasMatch()) {
+            BuildProblem p;
+            p.path = m.captured(2);
+            p.line = m.captured(3).toInt();
+            p.column = m.captured(4).toInt();
+            p.error = m.captured(1) == QLatin1String("ERROR");
+            p.message = m.captured(5).trimmed();
+            static const QRegularExpression at(QStringLiteral(" at \\S+:\\d+:\\d+$")); // R8 repeats the location
+            p.message.remove(at);
+            add(p, out);
+            return;
+        }
+    }
+    if (m_resources && line.contains(QLatin1String(":/"))) {
+        if (const QRegularExpressionMatch m = aapt.match(line); m.hasMatch()) {
+            BuildProblem p;
+            int at = 0;
+            if (m_resources(m.captured(1), m.captured(2), m.captured(3).toInt(), &p.path, &at)) {
+                p.line = at;
+                p.error = m.captured(4) == QLatin1String("error");
+                p.message = m.captured(5).trimmed();
+                add(p, out);
+            }
+            return;
+        }
+    }
     if (line.startsWith(QLatin1String("e: ")) || line.startsWith(QLatin1String("w: "))) {
         if (const QRegularExpressionMatch m = kotlinc.match(line); m.hasMatch()) {
             BuildProblem p;
@@ -186,6 +300,7 @@ void ProblemScanner::add(BuildProblem p, QList<BuildProblem> *out)
     if (m_seen.contains(key))
         return;
     m_seen.insert(key);
+    m_located.insert(p.path + QLatin1Char(':') + QString::number(p.line));
     out->append(p);
 }
 

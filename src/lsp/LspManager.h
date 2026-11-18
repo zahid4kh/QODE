@@ -211,6 +211,11 @@ public:
     // Applies a WorkspaceEdit the server sends (workspace/applyEdit) or a code action carries; returns whether it went through.
     void setApplyEditHandler(std::function<bool(const QJsonObject &edit)> handler) { m_applyEdit = std::move(handler); }
 
+    // Drops diagnostics QODE knows to be wrong before anything sees them (editor, Problems, the chat): true = hide. Called
+    // with the file and each diagnostic of a report; MainWindow hides the Kotlin server's false errors in Android code.
+    void setDiagnosticFilter(std::function<bool(const QString &path, const LspDiagnostic &d)> filter) { m_diagFilter = std::move(filter); }
+    // Runs the filter again over what the servers last reported for `path` (what it hides has changed).
+    void refilterDiagnostics(const QString &path);
     QVector<LspDiagnostic> diagnostics(const QString &path) const { return m_diagnostics.value(path); }
     // Every file with diagnostics (the chat's get_problems and its state line); a file that is not open keeps its last report.
     QStringList diagnosticPaths() const { return m_diagnostics.keys(); }
@@ -237,6 +242,9 @@ signals:
     void gradleJdkMissing(const QString &serverName);
     // rust-analyzer started without rustup's rust-src component: it cannot resolve anything from std.
     void rustSrcMissing();
+    // A server's import of the build failed ("Unable to import a Gradle project", kotlin-lsp): it knows none of the
+    // project's classes. `logFile` is the server's own log, which has the reason (empty when the server has none).
+    void buildImportFailed(const QString &serverId, const QString &logFile);
 
 private:
     struct Server {
@@ -255,6 +263,7 @@ private:
         QHash<QString, Progress> progress; // $/progress token (jdtls: report id) -> running operation
         QStringList lastLog;               // the log of the process that stopped (Show Server Log after a crash)
         QString gradleJdk;                 // jdtls: the JDK its Gradle import runs on (java.import.gradle.java.home)
+        QString cacheDir;                  // {cache}: the server's folder for indexes and logs, "" when it has none
     };
     struct Tracked {
         QString uri, path, serverId; // serverId: the file's main server
@@ -285,6 +294,7 @@ private:
     bool m_statusPending = false;
     QStringList jvmBuildFiles() const;
     void onNotification(const QString &id, const QString &method, const QJsonValue &params);
+    void storeDiagnostics(const QString &path, const QString &serverId, const QVector<LspDiagnostic> &list);
     void track(Document *doc);
     void untrack(Document *doc, bool sendClose);
     void sendOpen(Document *doc, Tracked &t, const QString &serverId);
@@ -311,6 +321,8 @@ private:
     QFileSystemWatcher *m_dbWatcher = nullptr;
     QTimer *m_dbTimer = nullptr;
     QJsonArray m_jsonSchemas;
+    std::function<bool(const QString &path, const LspDiagnostic &d)> m_diagFilter;
+    QHash<QString, QHash<QString, QVector<LspDiagnostic>>> m_diagUnfiltered; // path → server → as reported (refilter)
     QJsonObject tsPreferences() const;
     QPointer<LspClient> m_signatureClient;
     int m_signatureRequest = 0;

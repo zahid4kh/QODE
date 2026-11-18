@@ -3,6 +3,8 @@
 // goes through the same QActions and functions as the menus, so the menus stay in sync. Paths arrive absolute and confined to
 // the project; an "error" key in the answer goes back to the model as a failure.
 #include "MainWindow.h"
+#include "android/AndroidCheck.h"
+#include "android/AndroidRunner.h"
 #include "platform/Platform.h"
 
 #include "SideSections.h"
@@ -227,10 +229,17 @@ QJsonObject MainWindow::ideProblems(const QString &path) const
             rows.append(QJsonObject{{"path", p}, {"line", d.startLine + 1}, {"column", d.startColumn + 1}, {"severity", d.severity},
                                     {"message", d.message}, {"source", d.source.isEmpty() ? d.server : d.source}, {"code", d.code}});
     }
-    for (const BuildProblem &b : m_tasks->problems())
-        if (inScope(b.path))
-            rows.append(QJsonObject{{"path", b.path}, {"line", b.line}, {"column", b.column}, {"severity", b.error ? 1 : 2},
-                                    {"message", b.message}, {"source", "terminal"}});
+    for (const auto &[from, b] : m_tasks->problemsBySource()) {
+        if (!inScope(b.path))
+            continue;
+        // Where it came from: the Android build check (a background compile after a save), Android Run's build, or a
+        // command in the terminal. All three are compiler output, not a language server's report.
+        const QString source = from && from == m_androidCheck    ? QStringLiteral("android build check")
+                               : from && from == m_androidRunner ? QStringLiteral("android run")
+                                                                 : QStringLiteral("terminal");
+        rows.append(QJsonObject{{"path", b.path}, {"line", b.line}, {"column", b.column}, {"severity", b.error ? 1 : 2},
+                                {"message", b.message}, {"source", source}, {"build", true}});
+    }
     QJsonArray open;
     for (const QString &p : m_editors->openFilePaths())
         if (inScope(p))

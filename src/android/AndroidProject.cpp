@@ -1,6 +1,7 @@
 #include "android/AndroidProject.h"
 
 #include "editor/TextEncoding.h"
+#include "platform/Platform.h"
 #include "project/VersionCatalog.h"
 
 #include <QCoreApplication>
@@ -10,6 +11,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
 #include <QXmlStreamReader>
@@ -1204,6 +1208,100 @@ const AndroidProject::Module *AndroidProject::mainModule() const
         if (m.isApp())
             return &m;
     return m_modules.isEmpty() ? nullptr : &m_modules.first();
+}
+
+QString AndroidProject::Module::variantLike(const QString &wanted) const
+{
+    const QStringList own = variants();
+    if (own.contains(wanted))
+        return wanted;
+    for (const QString &o : own)
+        if (o.endsWith(QLatin1String("ebug")))
+            return o;
+    return own.value(0);
+}
+
+const AndroidProject::Module *AndroidProject::appModule(const QString &wanted) const
+{
+    const Module *first = nullptr;
+    for (const Module &m : m_modules) {
+        if (!m.isApp())
+            continue;
+        if (m.path == wanted)
+            return &m;
+        if (!first)
+            first = &m;
+    }
+    const Module *main = mainModule();
+    return main && main->isApp() ? main : first;
+}
+
+const AndroidProject::Module *AndroidProject::moduleOf(const QString &path) const
+{
+    const Module *best = nullptr;
+    for (const Module &m : m_modules)
+        if ((Platform::samePath(path, m.dir) || Platform::isUnder(path, m.dir)) && (!best || m.dir.size() > best->dir.size()))
+            best = &m;
+    return best;
+}
+
+bool AndroidProject::resourceSource(const QString &id, const QString &file, int line, QString *path, int *outLine) const
+{
+    static const QRegularExpression parts(QStringLiteral(R"(^(.+)-([A-Za-z0-9_]+)-(\d+)$)"));
+    const QRegularExpressionMatch m = parts.match(id);
+    if (!m.hasMatch() || !file.startsWith(QLatin1Char('/')) || file.contains(QLatin1String("..")))
+        return false;
+    const QString set = m.captured(2);
+    // "mergeDebugResources": a values file AGP merged from every source set and library; its blame log says where each
+    // line came from (to: lines in the merged file, from: lines in the source, both 0-based, in step).
+    static const QRegularExpression merge(QStringLiteral(R"(^merge(\w+)Resources$)"));
+    if (const QRegularExpressionMatch mm = merge.match(set); mm.hasMatch()) {
+        QString variant = mm.captured(1);
+        variant[0] = variant.at(0).toLower();
+        const QString folder = file.section(QLatin1Char('/'), 1, 1); // "values", "values-de"
+        for (const Module &mod : m_modules) {
+            QFile f(mod.dir + QStringLiteral("/build/intermediates/merged_res_blame_folder/") + variant + QLatin1Char('/') + set +
+                    QStringLiteral("/out/multi-v2/") + folder + QStringLiteral(".json"));
+            if (!f.open(QIODevice::ReadOnly))
+                continue;
+            const QJsonArray logs = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("logs")).toArray();
+            for (const QJsonValue &log : logs) {
+                if (log.toObject().value(QStringLiteral("outputFile")).toString() != id + QLatin1Char(':') + file)
+                    continue;
+                QString bestSource;
+                int bestTo = -1, bestFrom = 0;
+                for (const QJsonValue &entry : log.toObject().value(QStringLiteral("map")).toArray()) {
+                    const QJsonObject e = entry.toObject();
+                    const QStringList to = e.value(QStringLiteral("to")).toObject().value(QStringLiteral("startLines")).toString().split(QLatin1Char(','));
+                    const QStringList from = e.value(QStringLiteral("from")).toObject().value(QStringLiteral("startLines")).toString().split(QLatin1Char(','));
+                    for (int i = 0; i < to.size() && i < from.size(); ++i) {
+                        const int t = to.at(i).toInt();
+                        if (t <= line - 1 && t > bestTo) {
+                            bestTo = t;
+                            bestFrom = from.at(i).toInt();
+                            bestSource = e.value(QStringLiteral("source")).toString();
+                        }
+                    }
+                }
+                if (bestSource.isEmpty() || !QFileInfo(bestSource).isFile())
+                    return false;
+                *path = QDir::cleanPath(bestSource);
+                *outLine = bestFrom + (line - 1 - bestTo) + 1;
+                return true;
+            }
+        }
+        return false;
+    }
+    // A source set's own file: src/<set>/res/<folder>/<file>.
+    for (const Module &mod : m_modules) {
+        const QString candidate = mod.dir + QStringLiteral("/src/") + set + QStringLiteral("/res") + file;
+        if (QFileInfo(candidate).isFile()) {
+            *path = QDir::cleanPath(candidate);
+            *outLine = line;
+            return true;
+        }
+    }
+    return false;
 }
 
 QString AndroidProject::platformPackage(const QString &compileSdk, int extension)

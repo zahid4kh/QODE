@@ -66,6 +66,12 @@ void MainWindow::createAndroidActions()
     m_logcatAct->setEnabled(false);
     Icons::bind(m_logcatAct, QStringLiteral(":/new-icons/scroll-text.svg"));
     connect(m_logcatAct, &QAction::triggered, this, &MainWindow::toggleLogcat);
+    m_androidCheckAct = new QAction(tr("Check Android Build on Save"), this);
+    m_androidCheckAct->setCheckable(true);
+    m_androidCheckAct->setEnabled(false);
+    m_androidCheckAct->setToolTip(tr("After a save in an Android project, compile the app in the background and show its errors in the editor "
+                                     "and Tasks > Problems (Kotlin, Java, resources, the manifest)"));
+    m_androidCheckAct->setChecked(SettingsManager::instance().androidBuildCheck());
 }
 
 void MainWindow::showAndroidSdk()
@@ -153,6 +159,10 @@ void MainWindow::updateAndroidStatus(const QString &root, const QString &wrapper
     if (!p.agp().isEmpty()) {
         QString neededGradle;
         QStringList problems = agpProblems(p, wrapperGradle, &neededGradle, kotlin);
+        if (!composePreviewGaps(root).isEmpty())
+            problems << (m_composePreviewFailed.isEmpty()
+                             ? tr("AGP's Compose Preview task will fail: the Kotlin server's import and the Gradle task list fail with it.")
+                             : tr("The Kotlin server's import failed on AGP's Compose Preview task in %1.").arg(m_composePreviewFailed));
         const int java = Agp::minJava(p.agp().value);
         if (jdkMajor > 0 && java > jdkMajor)
             problems << tr("AGP %1 runs on Java %2 or newer; the project JDK is %3.").arg(p.agp().value).arg(java).arg(jdkMajor);
@@ -161,7 +171,9 @@ void MainWindow::updateAndroidStatus(const QString &root, const QString &wrapper
         if (!minGradle.isEmpty())
             tip << tr("Needs Gradle %1+ and Java %2+.").arg(minGradle).arg(java);
         tip << problems;
-        tip << (neededGradle.isEmpty() ? tr("Click to open the declaration.") : tr("Click to update the Gradle wrapper or open the declaration."));
+        tip << (!composePreviewGaps(root).isEmpty() ? tr("Click to fix the Compose Preview task.")
+                : neededGradle.isEmpty()            ? tr("Click to open the declaration.")
+                                                    : tr("Click to update the Gradle wrapper or open the declaration."));
         m_agpBtn->setText((problems.isEmpty() ? QString() : QStringLiteral("⚠ ")) + QStringLiteral("AGP ") + p.agp().value);
         m_agpBtn->setIcon(robot);
         m_agpBtn->setToolTip(tip.join(QLatin1Char('\n')) + trademark);
@@ -235,10 +247,7 @@ bool MainWindow::inAndroidModule(const QString &path) const
     if (!Platform::isUnder(path, root))
         return false;
     const AndroidProject p = AndroidProject::detect(root);
-    const AndroidProject::Module *best = nullptr; // the deepest module holding the file (the root project holds all)
-    for (const AndroidProject::Module &m : p.modules())
-        if (Platform::isUnder(path, m.dir) && (!best || m.dir.size() > best->dir.size()))
-            best = &m;
+    const AndroidProject::Module *best = p.moduleOf(path); // the deepest module holding the file (the root project holds all)
     if (!best)
         return false;
     // A non-Android module below the root project (a :server next to an Android root) is not one.
@@ -322,6 +331,10 @@ void MainWindow::agpClicked()
         if (m_editors->openFileAt(p.agp().file, p.agp().line, 1))
             setEditorColumnVisible(true);
     };
+    if (!composePreviewGaps(root).isEmpty()) {
+        fixComposePreviewTask();
+        return;
+    }
     const JvmTools::Found wrapper = JvmTools::wrapperVersion(root);
     QString neededGradle;
     agpProblems(p, wrapper.value, &neededGradle);
@@ -359,31 +372,14 @@ namespace {
 // of the main one), else its first.
 QString variantOf(const AndroidProject::Module &m, const QString &wanted)
 {
-    const QStringList own = m.variants();
-    if (own.contains(wanted))
-        return wanted;
-    for (const QString &o : own)
-        if (o.endsWith(QLatin1String("ebug")))
-            return o;
-    return own.value(0);
+    return m.variantLike(wanted);
 }
 
 // The application module Run / Debug use: the chosen one (SettingsManager::androidModule), else the main module if it is an
 // application, else the first application module.
 const AndroidProject::Module *chosenAppModule(const AndroidProject &p)
 {
-    const QString wanted = SettingsManager::instance().androidModule();
-    const AndroidProject::Module *first = nullptr;
-    for (const AndroidProject::Module &m : p.modules()) {
-        if (!m.isApp())
-            continue;
-        if (m.path == wanted)
-            return &m;
-        if (!first)
-            first = &m;
-    }
-    const AndroidProject::Module *main = p.mainModule();
-    return main && main->isApp() ? main : first;
+    return p.appModule(SettingsManager::instance().androidModule());
 }
 
 const AndroidProject::Module *moduleOfFile(const AndroidProject &p, const QString &file)
@@ -489,6 +485,7 @@ void MainWindow::setupAndroidBar(QToolBar *tb)
     connect(m_androidDevices, &AndroidDevices::changed, this, &MainWindow::updateAndroidLogcat);
     connect(m_androidBar, &AndroidBar::deviceChosen, this, &MainWindow::updateAndroidLogcat);
     setupAndroidRunner();
+    setupAndroidCheck();
     // The project's own choices load after the bar first shows (the device, live reload).
     connect(&SettingsManager::instance(), &SettingsManager::projectSettingsChanged, this, [this] {
         m_androidBar->setDevice(SettingsManager::instance().androidDevice());
@@ -593,6 +590,8 @@ void MainWindow::updateAndroidBar(const QString &root)
     }
     if (m_logcatAct)
         m_logcatAct->setEnabled(show);
+    if (m_androidCheckAct)
+        m_androidCheckAct->setEnabled(show);
     if (!show && m_logcatPanel && rightPanelShows(m_logcatPanel))
         hideMedia();
     m_androidBarAct->setVisible(show);

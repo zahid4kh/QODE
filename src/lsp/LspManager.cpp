@@ -248,6 +248,7 @@ void LspManager::shutdown()
     const QList<QString> paths = m_diagnostics.keys();
     m_diagnostics.clear();
     m_diagBySource.clear();
+    m_diagUnfiltered.clear();
     for (const QString &p : paths)
         emit diagnosticsChanged(p);
     for (Tracked &t : m_tracked)
@@ -350,6 +351,7 @@ void LspManager::startServer(Server &s, const QString &rootPath)
                               s.spec->id + QLatin1Char('/') + key;
         QDir().mkpath(cache);
         args.replaceInStrings(QStringLiteral("{cache}"), cache);
+        s.cacheDir = cache;
     }
     if (s.spec->fallbackFlags) {
         // fallbackFlags are ignored for files a compile database describes: give clangd a patched copy instead.
@@ -2259,6 +2261,14 @@ void LspManager::definition(Document *doc, int line, int column, std::function<v
 
 void LspManager::onNotification(const QString &id, const QString &method, const QJsonValue &params)
 {
+    if (method == QLatin1String("window/logMessage")) {
+        const QString text = params.toObject().value(QStringLiteral("message")).toString();
+        if (text.startsWith(QLatin1String("Unable to import a Gradle project"))) {
+            const QString cache = m_servers.value(id).cacheDir;
+            emit buildImportFailed(id, cache.isEmpty() ? QString() : cache + QStringLiteral("/system/log/intellij-server.log"));
+        }
+        return;
+    }
     if (method == QLatin1String("$/progress")) {
         // Work-done progress: "begin" / "report" / "end" for a token. The newest running operation is shown.
         Server &s = m_servers[id];
@@ -2421,6 +2431,32 @@ void LspManager::setDiagnosticsFor(const QString &path, const QJsonArray &items,
                 }
         list.append(diag);
     }
+    if (m_diagFilter) {
+        if (list.isEmpty())
+            m_diagUnfiltered[path].remove(serverId);
+        else
+            m_diagUnfiltered[path].insert(serverId, list);
+        if (m_diagUnfiltered[path].isEmpty())
+            m_diagUnfiltered.remove(path);
+        list.erase(std::remove_if(list.begin(), list.end(), [this, &path](const LspDiagnostic &d) { return m_diagFilter(path, d); }), list.end());
+    }
+    storeDiagnostics(path, serverId, list);
+}
+
+void LspManager::refilterDiagnostics(const QString &path)
+{
+    if (!m_diagFilter)
+        return;
+    const auto bySource = m_diagUnfiltered.value(path);
+    for (auto it = bySource.cbegin(); it != bySource.cend(); ++it) {
+        QVector<LspDiagnostic> list = it.value();
+        list.erase(std::remove_if(list.begin(), list.end(), [this, &path](const LspDiagnostic &d) { return m_diagFilter(path, d); }), list.end());
+        storeDiagnostics(path, it.key(), list);
+    }
+}
+
+void LspManager::storeDiagnostics(const QString &path, const QString &serverId, const QVector<LspDiagnostic> &list)
+{
     const QVector<LspDiagnostic> before = m_diagBySource.value(path).value(serverId);
     bool same = before.size() == list.size();
     for (int i = 0; same && i < list.size(); ++i)
@@ -2492,6 +2528,13 @@ void LspManager::pullDiagnostics(Document *doc)
 
 void LspManager::clearDiagnosticsFor(const QString &path, const QString &serverId)
 {
+    if (serverId.isEmpty())
+        m_diagUnfiltered.remove(path);
+    else if (m_diagUnfiltered.contains(path)) {
+        m_diagUnfiltered[path].remove(serverId);
+        if (m_diagUnfiltered[path].isEmpty())
+            m_diagUnfiltered.remove(path);
+    }
     auto it = m_diagBySource.find(path);
     if (it == m_diagBySource.end())
         return;

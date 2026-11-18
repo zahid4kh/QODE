@@ -86,6 +86,11 @@ QList<Item> created(bool sizes)
     const QString target = Platform::commandLinkTarget(link);
     if (!target.isEmpty() && LspInstaller::isManaged(target))
         add({QStringLiteral("kotlin-link"), link, tr("Command link to the Kotlin language server QODE downloaded"), false, true});
+    // The Kotlin server keeps per-project indexes in a JetBrains folder of its own (not under the --system-path QODE gives
+    // it). Listed while QODE's own copy of the server is installed; other editors' kotlin-lsp share it, so unticked.
+    if (!LspInstaller::installedVersion().isEmpty())
+        add({QStringLiteral("kotlin-index"), Platform::kotlinServerIndexDir(),
+             tr("The Kotlin language server's project indexes (also used by kotlin-lsp in other editors)"), true, false});
 
     // JDKs QODE downloaded into the shared ~/.jdks (inside the data folder for portable QODE: already covered).
     int n = 0;

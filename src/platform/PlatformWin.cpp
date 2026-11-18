@@ -1305,6 +1305,14 @@ QStringList Platform::androidSdkDirs()
     return QFileInfo(dir).isDir() ? QStringList{dir} : QStringList{};
 }
 
+QString Platform::kotlinServerIndexDir()
+{
+    QString local = QDir::fromNativeSeparators(qEnvironmentVariable("LOCALAPPDATA"));
+    if (local.isEmpty())
+        local = QDir::homePath() + QStringLiteral("/AppData/Local");
+    return local + QStringLiteral("/JetBrains/IntelliJServer");
+}
+
 QString Platform::androidStudioConfigRoot()
 {
     const QString roaming = QDir::fromNativeSeparators(qEnvironmentVariable("APPDATA"));

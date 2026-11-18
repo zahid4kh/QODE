@@ -570,7 +570,7 @@ void TasksPanel::updateSummary()
     if (m_stack->currentWidget() == m_probTree) {
         if (problemCount() == 0) {
             text = tr("No compiler errors. Errors and warnings printed in the terminal (gcc, clang, rustc, javac, CMake) are listed "
-                      "here until the next command runs.");
+                      "here until the next command runs, and in an Android project those of the build check QODE runs after a save.");
         } else {
             QStringList parts;
             if (m_errorCount > 0)

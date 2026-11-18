@@ -390,6 +390,16 @@ bool SettingsManager::androidLive() const
     return m_data.value(QStringLiteral("androidLive")).toBool(true);
 }
 
+bool SettingsManager::androidBuildCheck() const
+{
+    return projectValue(QStringLiteral("androidBuildCheck"), m_settings.value(QStringLiteral("android/buildCheck"), true)).toBool();
+}
+
+void SettingsManager::setAndroidBuildCheck(bool on)
+{
+    setScopedValue(QStringLiteral("android/buildCheck"), QStringLiteral("androidBuildCheck"), on);
+}
+
 void SettingsManager::setAndroidLive(bool on)
 {
     if (on)

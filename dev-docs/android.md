@@ -181,6 +181,38 @@ Tried in QODE on the Pixel 9 emulator (API 36) with a test app that throws `Ille
 
 A release newer than the table gets its newest row. Update the tables when a new AGP comes out.
 
+## Diagnostics
+
+What the editor and Tasks > Problems say about Android code comes from two places: the Kotlin language server while typing, and the **Android build check** after a save. Findings on kotlin-lsp itself are in [lsp.md](lsp.md) ("kotlin-lsp in Android projects").
+
+**Build check** (`android/AndroidCheck`, wired in `window/MainWindowAndroidCheck.cpp`). A save of a Kotlin / Java file in an Android module, a resource XML under `res/`, a manifest, a build script, `gradle.properties` or the version catalog starts it (700 ms debounce: Save All is one check). It runs, in a Gradle process nobody sees:
+
+```
+gradlew --console=plain --continue :app:compile<Variant>JavaWithJavac :app:process<Variant>Resources
+```
+
+for the chosen application module (`AndroidProject::appModule`; it compiles the libraries it uses, so their errors come too) and variant. `compile…JavaWithJavac` depends on `compile…Kotlin` and on `generate<Variant>RFile`; `process…Resources` merges the manifest and links the resources (AAPT), so the check covers Kotlin, Java, Compose, resources and the manifest. Only compile tasks would not see AAPT errors: compiling uses the R class AGP generates without linking. With a warm daemon and the configuration cache an incremental check takes about a second (measured: 0.8 s); the first one is a full build.
+
+- **Only errors.** After a failed build, Kotlin's incremental compile reports every file's errors again (measured: fixing one of two broken files re-reports the other), so each check's list replaces the last one. Warnings are printed only for the files compiled again, so they would come and go between saves: they are left to the language server.
+- **Not during a build of the user's.** No check while Run / live reload runs (live reload compiles on each save anyway), or while a Gradle build QODE started in the terminal has not ended (the GradleEvents file's last build has no end and a terminal command runs). The save is remembered and checked when that build ends. A new save stops a running check (`ProcessTree::stop`; the daemon cancels the build).
+- **Results** go to Tasks > Problems (source object `AndroidCheck`; the chat's `get_problems` names them `android build check`) and to the editor (`MainWindow::androidCheckDiagnostics`, merged in `applyDiagnostics`): an error the server already shows on that line with the same text is not drawn twice, and a file edited since the check shows none of the check's squiggles until it is saved again. A check that compiles nothing (Gradle failed before compiling: no JDK, a broken settings file) keeps the last list and says why in the status bar. After a check, Run's own problems are cleared (the check is newer).
+- **Setting:** Project > Check Android Build on Save (`SettingsManager::androidBuildCheck`, on by default, global with a per-project override). Turning it off clears its problems.
+
+**The server's false errors** (`MainWindow::hideAndroidDiagnostic`, installed with `LspManager::setDiagnosticFilter`; only the Kotlin server's diagnostics in `.kt` files of Android modules, `inAndroidModule` cached per path until a build file is saved):
+
+- "Unresolved reference 'R'" (not qualified, so `foo.R` stays) and "Unresolved reference 'x'" right after `R.<type>.` (not `android.R.`): the server's R class is missing or old. The build check reports the real ones.
+- "Function name 'X' should start with a lowercase letter" when `@Composable` is on the function's line or among the annotations / comments right above it.
+
+**R and the server.** The server reads `R.jar` only when it imports the build, and keeps its contents in its own index from then on. When the first check writes the R class for a project whose server started without one (and the filter hid an unresolved R), QODE restarts the Kotlin server once (`restartKotlinForResources`; tried: R and `R.string.app_name` resolve after it). Later changes to the resources do not reach the server, restarted or not (see lsp.md): completion and navigation do not know resources added since, the filter hides their "unresolved" errors and the build check reports a real typo.
+
+**Compose Preview task.** AGP 9.5 (see Template below) breaks the Kotlin server's import in projects Android Studio made. `composePreviewGaps` finds, from the build files alone, a Compose module without `includeAndroidResources = true` under AGP ≥ 9.5, plus `gradle.properties` without `android.onlyEnableUnitTestForTheTestedBuildType=false`; `LspManager::buildImportFailed` + the server's log ("Compose Preview failed for ':app'") confirm it on any AGP version and put a message in the status bar. The AGP button then shows ⚠, and a click explains it and offers **Add It**: `testOptions { unitTests.isIncludeAndroidResources = true }` (Groovy: `includeAndroidResources`) at the end of `android { }` (inside an existing `testOptions { }` when there is one) and the property in `gradle.properties` (created if missing), written with `FileManager::writeText`, then the JVM servers restart. Tried on Android Studio's own Empty Activity project: after Add It the import worked and the server reported again.
+
+**What was tried** (Linux, Xephyr, the user's Android Studio project): Compose Preview detection and fix; the check listing a type mismatch and a missing string with squiggles, an error in a file that was never opened, a fixed build clearing the list, the composable-name warnings gone. The QODE chat reading the check through `get_problems` was not tried live (in Xephyr the keyboard focus stayed in the editor).
+
+**Not done:** warnings from the build; data binding errors; checking a module that the application module does not use (a lone library is checked only when it is the only module); AAPT's resource *compile* errors (a bad value such as `<color>notacolor</color>`) point AGP's blame at the wrong file (a library's `values.xml`) and are not shown.
+
+**UI freezes while an Android project opens.** The Kotlin server's log (LSP > Kotlin > Show Server Log) showed "UI thread was blocked for 119 ms" and "… 370 ms" while every reply handler took 0 ms: the time goes to QODE's own UI work, not to the server's answers. Not found yet.
+
 ## SDK dialog and status bar
 
 **Project > Android SDK…** (`android/AndroidSdkDialog`, not modal):
@@ -259,4 +291,5 @@ Checked on Linux: the template was instantiated with minSdk 26 / 24 / 33, with a
 - **Run configurations:** `gradlew.bat` comes from `Platform::wrapperCommand`, `adb.exe` from `AndroidSdk::tool`; the `install && adb shell am start` line is written for sh and translated for cmd / PowerShell by `runInTerminal`.
 - **Devices, run and debug:** adb and the Run / live reload Gradle are started directly (`Platform::setCommand`: `gradlew.bat` through cmd on Windows; `ProcessTree::stop` answers its "Terminate batch job"); the deploy task calls adb with Java's `ProcessBuilder`. The test lines in the terminal (`ANDROID_SERIAL=… gradlew …`) are sh, translated by `runInTerminal` (`$env:ANDROID_SERIAL` in PowerShell, `set` in cmd). The run, live reload, logcat and debug flow was tried on Linux only (Ubuntu, emulator 37.2, Pixel 9 AVD with Android 16). USB devices on Linux may show `no permissions` (udev rules / `plugdev`): the device menu shows adb's message (a fuller hint is Phase 12). Logcat's `getprop ro.build.version.sdk; date …` is one argument to adb, run by the device's shell (no cmd or PowerShell in between, so the `;` and `%` stay as they are).
 - **Emulators:** started with `QProcess::startDetached` on both; whether `emulator.exe` then opens a console window of its own on Windows was not checked. `Platform::processAlive` is `kill(pid, 0)` on Unix and `OpenProcess` + `GetExitCodeProcess` on Windows; on Windows the launcher may start qemu as a child instead of exec'ing it, which would end the watch early with "the emulator ended" while it keeps starting (not tried).
+- **Build check:** `gradlew.bat` through `Platform::setCommand`, stopped with `ProcessTree::stop` / `kill`; the resource blame paths are read with `/` separators from AGP's JSON (on Windows AGP writes them with `\\`: not tried). The Kotlin server index folder is `%LOCALAPPDATA%\JetBrains\IntelliJServer` by assumption, not checked.
 - **Not yet tried on Windows:** the Android bar, devices, `track-devices`, emulators and the device actions, live reload, the Logcat panel, Run / Debug / Stop / Restart on a device, Android test lenses, the Android run configurations, SDK discovery, the inventory, the SDK dialog (sdkmanager through cmd / PowerShell), the Command-line Tools download, the `ANDROID_HOME` export and the template build.

@@ -44,6 +44,7 @@ class AndroidDevices;
 class AndroidEmulators;
 class AndroidAppDebug;
 class AndroidRunner;
+class AndroidCheck;
 class Logcat;
 class LogcatPanel;
 class ProblemScanner;
@@ -333,6 +334,28 @@ private:
     void updateAndroidLogcat(); // the log follows the device
     void refreshAndroidAppUid(int pid); // the app's uid for the log's "This app" (asked again for each new process)
     void fixAndroidCrash(const QString &trace); // "Fix with QODE" on a crash in the log (MainWindowFix.cpp)
+    // The Android build check after a save, the Kotlin server's false errors in Android code, and AGP's Compose Preview
+    // task that breaks the server's import (MainWindowAndroidCheck.cpp).
+    void setupAndroidCheck();
+    void scheduleAndroidCheck(const QString &savedFile);
+    void runAndroidCheck();
+    void androidCheckFinished(bool compiled, bool failedToRun, const QString &reason);
+    bool androidBuildBusy() const; // a build of the user's runs (Run, live reload, Gradle in the terminal)
+    bool hideAndroidDiagnostic(const QString &path, const LspDiagnostic &d);
+    QVector<LspDiagnostic> androidCheckDiagnostics(const QString &path, const QVector<LspDiagnostic> &shown) const;
+    void restartKotlinForResources(); // once the R class first exists: the server reads it only when it imports the build
+    void androidImportFailed(const QString &serverId, const QString &logFile);
+    QStringList composePreviewGaps(const QString &root) const; // what the build lacks for AGP's Compose Preview task
+    void fixComposePreviewTask();
+    AndroidCheck *m_androidCheck = nullptr;
+    QTimer *m_androidCheckTimer = nullptr;
+    QAction *m_androidCheckAct = nullptr;
+    bool m_androidCheckDue = false;       // a save came while a build of the user's ran: check once it ends
+    int m_androidCheckErrors = -1;        // errors of the last check (-1: none ran)
+    QSet<QString> m_androidHiddenR;       // files whose unresolved R references the filter hides
+    qint64 m_androidRStamp = 0;           // R.jar's time when the Kotlin server first had it (ms; 0: no R class yet)
+    QString m_composePreviewFailed;       // ":app" when the Kotlin server's import failed on the Compose Preview task
+    mutable QHash<QString, bool> m_androidPathCache; // inAndroidModule for the filter (cleared when the build changes)
     LogcatPanel *logcatPanel();
     void toggleLogcat();
     // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.

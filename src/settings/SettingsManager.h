@@ -103,6 +103,9 @@ public:
     QString androidModule() const;
     // Live reload for the Android bar's Run (rebuild, reinstall and restart on every saved change). Per project, on by default.
     bool androidLive() const;
+    // The Android build check after a save (AndroidCheck): on by default; the global choice, or the project's.
+    bool androidBuildCheck() const;
+    void setAndroidBuildCheck(bool on);
     void setAndroidLive(bool on);
     void setAndroidModule(const QString &path);
 

@@ -89,6 +89,9 @@ public:
         // (else the manifest's package), plus the flavors' and the build type's applicationIdSuffix. "" when unknown.
         QString applicationIdOf(const QString &variant) const;
         const BuildType *buildTypeOf(const QString &variant) const;
+        // `wanted` if the module has that variant, else its own first debug variant (a module without the flavors of the
+        // main one), else its first.
+        QString variantLike(const QString &wanted) const;
         // The namespace for names in the manifest: namespace, else the manifest's package.
         QString effectiveNamespace() const;
     };
@@ -103,6 +106,15 @@ public:
     const QList<Module> &modules() const { return m_modules; }
     // The module QODE shows in the status bar: the first application module, else the first one.
     const Module *mainModule() const;
+    // The application module named `wanted` (a Gradle path), else the main module if it is an application, else the
+    // first application module; null when there is none.
+    const Module *appModule(const QString &wanted) const;
+    // The deepest module whose folder holds `path` (the root project holds every file); null when none does.
+    const Module *moduleOf(const QString &path) const;
+    // AAPT's made-up location of a resource error, "<namespace>.<module>-<set>-<n>" + "/values/values.xml" + line, as the
+    // source file and line: merged values files through AGP's blame logs (build/intermediates/merged_res_blame_folder),
+    // a source set's files ("…-main-41:/layout/x.xml") under src/<set>/res. False when it cannot be found.
+    bool resourceSource(const QString &id, const QString &file, int line, QString *path, int *outLine) const;
     // The Android Gradle plugin version and where its number is written; empty when not found.
     const JvmTools::Found &agp() const { return m_agp; }
 

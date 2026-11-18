@@ -616,6 +616,7 @@ void MainWindow::createMenus()
     project->addAction(m_depUpdatesAct);
     project->addAction(m_jdkAct);
     project->addAction(m_androidSdkAct);
+    project->addAction(m_androidCheckAct);
     project->addSeparator();
     project->addAction(m_openProjectFolderAct);
     project->addAction(m_closeProjectAct);

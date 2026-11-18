@@ -750,13 +750,18 @@ void MainWindow::updateJvmStatus()
     const JdkScanner::Needs needs = JdkScanner::needsOf(root, jdks, chosen);
     const bool toolchainMissing = needs.toolchainMissing;
     const JdkScanner::Jdk used = chosen.isEmpty() ? JdkScanner::defaultJdk(jdks) : JdkScanner::fromHome(chosen);
+    // The JDK Gradle's daemon runs on: the project / system one, or the one daemon JVM criteria name.
+    const JdkScanner::Jdk daemon = needs.daemonJvmInstalled ? needs.runner : used;
     // The JDK of terminal builds cannot run the project's Gradle (Gradle 8.7 on JDK 25).
-    const bool gradleBlocked = needs.isGradle && !needs.gradle.isEmpty() && (!used.isValid() || !JvmTools::gradleRunsOn(needs.gradle, used.major));
+    const bool gradleBlocked = needs.isGradle && !needs.gradle.isEmpty() && (!daemon.isValid() || !JvmTools::gradleRunsOn(needs.gradle, daemon.major));
     QString javaText = v.java.isEmpty() ? (used.isValid() ? QStringLiteral("JDK %1").arg(used.major) : tr("JDK")) : QStringLiteral("Java %1").arg(v.java.value);
     QStringList tip;
     if (!v.java.isEmpty())
         tip << (v.toolchain > 0 ? tr("Toolchain %1, declared in %2").arg(v.java.value, where(v.java)) : tr("Java target %1, declared in %2").arg(v.java.value, where(v.java)));
     tip << (used.isValid() ? tr("%1 JDK: %2 (%3)").arg(chosen.isEmpty() ? tr("System") : tr("Project"), used.label(), used.home) : tr("No JDK found"));
+    if (needs.daemonJava > 0)
+        tip << (needs.daemonJvmInstalled ? tr("Gradle's daemon: JDK %1 (%2), from gradle/gradle-daemon-jvm.properties").arg(needs.runner.label(), needs.runner.home)
+                                         : tr("gradle/gradle-daemon-jvm.properties asks for JDK %1 (Gradle downloads it)").arg(needs.daemonJava));
     if (toolchainMissing)
         tip << tr("No Java %1 toolchain is installed: Gradle will fail to compile.").arg(v.toolchain);
     if (gradleBlocked) {
@@ -766,9 +771,9 @@ void MainWindow::updateJvmStatus()
             tip << tr("No installed JDK runs it, so the Kotlin / Java servers cannot read the project either.");
     }
     // The Android Gradle plugin needs a newer JDK than Gradle itself (AGP 8 and 9: Java 17).
-    const bool agpBlocked = used.isValid() && needs.agpJava > 0 && used.major < needs.agpJava;
+    const bool agpBlocked = daemon.isValid() && needs.agpJava > 0 && daemon.major < needs.agpJava;
     if (agpBlocked)
-        tip << tr("The Android Gradle plugin %1 needs Java %2 or newer to run: builds fail on JDK %3.").arg(needs.agp).arg(needs.agpJava).arg(used.major);
+        tip << tr("The Android Gradle plugin %1 needs Java %2 or newer to run: builds fail on JDK %3.").arg(needs.agp).arg(needs.agpJava).arg(daemon.major);
     const bool warn = toolchainMissing || gradleBlocked || agpBlocked;
     if (warn)
         javaText = QStringLiteral("⚠ ") + javaText;
@@ -782,7 +787,7 @@ void MainWindow::updateJvmStatus()
     m_buildToolBtn->setText(QStringLiteral("%1 %2").arg(v.maven ? QStringLiteral("Maven") : QStringLiteral("Gradle"), v.build.value));
     m_buildToolBtn->setIcon(Icons::tinted(v.maven ? QStringLiteral(":/new-icons/apachemaven.svg") : QStringLiteral(":/new-icons/gradle.svg"), t.number));
     m_buildToolBtn->setToolTip(tr("Wrapper version, declared in %1 (click to open)").arg(where(v.build)));
-    updateAndroidStatus(root, v.maven ? QString() : v.build.value, used.isValid() ? used.major : 0, v.kotlin.value);
+    updateAndroidStatus(root, v.maven ? QString() : v.build.value, daemon.isValid() ? daemon.major : 0, v.kotlin.value);
     m_jvmStatus->show();
     if (m_gradle)
         m_gradle->updateWrapper();

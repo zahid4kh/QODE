@@ -40,6 +40,11 @@ struct Needs {
     QString agp;               // the Android Gradle plugin's version, "" when not an Android build (AndroidProject)
     int agpJava = 0;           // the Java it needs to run (Agp::minJava), 0 = no Android build; runner honours it
     QList<int> downloads;      // Java versions to download that fix it (the toolchain first, since it often runs Gradle too)
+    // Gradle 8.8+'s daemon JVM criteria (gradle/gradle-daemon-jvm.properties, toolchainVersion=N): the daemon runs on
+    // JDK N whatever JAVA_HOME or the project JDK is, so `runner` is that JDK when one is installed (the servers' import
+    // then shares the daemon `gradlew` starts instead of starting a second one on another JDK). 0 = no criteria.
+    int daemonJava = 0;
+    bool daemonJvmInstalled = false; // a JDK `daemonJava` is installed (else Gradle downloads it on its first run)
     bool ok() const { return !isGradle || (runner.isValid() && !toolchainMissing); }
 };
 Needs needsOf(const QString &root, const QList<Jdk> &all, const QString &chosenHome);

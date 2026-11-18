@@ -158,7 +158,16 @@ void JdkDialog::updateWarning()
         return;
     }
     QStringList bad, good;
-    const JdkScanner::Jdk sel = m_chosen.isEmpty() ? JdkScanner::defaultJdk(m_jdks) : JdkScanner::fromHome(m_chosen);
+    // With daemon JVM criteria Gradle's daemon runs on the JDK they name, not on the one chosen here.
+    const JdkScanner::Jdk sel = n.daemonJvmInstalled ? n.runner
+                                : m_chosen.isEmpty() ? JdkScanner::defaultJdk(m_jdks) : JdkScanner::fromHome(m_chosen);
+    if (n.daemonJava > 0)
+        good << (n.daemonJvmInstalled ? tr("✓ Gradle's daemon runs on JDK %1 (%2), as gradle/gradle-daemon-jvm.properties asks; the "
+                                           "language servers use the same one, so they share its daemon.")
+                                            .arg(n.daemonJava).arg(n.runner.label())
+                                      : tr("gradle/gradle-daemon-jvm.properties asks for JDK %1 to run Gradle's daemon; it is not "
+                                           "installed, so Gradle downloads it on its first run.")
+                                            .arg(n.daemonJava));
     if (!n.gradle.isEmpty()) {
         const int min = JvmTools::gradleMinJava(n.gradle), max = JvmTools::gradleMaxJava(n.gradle);
         const QString range = max > 0 ? tr("Java %1 to %2").arg(min).arg(max) : tr("Java %1 and newer").arg(min);

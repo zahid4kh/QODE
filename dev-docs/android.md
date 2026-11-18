@@ -201,7 +201,7 @@ for the chosen application module (`AndroidProject::appModule`; it compiles the 
 **The server's false errors** (`MainWindow::hideAndroidDiagnostic`, installed with `LspManager::setDiagnosticFilter`; only the Kotlin server's diagnostics in `.kt` files of Android modules, `inAndroidModule` cached per path until a build file is saved):
 
 - "Unresolved reference 'R'" (not qualified, so `foo.R` stays) and "Unresolved reference 'x'" right after `R.<type>.` (not `android.R.`): the server's R class is missing or old. The build check reports the real ones.
-- "Function name 'X' should start with a lowercase letter" when `@Composable` is on the function's line or among the annotations / comments right above it.
+- "Function name 'X' should start with a lowercase letter" when `@Composable` is on the function's line or above it (other annotations, their arguments over several lines and comments may sit between; the previous declaration ends the search). Composables start with a capital letter.
 
 **R and the server.** The server reads `R.jar` only when it imports the build, and keeps its contents in its own index from then on. When the first check writes the R class for a project whose server started without one (and the filter hid an unresolved R), QODE restarts the Kotlin server once (`restartKotlinForResources`; tried: R and `R.string.app_name` resolve after it). Later changes to the resources do not reach the server, restarted or not (see lsp.md): completion and navigation do not know resources added since, the filter hides their "unresolved" errors and the build check reports a real typo.
 

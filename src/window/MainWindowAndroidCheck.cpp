@@ -312,15 +312,17 @@ bool MainWindow::hideAndroidDiagnostic(const QString &path, const LspDiagnostic 
         }
         return false;
     }
-    // Composable functions are named like classes (Android's own Compose guidelines); the server's naming check does
-    // not know that. The annotation may sit on the line itself or on the lines above, among other annotations.
+    // Composable functions start with a capital letter (Compose's naming rule); the server's generic Kotlin naming check
+    // does not know that. @Composable may sit on the function's line or above it, among other annotations, comments
+    // and annotation arguments spread over several lines; the previous declaration (a line ending a block or
+    // statement, or another fun) ends the search.
     if (d.message.startsWith(QLatin1String("Function name '")) && d.message.contains(QLatin1String("should start with a lowercase letter"))) {
-        for (int line = d.startLine, seen = 0; line >= 0 && seen < 12; --line, ++seen) {
+        for (int line = d.startLine, seen = 0; line >= 0 && seen < 20; --line, ++seen) {
             const QString text = lineOf(m_editors, path, line).trimmed();
             if (text.contains(QLatin1String("@Composable")))
                 return true;
-            if (line < d.startLine && !text.isEmpty() && !text.startsWith(QLatin1Char('@')) && !text.startsWith(QLatin1String("//"))
-                && !text.startsWith(QLatin1String("/*")) && !text.startsWith(QLatin1Char('*')) && !text.endsWith(QLatin1Char(')')))
+            if (line < d.startLine
+                && (text.endsWith(QLatin1Char('}')) || text.endsWith(QLatin1Char(';')) || text.contains(QLatin1String("fun "))))
                 break;
         }
     }

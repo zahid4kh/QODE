@@ -112,6 +112,7 @@ SOURCES += \
     src/agent/AgentToolsPreview.cpp \
     src/agent/AgentToolsHttp.cpp \
     src/agent/AgentToolsDebug.cpp \
+    src/agent/AgentToolsAndroid.cpp \
     src/agent/CodeChunks.cpp \
     src/agent/CodeIndex.cpp \
     src/agent/AgentTurnView.cpp \
@@ -335,6 +336,7 @@ SOURCES += \
     src/window/MainWindowIdeServers.cpp \
     src/window/MainWindowIdePreview.cpp \
     src/window/MainWindowIdeDebug.cpp \
+    src/window/MainWindowIdeAndroid.cpp \
     src/window/MainWindowHttp.cpp
 
 HEADERS += \

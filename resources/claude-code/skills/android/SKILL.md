@@ -1,0 +1,19 @@
+---
+name: android
+description: Build, check, run and look at an Android app with QODE's tools (compile check, run on a device or emulator, screenshot, logcat). Use after changing an Android app's code or resources, or when it crashes or shows the wrong thing.
+---
+
+# Android app in QODE
+
+QODE builds the app with Gradle and puts it on a device with adb. Use its tools, not `gradlew` / `adb` in Bash: a second Gradle build waits for QODE's, and QODE's Logcat panel, Problems and live reload only follow its own runs.
+
+1. **Compile.** After editing, `mcp__qode__android_check`: it compiles Kotlin, Java, Compose, resources and the manifest as the build does (seconds when Gradle is warm) and lists the errors. Fix them and check again. The Kotlin language server does not know new resources or R and misreads some Compose code: where it disagrees with `android_check`, `android_check` is right.
+2. **Run.** `mcp__qode__android_run` builds, installs and starts the app on the device in use and waits. It answers with the build errors, or with the app's warnings and errors from its first seconds and whether it crashed. The user approves each run.
+   - `mcp__qode__android_status` lists the devices and the emulators that can start. Pass `device` (a serial or an emulator name) to use another one; a stopped emulator is started (it takes a minute or two).
+   - With live reload on (the status says so), every saved change rebuilds and restarts the app by itself: after more edits, `android_check` reports that build's result, so you need no second run.
+   - `action: "restart"` starts the installed app again without a build; `action: "stop"` stops it.
+3. **Look.** `mcp__qode__android_screenshot` shows the device's screen. Check that the change shows as intended before you answer.
+4. **Crashes and logs.** `mcp__qode__logcat` returns the app's newest log entries (the app's only, level I and up by default). Queries: `is:crash`, `level:E`, `tag:MyTag`, `message:"text"`, `-tag:Noise`, plain words. A crash's stack trace names the file and line: read that code, fix it, check, run again.
+5. **Lint** when asked for a review or before a release: `android_check` with `lint: true` (slow); its findings also go to `mcp__qode__get_problems`.
+
+Tell the user what changed on the device, not the tool calls you made.

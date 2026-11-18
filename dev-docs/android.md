@@ -276,6 +276,10 @@ The theme is the first `@Composable fun <X>Theme(` in a `*Theme*.kt` below `src/
 
 Tried on the Pixel 9 emulator (API 37) with Android Studio's Empty Activity project: the add-ui-tooling question and the catalog line it wrote, Run Preview of a plain preview and of one with a parameter provider (PreviewActivity's Next button cycles the values), live reload relaunching the preview after a change, the three kinds (they compile with `compileDebugKotlin`) and the manifest entry. Debug on a preview was not tried (the same path as Debug with other extras).
 
+## QODE chat and Claude Code
+
+The chat's tool group `android` (declared only where the Android bar shows, so other projects pay nothing for it) and the same five tools on QODE's MCP server for Claude Code: `android_status`, `android_run` (run / stop / restart, a device or emulator, a variant; waits and answers with the build errors or the app's first log lines and whether it crashed), `android_check` (the build check now, or lint), `logcat` (the panel's query syntax) and `android_screenshot` (scaled to 1000 pixels). Details in [agent.md](agent.md). Claude Code also gets a paragraph in the server's instructions and the `qode:android` skill ([claude-code.md](claude-code.md)). `get_problems` already carried the build check's, Run's and lint's problems (Phase 7 / 8), so there is no separate lint-results tool.
+
 ## SDK dialog and status bar
 
 **Project > Android SDK…** (`android/AndroidSdkDialog`, not modal):
@@ -358,4 +362,5 @@ Checked on Linux: the template was instantiated with minSdk 26 / 24 / 33, with a
 - **Build check:** `gradlew.bat` through `Platform::setCommand`, stopped with `ProcessTree::stop` / `kill`; the resource blame paths are read with `/` separators from AGP's JSON (on Windows AGP writes them with `\\`: not tried). The Kotlin server index folder is `%LOCALAPPDATA%\JetBrains\IntelliJServer` by assumption, not checked.
 - **Compose helpers:** the preview names go to the device shell in single quotes through the deploy task's `ProcessBuilder` (no cmd in between); Gradle receives them as `-P` values, which on Windows pass through `gradlew.bat` (a function name in backticks with spaces would need quoting there: not tried).
 - **Resources and manifest:** paths are compared with '/' separators (`res` folder test, `src/<set>/res` icon); the SDK platform's data files are the same on both OSes. Not tried on Windows.
+- **Chat tools:** the screenshot reads adb's PNG from stdout (`exec-out` is binary-safe on both); the tools reuse Run, the check and lint, so what differs per OS there differs here too. Tried on Linux only.
 - **Not yet tried on Windows:** the Android bar, devices, `track-devices`, emulators and the device actions, live reload, the Logcat panel, Run / Debug / Stop / Restart on a device, Android test lenses, the Android run configurations, SDK discovery, the inventory, the SDK dialog (sdkmanager through cmd / PowerShell), the Command-line Tools download, the `ANDROID_HOME` export and the template build.

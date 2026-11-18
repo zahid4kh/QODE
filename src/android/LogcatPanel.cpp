@@ -193,6 +193,48 @@ bool LogcatView::shows(const Logcat::Entry &e) const
     return m_query.matches(e, c);
 }
 
+QStringList LogcatView::recent(const QString &query, int max, qint64 afterSeq, QString *error) const
+{
+    const LogcatQuery q = LogcatQuery::parse(query.trimmed().isEmpty() ? QStringLiteral("level:I") : query);
+    if (!q.error().isEmpty()) {
+        if (error)
+            *error = q.error();
+        return {};
+    }
+    QStringList out;
+    for (int i = int(m_all.size()) - 1; i >= 0 && out.size() < max; --i) {
+        const Logcat::Entry &e = m_all.at(i);
+        if (e.seq <= afterSeq)
+            break;
+        if (e.level == QLatin1Char(' '))
+            continue;
+        LogcatQuery::Context c;
+        c.app = isApp(e);
+        if (!q.hasPackage() && !c.app)
+            continue;
+        c.process = m_processes.value(e.pid);
+        c.crash = isCrash(e);
+        c.anr = isAnr(e);
+        if (!q.matches(e, c))
+            continue;
+        // A stack trace keeps its first frames: the cause is at the top (and in "Caused by", kept too).
+        QStringList lines = e.message.split(QLatin1Char('\n'));
+        if (lines.size() > 25) {
+            QStringList kept = lines.mid(0, 20);
+            int dropped = 0;
+            for (int n = 20; n < lines.size(); ++n)
+                if (lines.at(n).trimmed().startsWith(QLatin1String("Caused by")))
+                    kept << lines.at(n);
+                else
+                    ++dropped;
+            kept << QStringLiteral("\t…%1 more lines").arg(dropped);
+            lines = kept;
+        }
+        out.prepend(QStringLiteral("%1 %2 %3: %4").arg(e.time, QString(e.level), e.tag, lines.join(QLatin1Char('\n'))));
+    }
+    return out;
+}
+
 QString LogcatView::crashSummary(const QString &message)
 {
     // FATAL EXCEPTION: main / Process: com.example.app, PID: 1234 / java.lang.IllegalStateException: boom / \tat …

@@ -96,6 +96,21 @@ QObject *MainWindow::androidLintSource() const
     return m_lint;
 }
 
+bool MainWindow::androidLintRunning() const
+{
+    return m_lint && m_lint->expecting;
+}
+
+QList<BuildProblem> MainWindow::androidLintProblems() const
+{
+    QList<BuildProblem> left;
+    if (m_lint)
+        for (int n = 0; n < m_lint->problems.size(); ++n)
+            if (!m_lint->handled.contains(n))
+                left << m_lint->problems.at(n);
+    return left;
+}
+
 void MainWindow::setupAndroidLint()
 {
     m_lint = new AndroidLintState(this);

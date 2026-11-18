@@ -49,6 +49,12 @@ public:
     void jumpToEnd();
     QString shownText() const { return toPlainText(); }
     bool hasCrash() const;                // the app's last crash is still in the log
+    // For the chat's logcat tool: the newest `max` entries `query` keeps, oldest first, as "HH:mm:ss.zzz L tag: message"
+    // (long messages cut). Only the app's lines unless the query names a package; an empty query keeps level I and up.
+    // `afterSeq`: only entries logged after that one (lastSeq() at some moment).
+    QStringList recent(const QString &query, int max, qint64 afterSeq, QString *error) const;
+    qint64 lastSeq() const { return m_seq; }
+    bool crashedAfter(qint64 seq) const { return m_lastCrash > seq; }
 
     // "java.lang.IllegalStateException: boom" out of a FATAL EXCEPTION message; "" when there is none.
     static QString crashSummary(const QString &message);

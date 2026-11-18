@@ -35,7 +35,9 @@ const QStringList &QodeMcp::exposed()
         "preview_status", "preview_screenshot", "preview_console", "preview_set_viewport", "preview_navigate", "preview_click",
         "preview_type", "preview_eval",
         // group "jvm_debug"
-        "debug_breakpoints", "debug_start", "debug_state", "debug_step", "debug_evaluate", "debug_stop"};
+        "debug_breakpoints", "debug_start", "debug_state", "debug_step", "debug_evaluate", "debug_stop",
+        // group "android"
+        "android_status", "android_run", "android_check", "logcat", "android_screenshot"};
     return names;
 }
 
@@ -238,6 +240,13 @@ QString QodeMcp::instructions() const
             "file with a main function, a Kotlin script, or the Gradle / Maven project; it builds, runs in QODE's terminal and "
             "answers at the first stop with the frames and variables), then debug_state, debug_step and debug_evaluate. "
             "debug_stop when done and remove the breakpoints you added. terminal_output shows what the program printed.");
+    if (m_groups.contains(QLatin1String("android")))
+        text += QStringLiteral(
+            "\n- Android app: QODE builds, installs and runs it. After editing, call android_check (compiles it as the build does; "
+            "QODE's own check only runs when a file is saved in its editor, not for files you write). The Kotlin language server "
+            "does not know new resources or R: trust android_check there. android_run builds and starts the app on the device in "
+            "use (never gradlew installDebug / adb install with Bash), android_screenshot shows its screen, logcat its log "
+            "(is:crash for a crash). The qode:android skill has the workflow.");
     return text;
 }
 

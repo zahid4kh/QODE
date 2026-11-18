@@ -313,9 +313,10 @@ private:
     bool androidAvailable() const; // an Android app module in the project: the Android bar replaces Run / Debug
     bool androidOwns(const QString &file) const; // F5 means install and start the app
     // The app module, variant, application id, launcher activity and (with needDevice) the device for Run / Debug /
-    // Stop; calls `then` once the device list is known, or says in the status bar why there is none.
-    // `module`: that app module instead of the one chosen in the bar.
-    void withAndroidTarget(bool needDevice, const std::function<void(const AndroidTarget &)> &then, const QString &module = QString());
+    // Stop; calls `then` once the device list is known, or says in the status bar why there is none (and calls `failed`
+    // with it; then no device menu pops up). `module`: that app module instead of the one chosen in the bar.
+    void withAndroidTarget(bool needDevice, const std::function<void(const AndroidTarget &)> &then, const QString &module = QString(),
+                           const std::function<void(const QString &)> &failed = {});
     void runAndroid();
     void debugAndroid();
     void stopAndroid();
@@ -565,6 +566,28 @@ private:
     QJsonObject idePreviewStatus() const;
     QJsonObject idePreviewAction(const QString &action, const QJsonObject &args);
     int m_previewConsoleRead = 0; // the serial of the last console entry preview_console returned
+    // The chat's Android tools (group "android"; MainWindowIdeAndroid.cpp): status, choosing a device / variant, Run /
+    // Stop / Restart and its state, the build check and lint, the log, a screenshot. Long waits happen in AgentTools.
+    QJsonObject ideAndroid(const QString &action, const QJsonObject &args);
+    QJsonObject ideAndroidStatus() const;
+    QJsonObject ideAndroidSelect(const QString &device, const QString &variant);
+    QJsonObject ideAndroidRunState(const QJsonObject &args) const;
+    QJsonObject ideAndroidScreenshot();
+    struct AndroidAgent {
+        // The chat's last android_run: "" none, waiting (for a device), building, failed, started, installed, stopped,
+        // restarted, error.
+        QString run;
+        QString error;      // why it is "error"
+        QStringList tail;   // the last lines Run printed (for a failed build without parsed errors)
+        qint64 logSeq = -1; // the log's last entry when the app was started (its log lines since then)
+        bool checkWaited = false; // android_check started the check that runs
+        QString checkReason;      // Gradle's words when the last check could not compile at all
+        qint64 checkAsked = 0;    // when android_check asked during live reload (ms): the live build answers
+        qint64 buildStarted = 0;  // when Run's last build began (ms)
+        QString emulatorFailed;   // "<avd>\n<why>": the emulator android_run started did not come up
+    } m_androidAgent;
+    bool androidLintRunning() const; // QODE started lint and its report has not been read yet
+    QList<BuildProblem> androidLintProblems() const;
 
     // Git
     void createGitActions();

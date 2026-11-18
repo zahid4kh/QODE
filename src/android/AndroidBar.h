@@ -34,6 +34,7 @@ public:
     void setOutputs(const std::function<QStringList()> &list) { m_outputs = list; }
     void setDebugging(bool on); // Debug shows as checked while a session for the app runs
     void setAppRunning(bool on);  // the app has a process on the device: Stop and Restart show
+    bool appRunning() const { return m_appRunning; }
     void setRunActive(bool on);   // a Run / live reload build is going: Stop shows
     void setLive(bool on);        // the live reload switch
     bool isLive() const;

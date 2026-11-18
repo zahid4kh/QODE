@@ -229,6 +229,7 @@ void MainWindow::runAndroidCheck()
 
 void MainWindow::androidCheckFinished(bool compiled, bool failedToRun, const QString &reason)
 {
+    m_androidAgent.checkReason = failedToRun ? (reason.isEmpty() ? tr("Gradle failed before compiling") : reason) : QString();
     if (failedToRun) {
         if (!reason.isEmpty())
             statusBar()->showMessage(tr("Android build check could not compile: %1").arg(reason), 10000);

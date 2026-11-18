@@ -3,6 +3,7 @@
 // goes through the same QActions and functions as the menus, so the menus stay in sync. Paths arrive absolute and confined to
 // the project; an "error" key in the answer goes back to the model as a failure.
 #include "MainWindow.h"
+#include "android/AndroidBar.h"
 #include "android/AndroidCheck.h"
 #include "android/AndroidRunner.h"
 #include "platform/Platform.h"
@@ -168,6 +169,8 @@ QJsonObject MainWindow::ideAction(const QString &action, const QJsonObject &args
         return ideTerminalOutput(args.value("tab").toInt(), args.value("lines").toInt(60));
     if (action == QLatin1String("tool_groups"))
         return ideToolGroups();
+    if (action.startsWith(QLatin1String("android_")) || action == QLatin1String("logcat"))
+        return ideAndroid(action, args);
     if (action == QLatin1String("problems"))
         return ideProblems(args.value("path").toString());
     if (action == QLatin1String("summary"))
@@ -301,6 +304,15 @@ QJsonObject MainWindow::ideSummary()
         }
         lines << line + QStringLiteral(" (debug_state shows it)");
     }
+    if (androidAvailable() && (m_androidRunner->isRunning() || m_androidBar->appRunning())) {
+        const AndroidRunner::State st = m_androidRunner->state();
+        const QString run = st == AndroidRunner::State::Building     ? QStringLiteral(", building")
+                            : st == AndroidRunner::State::Installing ? QStringLiteral(", installing")
+                            : m_androidRunner->isLive()              ? QStringLiteral(", live reload on")
+                                                                     : QString();
+        lines << QStringLiteral("Android: %1 %2 on %3%4").arg(m_androidAppId, m_androidBar->appRunning() ? QStringLiteral("running") : QStringLiteral("not running"),
+                                                            androidDeviceSerial(), run);
+    }
     if (m_terminal->isRunning())
         for (const TerminalPanel::Pane &pane : m_terminal->panes())
             if (pane.terminal->commandRunning()) {
@@ -312,7 +324,8 @@ QJsonObject MainWindow::ideSummary()
 
 // The chat's tool groups this project offers (AgentTools::allGroups): the preview tools where the web preview has
 // something to show, the server tools where QODE runs a server, HTTP requests where there are .http files or a
-// Spring Boot / Ktor server, the debugger in Java / Kotlin projects. Core tools are always there.
+// Spring Boot / Ktor server, the debugger in Java / Kotlin projects, the Android tools where the Android bar shows (an
+// app module). Core tools are always there.
 QJsonObject MainWindow::ideToolGroups() const
 {
     const bool web = m_serverBar && m_serverBar->isAvailable();
@@ -337,6 +350,8 @@ QJsonObject MainWindow::ideToolGroups() const
         groups.append(QStringLiteral("http"));
     if (jvmFiles || (m_projects->hasProject() && JvmTools::isJvmBuild(m_projects->root())))
         groups.append(QStringLiteral("jvm_debug"));
+    if (androidAvailable())
+        groups.append(QStringLiteral("android"));
     return QJsonObject{{"groups", groups}};
 }
 

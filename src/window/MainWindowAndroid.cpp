@@ -463,6 +463,7 @@ void MainWindow::setupAndroidBar(QToolBar *tb)
     connect(m_androidEmulators, &AndroidEmulators::failed, this, [this](const QString &avd, const QString &message) {
         if (m_androidPendingAvd == avd)
             m_androidPendingAvd.clear();
+        m_androidAgent.emulatorFailed = avd + QLatin1Char('\n') + message;
         statusBar()->showMessage(tr("The %1 emulator did not start: %2 (its output: %3)")
                                      .arg(QString(avd).replace(QLatin1Char('_'), QLatin1Char(' ')), message,
                                           QDir::toNativeSeparators(AndroidEmulators::logFile(avd))),
@@ -667,15 +668,22 @@ QString MainWindow::withAndroidDevice(const QString &command) const
     return out;
 }
 
-void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(const AndroidTarget &)> &then, const QString &module)
+void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(const AndroidTarget &)> &then, const QString &module,
+                                   const std::function<void(const QString &)> &failed)
 {
+    // Why nothing runs: the status bar says it, and a caller that asks (the chat's tools) gets it too.
+    auto fail = [this, failed](const QString &why, int ms) {
+        statusBar()->showMessage(why, ms);
+        if (failed)
+            failed(why);
+    };
     if (!m_projects->hasProject())
         return;
     const QString root = m_projects->root();
     const AndroidProject p = AndroidProject::detect(root);
     const AndroidProject::Module *m = module.isEmpty() ? chosenAppModule(p) : p.appModule(module);
     if (!m) {
-        statusBar()->showMessage(tr("No Android application module in this project"), 6000);
+        fail(tr("No Android application module in this project"), 6000);
         return;
     }
     AndroidTarget t;
@@ -691,7 +699,7 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
     t.gradle = gradleOf(root);
     t.adb = AndroidSdk::tool(AndroidSdk::root(root), QStringLiteral("adb"));
     if (t.appId.isEmpty()) {
-        statusBar()->showMessage(tr("No application id found for %1 (%2): set applicationId or namespace in its build file").arg(t.module, t.variant), 8000);
+        fail(tr("No application id found for %1 (%2): set applicationId or namespace in its build file").arg(t.module, t.variant), 8000);
         return;
     }
     if (!needDevice) {
@@ -699,43 +707,44 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
         return;
     }
     if (t.adb.isEmpty()) {
-        statusBar()->showMessage(tr("adb not found in the Android SDK: install Platform-Tools (Project > Android SDK…)"), 8000);
+        fail(tr("adb not found in the Android SDK: install Platform-Tools (Project > Android SDK…)"), 8000);
         return;
     }
     m_androidDevices->setAdb(t.adb);
-    m_androidDevices->whenListed([this, t, then, module]() mutable {
+    m_androidDevices->whenListed([this, t, then, module, failed, fail]() mutable {
         const QString chosen = SettingsManager::instance().androidDevice();
         const QList<AndroidDevices::Device> online = m_androidDevices->online();
         const AndroidDevices::Device *d = chosen.isEmpty() ? nullptr : m_androidDevices->find(chosen);
         if (!m_androidDevices->error().isEmpty()) {
-            statusBar()->showMessage(m_androidDevices->error(), 8000);
+            fail(m_androidDevices->error(), 8000);
             return;
         }
         if (d && (d->booting || (d->emulator && d->state == QLatin1String("offline")))) {
             // An emulator that just came up (or a phone after a reboot): installing fails until Android has started.
             statusBar()->showMessage(tr("Waiting for %1 to finish starting…").arg(d->label()), 180000);
-            m_androidDevices->whenBooted(d->serial, [this, then, module] {
+            m_androidDevices->whenBooted(d->serial, [this, then, module, failed] {
                 statusBar()->clearMessage();
-                withAndroidTarget(true, then, module);
+                withAndroidTarget(true, then, module, failed);
             });
             return;
         }
         if (d && !d->online()) {
-            statusBar()->showMessage(d->state == QLatin1String("unauthorized")
-                                         ? tr("%1: allow USB debugging on the device (unlock it and accept the prompt)").arg(d->label())
-                                         : tr("%1 is not ready (%2)").arg(d->label(), d->detail),
-                                     8000);
+            fail(d->state == QLatin1String("unauthorized") ? tr("%1: allow USB debugging on the device (unlock it and accept the prompt)").arg(d->label())
+                                                           : tr("%1 is not ready (%2)").arg(d->label(), d->detail),
+                 8000);
             return;
         }
         if (!d && !chosen.isEmpty()) {
-            statusBar()->showMessage(tr("%1 is not connected: connect it or choose another device").arg(chosen), 8000);
-            m_androidBar->showDeviceMenu();
+            fail(tr("%1 is not connected: connect it or choose another device").arg(chosen), 8000);
+            if (!failed)
+                m_androidBar->showDeviceMenu();
             return;
         }
         if (!d) {
             if (online.size() > 1) {
-                statusBar()->showMessage(tr("Several devices are connected: choose the one to use"), 6000);
-                m_androidBar->showDeviceMenu();
+                fail(tr("Several devices are connected: choose the one to use"), 6000);
+                if (!failed)
+                    m_androidBar->showDeviceMenu();
                 return;
             }
             if (online.isEmpty()) {
@@ -745,16 +754,16 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
                         why = tr("%1: allow USB debugging on the device (unlock it and accept the prompt)").arg(x.label());
                     else if (x.state == QLatin1String("no permissions"))
                         why = tr("%1: this user may not open the device (%2)").arg(x.label(), x.detail);
-                statusBar()->showMessage(why, 10000);
+                fail(why, 10000);
                 return;
             }
             d = m_androidDevices->find(online.first().serial);
         }
         if (d->booting) {
             statusBar()->showMessage(tr("Waiting for %1 to finish starting…").arg(d->label()), 180000);
-            m_androidDevices->whenBooted(d->serial, [this, then, module] {
+            m_androidDevices->whenBooted(d->serial, [this, then, module, failed] {
                 statusBar()->clearMessage();
-                withAndroidTarget(true, then, module);
+                withAndroidTarget(true, then, module, failed);
             });
             return;
         }
@@ -917,6 +926,41 @@ void MainWindow::setupAndroidRunner()
     };
     connect(m_androidRunner, &AndroidRunner::stateChanged, this, state);
     connect(m_androidRunner, &AndroidRunner::finished, this, state);
+
+    // The chat's android_run follows the run it started, and each later one (ideAndroidRunState).
+    connect(m_androidRunner, &AndroidRunner::line, this, [this](const QString &line) {
+        m_androidAgent.tail << line;
+        if (m_androidAgent.tail.size() > 40)
+            m_androidAgent.tail.removeFirst();
+    });
+    connect(m_androidRunner, &AndroidRunner::buildStarted, this, [this] {
+        m_androidAgent.tail.clear();
+        m_androidAgent.buildStarted = QDateTime::currentMSecsSinceEpoch();
+        if (!m_androidAgent.run.isEmpty())
+            m_androidAgent.run = QStringLiteral("building");
+    });
+    connect(m_androidRunner, &AndroidRunner::buildFinished, this, [this](bool failed) {
+        if (failed && !m_androidAgent.run.isEmpty())
+            m_androidAgent.run = QStringLiteral("failed");
+    });
+    connect(m_androidRunner, &AndroidRunner::appStarted, this, [this] {
+        if (m_androidAgent.run.isEmpty())
+            return;
+        m_androidAgent.run = QStringLiteral("started");
+        m_androidAgent.logSeq = logcatPanel()->logcat()->lastSeq();
+    });
+    auto installedOnly = [this] {
+        // Without a launcher activity the run ends (or live reload waits) after the install.
+        if (m_androidAgent.run == QLatin1String("building") && m_androidRunner->options().component.isEmpty()
+            && (!m_androidRunner->isRunning() || m_androidRunner->state() == AndroidRunner::State::Watching))
+            m_androidAgent.run = QStringLiteral("installed");
+    };
+    connect(m_androidRunner, &AndroidRunner::stateChanged, this, installedOnly);
+    connect(m_androidRunner, &AndroidRunner::finished, this, [this, installedOnly] {
+        installedOnly();
+        if (m_androidAgent.run == QLatin1String("building"))
+            m_androidAgent.run = QStringLiteral("failed"); // ended before the app started (stopped)
+    });
 }
 
 void MainWindow::pollAndroidApp()

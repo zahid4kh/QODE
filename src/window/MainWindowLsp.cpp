@@ -349,6 +349,10 @@ void MainWindow::goToDefinition(CodeEditor *editor, int line, int column, LspMan
     for (Document *d : m_editors->documents())
         if (m_editors->editorFor(d) == editor)
             doc = d;
+    // R.string.x / @string/x and the manifest's class names: QODE reads the resources itself (kotlin-lsp only knows the R
+    // class of its last import, and no server reads resource XML).
+    if (doc && what == LspManager::Navigate::Definition && androidResourceDefinition(editor, doc->filePath(), line, column))
+        return;
     if (!doc || !m_lsp->isServed(doc)) {
         statusBar()->showMessage(what == LspManager::Navigate::TypeDefinition ? tr("Go to Type Definition needs a running language server for this file")
                                  : what == LspManager::Navigate::Implementation ? tr("Go to Implementation needs a running language server for this file")
@@ -788,6 +792,8 @@ void MainWindow::showLspLog(const QString &serverId)
 void MainWindow::requestColors(Document *doc, CodeEditor *editor)
 {
     // Throttle: a server that knows no colours answers nothing, and every status change asks again.
+    if (androidColors(doc, editor)) // resource XML and Compose code in an Android module: QODE's own swatches
+        return;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (!m_lsp->isServed(doc) || (!editor->hasColorSwatches() && now - m_colorAsked.value(doc, 0) < 2500))
         return;
@@ -815,6 +821,8 @@ void MainWindow::requestColors(Document *doc, CodeEditor *editor)
 // Click on a swatch: pick a new colour and write it back in the notation the text already uses.
 void MainWindow::pickColor(Document *doc, CodeEditor *editor, int index)
 {
+    if (androidPickColor(editor, index))
+        return;
     const QVector<LspColor> data = m_colorData.value(editor);
     const QTextCursor range = editor->swatchRange(index);
     if (index < 0 || index >= data.size() || range.isNull())

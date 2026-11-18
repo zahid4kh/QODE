@@ -35,7 +35,7 @@ QVariant ProjectModel::data(const QModelIndex &index, int role) const
         // because the model is queried on the GUI thread.
         if (auto *fs = qobject_cast<QFileSystemModel *>(sourceModel())) {
             const QModelIndex src = mapToSource(index);
-            return fs->isDir(src) ? FileIcons::folder() : FileIcons::forFile(fs->fileName(src));
+            return fs->isDir(src) ? FileIcons::forFolder(fs->filePath(src)) : FileIcons::forFile(fs->fileName(src));
         }
     }
     if (role == PathRole || role == Qt::ToolTipRole) {

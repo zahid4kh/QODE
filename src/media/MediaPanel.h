@@ -31,7 +31,9 @@ public:
     void setProjectRoot(const QString &root);
     void openMedia(const QString &path);
     // Live preview of SVG source text (which may differ from the file on disk). Keeps the zoom between updates.
-    void previewSvg(const QString &path, const QString &text);
+    // `format` names what the file is when the SVG was made from it (an Android vector drawable); `why` is shown instead
+    // of the picture when that conversion failed.
+    void previewSvg(const QString &path, const QString &text, const QString &format = QString(), const QString &why = QString());
     void clear();
     QString currentPath() const { return m_path; }
 

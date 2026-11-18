@@ -369,7 +369,16 @@ void CodeEditor::showCompletions(const QVector<LspCompletionItem> &listed, bool 
     }
     m_completionIncomplete = incomplete;
     m_docCache.clear();
-    m_completion->setItems(local.isEmpty() ? items : local + items, snippets);
+    QVector<LspCompletionItem> merged = local;
+    if (!local.isEmpty()) { // a server item QODE lists too (kotlin-lsp's R fields from its last import) is shown once
+        QSet<QString> own;
+        for (const LspCompletionItem &it : local)
+            own.insert(it.label);
+        for (const LspCompletionItem &it : items)
+            if (!own.contains(it.label))
+                merged.append(it);
+    }
+    m_completion->setItems(local.isEmpty() ? items : merged, snippets);
     if (m_completion->setPrefix(prefix) == 0) {
         hideCompletion();
         return;
@@ -525,10 +534,15 @@ void CodeEditor::acceptCompletion()
     }
     const bool include = includeAt(cur);
     insertCompletion(item, anchor, cur);
-    if (include)
+    if (include) {
         finishInclude();
-    else
-        finishCompletion(item, mark);
+        return;
+    }
+    finishCompletion(item, mark);
+    // QODE's own item that is the first half of a path ("string/" after an XML "@"): the names come next.
+    const QString inserted = item.insertText.isEmpty() ? item.label : item.insertText;
+    if (!item.snippet && inserted.endsWith(QLatin1Char('/')) && !localCompletions().isEmpty())
+        scheduleCompletion(1, {});
 }
 
 // After an include path was completed: a folder goes on to its own entries, and a file name that brought its closer along

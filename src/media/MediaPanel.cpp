@@ -376,7 +376,7 @@ void MediaPanel::openMedia(const QString &pathIn)
     refreshInfo();
 }
 
-void MediaPanel::previewSvg(const QString &pathIn, const QString &text)
+void MediaPanel::previewSvg(const QString &pathIn, const QString &text, const QString &format, const QString &why)
 {
     const QString path = QFileInfo(pathIn).absoluteFilePath();
     const bool same = m_svgPreview && path == m_path;
@@ -385,6 +385,12 @@ void MediaPanel::previewSvg(const QString &pathIn, const QString &text)
         m_path = path;
         m_svgPreview = true;
         m_title->setText(tr("PREVIEW — %1").arg(QFileInfo(path).fileName()));
+    }
+    if (text.isEmpty() && !why.isEmpty()) {
+        m_extra.clear();
+        showMessage(tr("This file cannot be drawn.\n%1").arg(why));
+        refreshInfo();
+        return;
     }
     QByteArray data = text.toUtf8();
     QBuffer buf(&data);
@@ -411,7 +417,7 @@ void MediaPanel::previewSvg(const QString &pathIn, const QString &text)
     const QString ratio = aspectRatio(dim.width(), dim.height());
     if (!ratio.isEmpty())
         m_extra << tr("Aspect ratio") << ratio;
-    m_extra << tr("Format") << tr("SVG (vector)");
+    m_extra << tr("Format") << (format.isEmpty() ? tr("SVG (vector)") : format);
     m_image->setPixmap(QPixmap::fromImage(img), !same);
     m_stack->setCurrentWidget(m_image);
     refreshInfo();

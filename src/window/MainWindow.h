@@ -371,6 +371,13 @@ private:
     AndroidLintState *m_lint = nullptr;
     QAction *m_androidLintAct = nullptr;
     QAction *m_androidLintBaselineAct = nullptr;
+    // Android resources (MainWindowAndroidRes.cpp): R.<type>. / @<type>/ completion, Go to Definition of resources and
+    // the manifest's class names, colour swatches in resource XML and Compose code, vector drawable preview.
+    void wireAndroidResources(Document *doc, CodeEditor *ed);
+    bool androidResourceDefinition(CodeEditor *editor, const QString &path, int line, int column); // true: handled
+    bool androidColors(Document *doc, CodeEditor *editor);      // true: the swatches are QODE's own (no server asked)
+    bool androidPickColor(CodeEditor *editor, int index);       // true: handled
+    QString androidVectorSvg(const QString &path, const QString &text, QString *error) const;
     LogcatPanel *logcatPanel();
     void toggleLogcat();
     // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.

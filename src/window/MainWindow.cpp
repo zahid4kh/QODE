@@ -493,6 +493,7 @@ MainWindow::MainWindow(QWidget *parent)
                 return items;
             });
         }
+        wireAndroidResources(doc, ed); // after the providers above: it adds its completions to theirs
         if (JarSource::isLibraryPath(doc->filePath()))
             ed->setReadOnly(true); // library source unpacked by Go to Definition
         // Kotlin completions add their import (and insert the text) through a server command.

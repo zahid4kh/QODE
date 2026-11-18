@@ -3,6 +3,8 @@
 #include "filesystem/WatchGuard.h"
 #include "EditorManager.h"
 
+#include "android/AndroidResources.h"
+
 #include "CodeEditor.h"
 #include "CsvTable.h"
 #include "Breadcrumbs.h"
@@ -519,7 +521,11 @@ bool EditorManager::isTabular(const Document *doc)
 
 bool EditorManager::isPreviewable(const Document *doc)
 {
-    return doc && (doc->languageName() == QLatin1String("Markdown") || doc->filePath().endsWith(QLatin1String(".svg"), Qt::CaseInsensitive));
+    if (!doc)
+        return false;
+    const QString path = doc->filePath();
+    return doc->languageName() == QLatin1String("Markdown") || path.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive) ||
+           (path.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive) && AndroidResources::isVectorDrawable(path, doc->text()));
 }
 
 void EditorManager::updateCrumbs(Document *doc)

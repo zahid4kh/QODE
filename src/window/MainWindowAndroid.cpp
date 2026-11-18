@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+
 #include "android/AndroidAppDebug.h"
 #include "android/AndroidBar.h"
 #include "android/AndroidDevices.h"
@@ -14,6 +15,8 @@
 #include "dialogs/RunConfigDialog.h"
 #include "editor/Document.h"
 #include "editor/EditorManager.h"
+#include "explorer/FileIcons.h"
+#include "explorer/ProjectExplorer.h"
 #include "filesystem/FileManager.h"
 #include "gradle/GradleBuildView.h"
 #include "gradle/GradleEvents.h"
@@ -30,6 +33,7 @@
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
 
+#include <QAbstractItemView>
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -567,6 +571,12 @@ bool MainWindow::androidAvailable() const
 
 void MainWindow::updateAndroidBar(const QString &root)
 {
+    // AndroidManifest.xml and the res/ folders carry the Android robot in an Android project.
+    if (FileIcons::setAndroid(!root.isEmpty() && AndroidProject::detect(root).isValid())) {
+        for (QAbstractItemView *view : m_explorer->findChildren<QAbstractItemView *>())
+            view->viewport()->update();
+        m_editors->refreshTabIcons();
+    }
     if (!m_androidBar)
         return;
     const AndroidProject p = root.isEmpty() ? AndroidProject() : AndroidProject::detect(root);

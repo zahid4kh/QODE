@@ -13,7 +13,7 @@ namespace FileIcons {
 
 namespace {
 
-enum class Tint { Muted, Accent, Function, Type, Keyword, String, Number, Tag, Rename };
+enum class Tint { Muted, Accent, Function, Type, Keyword, String, Number, Tag, Rename, Android };
 
 struct Spec {
     const char *icon;
@@ -32,6 +32,7 @@ QColor colorFor(Tint t, const Theme &th)
     case Tint::Number: return th.number;
     case Tint::Tag: return th.tag;
     case Tint::Rename: return th.gitRenamed;
+    case Tint::Android: return th.brandAndroid;
     }
     return th.textMuted;
 }
@@ -153,8 +154,25 @@ QIcon makeKotlin(bool script, Cache &c)
 }
 
 ConfigBrand g_brand = ConfigBrand::Spring;
+bool g_android = false;
 
 } // namespace
+
+bool setAndroid(bool on)
+{
+    if (g_android == on)
+        return false;
+    g_android = on;
+    return true;
+}
+
+QIcon forFolder(const QString &path)
+{
+    // <module>/src/<set>/res
+    if (g_android && path.endsWith(QLatin1String("/res")) && path.section(QLatin1Char('/'), -3, -3) == QLatin1String("src"))
+        return make("android", Tint::Android, cache());
+    return folder();
+}
 
 bool setConfigBrand(ConfigBrand brand)
 {
@@ -169,6 +187,8 @@ QIcon forFile(const QString &fileName)
     static const Tables tables;
     Cache &c = cache();
     const QString lower = fileName.toLower();
+    if (g_android && lower == QLatin1String("androidmanifest.xml"))
+        return make("android", Tint::Android, c);
     auto n = tables.byName.constFind(lower);
     if (n != tables.byName.constEnd())
         return make(n->icon, n->tint, c);

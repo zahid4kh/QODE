@@ -108,6 +108,17 @@ public:
     // the word being typed. They are shown with the server's items and also make the file count as served for completion.
     using LocalCompletions = std::function<QVector<LspCompletionItem>(const QString &beforeWord)>;
     void setLocalCompletions(LocalCompletions provider) { m_localCompletions = std::move(provider); }
+    // Another provider next to the one set (Android resources in a Kotlin file that already completes @file: targets).
+    void addLocalCompletions(LocalCompletions provider)
+    {
+        if (!m_localCompletions) {
+            m_localCompletions = std::move(provider);
+            return;
+        }
+        m_localCompletions = [first = std::move(m_localCompletions), second = std::move(provider)](const QString &beforeWord) {
+            return first(beforeWord) + second(beforeWord);
+        };
+    }
     // C/C++: the folders an `#include` path is completed from when no language server serves the file ('<' or '"' opener).
     void setIncludeFolders(std::function<QStringList(QChar opener)> provider) { m_includeFolders = std::move(provider); }
     // Extra entries at the end of the context menu (Switch Header/Source ...); disabled ones are left out.

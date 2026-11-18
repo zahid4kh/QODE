@@ -726,7 +726,7 @@ void MainWindow::togglePreview()
 {
     Document *doc = m_editors->currentDocument();
     if (!EditorManager::isPreviewable(doc)) {
-        statusBar()->showMessage(tr("Preview is available for Markdown and SVG files"), 3000);
+        statusBar()->showMessage(tr("Preview is available for Markdown, SVG and vector drawable files"), 3000);
         return;
     }
     if (m_rightStack->parentWidget()->isVisible() && m_previewDoc == doc) {
@@ -760,11 +760,17 @@ void MainWindow::updatePreview()
         }
     } else {
         m_rightStack->setCurrentWidget(mediaPanel());
-        m_media->previewSvg(path, m_previewDoc->text());
+        if (path.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive)) { // an Android vector drawable, drawn as SVG
+            QString error;
+            const QString svg = androidVectorSvg(path, m_previewDoc->text(), &error);
+            m_media->previewSvg(path, svg, tr("Vector drawable"), error);
+        } else {
+            m_media->previewSvg(path, m_previewDoc->text());
+        }
     }
 }
 
-// An open preview follows the active tab when that is another Markdown / SVG file.
+// An open preview follows the active tab when that is another Markdown / SVG file or vector drawable.
 void MainWindow::followPreview()
 {
     if (!m_previewDoc || !m_rightStack->parentWidget()->isVisible())

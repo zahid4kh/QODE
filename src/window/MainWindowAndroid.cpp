@@ -72,6 +72,13 @@ void MainWindow::createAndroidActions()
     m_androidCheckAct->setToolTip(tr("After a save in an Android project, compile the app in the background and show its errors in the editor "
                                      "and Tasks > Problems (Kotlin, Java, resources, the manifest)"));
     m_androidCheckAct->setChecked(SettingsManager::instance().androidBuildCheck());
+    m_androidLintAct = new QAction(tr("Run Android Lint"), this);
+    m_androidLintAct->setEnabled(false);
+    m_androidLintAct->setToolTip(tr("Run Android lint on the app's variant in the terminal; its findings show in Tasks > Problems and the editor"));
+    Icons::bind(m_androidLintAct, QStringLiteral(":/new-icons/list-checks.svg"));
+    m_androidLintBaselineAct = new QAction(tr("Create Android Lint Baseline…"), this);
+    m_androidLintBaselineAct->setEnabled(false);
+    m_androidLintBaselineAct->setToolTip(tr("Record today's lint findings in lint-baseline.xml so lint reports only new ones"));
 }
 
 void MainWindow::showAndroidSdk()
@@ -486,6 +493,7 @@ void MainWindow::setupAndroidBar(QToolBar *tb)
     connect(m_androidBar, &AndroidBar::deviceChosen, this, &MainWindow::updateAndroidLogcat);
     setupAndroidRunner();
     setupAndroidCheck();
+    setupAndroidLint();
     // The project's own choices load after the bar first shows (the device, live reload).
     connect(&SettingsManager::instance(), &SettingsManager::projectSettingsChanged, this, [this] {
         m_androidBar->setDevice(SettingsManager::instance().androidDevice());
@@ -592,6 +600,10 @@ void MainWindow::updateAndroidBar(const QString &root)
         m_logcatAct->setEnabled(show);
     if (m_androidCheckAct)
         m_androidCheckAct->setEnabled(show);
+    if (m_androidLintAct) {
+        m_androidLintAct->setEnabled(show);
+        m_androidLintBaselineAct->setEnabled(show);
+    }
     if (!show && m_logcatPanel && rightPanelShows(m_logcatPanel))
         hideMedia();
     m_androidBarAct->setVisible(show);

@@ -232,13 +232,17 @@ QJsonObject MainWindow::ideProblems(const QString &path) const
     for (const auto &[from, b] : m_tasks->problemsBySource()) {
         if (!inScope(b.path))
             continue;
-        // Where it came from: the Android build check (a background compile after a save), Android Run's build, or a
-        // command in the terminal. All three are compiler output, not a language server's report.
+        // Where it came from: the Android build check (a background compile after a save), Android Run's build, Android
+        // lint, or a command in the terminal. None is a language server's report.
         const QString source = from && from == m_androidCheck    ? QStringLiteral("android build check")
                                : from && from == m_androidRunner ? QStringLiteral("android run")
+                               : from && from == androidLintSource() ? QStringLiteral("android lint")
                                                                  : QStringLiteral("terminal");
-        rows.append(QJsonObject{{"path", b.path}, {"line", b.line}, {"column", b.column}, {"severity", b.error ? 1 : 2},
-                                {"message", b.message}, {"source", source}, {"build", true}});
+        QJsonObject row{{"path", b.path}, {"line", b.line}, {"column", b.column}, {"severity", b.error ? 1 : 2},
+                        {"message", b.message}, {"source", source}, {"build", true}};
+        if (!b.code.isEmpty())
+            row.insert(QStringLiteral("code"), b.code);
+        rows.append(row);
     }
     QJsonArray open;
     for (const QString &p : m_editors->openFilePaths())

@@ -60,6 +60,7 @@ AndroidBar::AndroidBar(AndroidDevices *devices, AndroidEmulators *emulators, QWi
     m_state->setContentsMargins(4, 0, 4, 0);
     l->addWidget(m_state);
     m_state->hide();
+    m_lint = icon(QStringLiteral(":/new-icons/list-checks.svg"), tr("Android lint: check the variant's code and resources (findings in Problems)"));
     m_logcat = icon(QStringLiteral(":/new-icons/scroll-text.svg"), tr("Logcat: the app's log on the device (Ctrl+Alt+L)"));
     m_outputsBtn = icon(QStringLiteral(":/new-icons/package.svg"), tr("Built APK / AAB files of the variant"));
     m_outputsBtn->setPopupMode(QToolButton::InstantPopup);
@@ -78,6 +79,7 @@ AndroidBar::AndroidBar(AndroidDevices *devices, AndroidEmulators *emulators, QWi
         emit liveToggled(on);
     });
     connect(m_logcat, &QToolButton::clicked, this, &AndroidBar::logcatRequested);
+    connect(m_lint, &QToolButton::clicked, this, &AndroidBar::lintRequested);
     connect(m_deviceMenu, &QMenu::aboutToShow, this, [this] {
         m_devices->refresh();
         fillDeviceMenu();

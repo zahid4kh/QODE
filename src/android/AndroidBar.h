@@ -53,6 +53,7 @@ signals:
     void deviceActionRequested(AndroidBar::DeviceAction action, const QString &serial);
     void emulatorRequested(const QString &avd);
     void logcatRequested();
+    void lintRequested();
 
 private:
     void refresh();
@@ -69,7 +70,7 @@ private:
     QStringList m_modules, m_variants;
     std::function<QStringList()> m_outputs;
     bool m_appRunning = false, m_runActive = false;
-    QToolButton *m_moduleBtn, *m_variantBtn, *m_deviceBtn, *m_run, *m_debug, *m_live, *m_stop, *m_restart, *m_logcat, *m_outputsBtn;
+    QToolButton *m_moduleBtn, *m_variantBtn, *m_deviceBtn, *m_run, *m_debug, *m_live, *m_stop, *m_restart, *m_logcat, *m_lint, *m_outputsBtn;
     QLabel *m_state;
     QMenu *m_moduleMenu, *m_variantMenu, *m_deviceMenu, *m_outputsMenu, *m_emulatorMenu;
 };

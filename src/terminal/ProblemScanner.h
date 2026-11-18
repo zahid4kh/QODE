@@ -13,6 +13,8 @@ struct BuildProblem {
     int line = 0, column = 0; // 1-based; 0 when the output gives none (linker errors)
     bool error = true;        // else a warning
     QString message;
+    QString code;   // the check's id when the tool names one (Android lint's "UnusedResources")
+    QString detail; // more about it for the tooltip (lint's explanation)
 };
 
 // Reads a shell's raw output line by line (escape sequences removed) and picks out compiler diagnostics:

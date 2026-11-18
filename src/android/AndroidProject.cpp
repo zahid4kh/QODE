@@ -1386,3 +1386,32 @@ QString minForApi(const QString &api)
 }
 
 } // namespace Agp
+
+int AndroidProject::androidBlockEnd(const QString &text)
+{
+    static const QRegularExpression open(QStringLiteral(R"((?m)^\s*android\s*\{)"));
+    const QRegularExpressionMatch m = open.match(text);
+    if (!m.hasMatch())
+        return -1;
+    int depth = 0;
+    bool inString = false;
+    for (int i = int(m.capturedEnd()) - 1; i < text.size(); ++i) {
+        const QChar c = text.at(i);
+        if (inString) {
+            if (c == QLatin1Char('\\'))
+                ++i;
+            else if (c == QLatin1Char('"'))
+                inString = false;
+            continue;
+        }
+        if (c == QLatin1Char('"'))
+            inString = true;
+        else if (c == QLatin1Char('/') && i + 1 < text.size() && text.at(i + 1) == QLatin1Char('/'))
+            i = int(text.indexOf(QLatin1Char('\n'), i)) < 0 ? int(text.size()) : int(text.indexOf(QLatin1Char('\n'), i));
+        else if (c == QLatin1Char('{'))
+            ++depth;
+        else if (c == QLatin1Char('}') && --depth == 0)
+            return i;
+    }
+    return -1;
+}

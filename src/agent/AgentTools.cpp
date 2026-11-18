@@ -1880,7 +1880,8 @@ void AgentTools::registerAll()
                          "reported on, and compiler errors printed in QODE's terminal (source \"terminal\"), as the Tasks > Problems view "
                          "and the editor show them. In an Android project also the Android build check's errors (source \"android build "
                          "check\": QODE compiles the app in the background after each save, covering Kotlin, Java, resources and the manifest, "
-                         "files that are not open included) and those of the Android bar's Run (\"android run\"). The overview; "
+                         "files that are not open included), those of the Android bar's Run (\"android run\") and Android lint's findings after "
+                         "it was run (\"android lint\", the check's id as code). The overview; "
                          "get_diagnostics checks one file against its current text.",
          withEnum(makeSchema({{"path", "string", "Only this file or folder. Default: the whole project.", false},
                               {"severity", "string", "error, warning (errors and warnings, default) or all.", false}}),

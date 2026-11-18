@@ -84,36 +84,6 @@ qint64 newestRJar(const QString &moduleDir)
     return newest;
 }
 
-// The `android { … }` block's closing brace in a module build file: the offset of the "}" (-1 when not found).
-int androidBlockEnd(const QString &text)
-{
-    static const QRegularExpression open(QStringLiteral(R"((?m)^\s*android\s*\{)"));
-    const QRegularExpressionMatch m = open.match(text);
-    if (!m.hasMatch())
-        return -1;
-    int depth = 0;
-    bool inString = false;
-    for (int i = int(m.capturedEnd()) - 1; i < text.size(); ++i) {
-        const QChar c = text.at(i);
-        if (inString) {
-            if (c == QLatin1Char('\\'))
-                ++i;
-            else if (c == QLatin1Char('"'))
-                inString = false;
-            continue;
-        }
-        if (c == QLatin1Char('"'))
-            inString = true;
-        else if (c == QLatin1Char('/') && i + 1 < text.size() && text.at(i + 1) == QLatin1Char('/'))
-            i = int(text.indexOf(QLatin1Char('\n'), i)) < 0 ? int(text.size()) : int(text.indexOf(QLatin1Char('\n'), i));
-        else if (c == QLatin1Char('{'))
-            ++depth;
-        else if (c == QLatin1Char('}') && --depth == 0)
-            return i;
-    }
-    return -1;
-}
-
 const QString kPreviewProperty = QStringLiteral("android.onlyEnableUnitTestForTheTestedBuildType");
 
 } // namespace
@@ -474,7 +444,7 @@ void MainWindow::fixComposePreviewTask()
             text += QStringLiteral("# AGP 9.5's Compose Preview task needs unit tests for every build type, not only the tested one.\n") +
                     kPreviewProperty + QStringLiteral("=false\n");
         } else {
-            const int end = androidBlockEnd(text);
+            const int end = AndroidProject::androidBlockEnd(text);
             if (end < 0) {
                 failed << QDir(root).relativeFilePath(f);
                 continue;

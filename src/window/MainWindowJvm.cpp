@@ -232,6 +232,7 @@ void MainWindow::applyDiagnostics(const QString &path)
     if (list.isEmpty() && m_scriptCheck)
         list = m_scriptCheck->diagnostics(path);
     list += androidCheckDiagnostics(path, list); // the Android build check's errors the server does not report
+    list += androidLintDiagnostics(path);
     ed->setDiagnostics(list);
 }
 
@@ -442,6 +443,7 @@ QList<QPair<QString, std::function<void()>>> MainWindow::localCodeActions(Docume
     }
     if (JvmTools::isMainKts(path))
         out << qMakePair(tr("Add a Dependency (@file:DependsOn)…"), std::function<void()>([this] { showDependencies(false); }));
+    out += androidLintActions(doc, editor);
     return out;
 }
 

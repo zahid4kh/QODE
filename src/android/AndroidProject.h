@@ -98,6 +98,9 @@ public:
 
     // Cached until one of the files it read changes (or appears).
     static AndroidProject detect(const QString &root);
+    // The `android { … }` block's closing brace in a module build file (strings and // comments skipped): the offset of
+    // the "}", -1 when there is no such block.
+    static int androidBlockEnd(const QString &text);
     // False when detect(root) would read the build again (a file it read changed, or it never ran): stats only.
     static bool isFresh(const QString &root);
 

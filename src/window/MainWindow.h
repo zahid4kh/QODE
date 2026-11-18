@@ -45,6 +45,7 @@ class AndroidEmulators;
 class AndroidAppDebug;
 class AndroidRunner;
 class AndroidCheck;
+class AndroidLintState;
 class Logcat;
 class LogcatPanel;
 class ProblemScanner;
@@ -356,6 +357,20 @@ private:
     qint64 m_androidRStamp = 0;           // R.jar's time when the Kotlin server first had it (ms; 0: no R class yet)
     QString m_composePreviewFailed;       // ":app" when the Kotlin server's import failed on the Compose Preview task
     mutable QHash<QString, bool> m_androidPathCache; // inAndroidModule for the filter (cleared when the build changes)
+    // Android lint (MainWindowAndroidLint.cpp): lint<Variant> in the terminal, its report in Problems and the editor
+    // (findings follow the text while it is edited), Alt+Enter fixes and suppressions, the baseline.
+    void setupAndroidLint();
+    void runAndroidLint();
+    void loadAndroidLint(bool announce); // reads the reports that changed since they were last read
+    void clearAndroidLint();
+    void markLintHandled(const QList<int> &issues); // fixed / suppressed in the editor: out of Problems and the editor
+    QVector<LspDiagnostic> androidLintDiagnostics(const QString &path);
+    QList<QPair<QString, std::function<void()>>> androidLintActions(Document *doc, CodeEditor *editor);
+    void createAndroidLintBaseline();
+    QObject *androidLintSource() const; // the findings' key in Tasks > Problems
+    AndroidLintState *m_lint = nullptr;
+    QAction *m_androidLintAct = nullptr;
+    QAction *m_androidLintBaselineAct = nullptr;
     LogcatPanel *logcatPanel();
     void toggleLogcat();
     // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.

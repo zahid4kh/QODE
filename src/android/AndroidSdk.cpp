@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QRegularExpression>
 #include <QVersionNumber>
 
@@ -132,8 +133,24 @@ bool readSourceProperties(const QString &sdk, const QString &dir, AndroidSdk::Pa
     return true;
 }
 
-void collect(const QString &sdk, const QString &dir, int depth, QList<AndroidSdk::Package> *out)
+// Folders of an SDK that never hold packages. Android Studio keeps its material icons in icons/ (22 000 folders, read
+// in 600 ms and seconds with a cold disk cache: on the UI thread at every project open), emulator skins in skins/ and
+// downloadable fonts in fonts/.
+bool skippedTopFolder(const QString &name)
 {
+    static const QStringList names{QStringLiteral("licenses"), QStringLiteral(".temp"), QStringLiteral(".downloadIntermediates"),
+                                   QStringLiteral("icons"),    QStringLiteral("skins"), QStringLiteral("fonts")};
+    return names.contains(name);
+}
+
+// A folder of packages has a few dozen at most (platforms, build-tools, system-images): one with more is something else.
+constexpr int kMaxPackageFolders = 256;
+
+// `walked`: the folders looked at, with their modification times: a package installed or removed changes its parent's,
+// one updated its own (package.xml replaced), so they tell whether the result still holds.
+void collect(const QString &sdk, const QString &dir, int depth, QList<AndroidSdk::Package> *out, QList<QPair<QString, qint64>> *walked)
+{
+    walked->append({dir, QFileInfo(dir).lastModified().toMSecsSinceEpoch()});
     AndroidSdk::Package p;
     if (readPackageXml(dir, &p) || (depth > 0 && readSourceProperties(sdk, dir, &p))) {
         p.folder = dir;
@@ -142,10 +159,13 @@ void collect(const QString &sdk, const QString &dir, int depth, QList<AndroidSdk
     }
     if (depth >= 4)
         return;
-    for (const QString &d : QDir(dir).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
-        if (depth == 0 && (d == QLatin1String("licenses") || d == QLatin1String(".temp") || d == QLatin1String(".downloadIntermediates")))
+    const QStringList subs = QDir(dir).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    if (depth > 0 && subs.size() > kMaxPackageFolders)
+        return;
+    for (const QString &d : subs) {
+        if (depth == 0 && skippedTopFolder(d))
             continue;
-        collect(sdk, dir + QLatin1Char('/') + d, depth + 1, out);
+        collect(sdk, dir + QLatin1Char('/') + d, depth + 1, out, walked);
     }
 }
 
@@ -230,12 +250,28 @@ QString AndroidSdk::propertiesValue(const QString &path)
 
 QList<AndroidSdk::Package> AndroidSdk::packages(const QString &sdk)
 {
-    QList<Package> out;
     if (sdk.isEmpty() || !QFileInfo(sdk).isDir())
-        return out;
-    collect(sdk, sdk, 0, &out);
-    std::sort(out.begin(), out.end(), [](const Package &a, const Package &b) { return a.path < b.path; });
-    return out;
+        return {};
+    // Kept per SDK while no listed folder changed (a few dozen stats instead of reading every package.xml): the
+    // status bar asks on every build-file save and project open.
+    struct Cached {
+        QList<QPair<QString, qint64>> walked;
+        QList<Package> packages;
+    };
+    static QHash<QString, Cached> cache;
+    const auto it = cache.constFind(sdk);
+    if (it != cache.cend()) {
+        const bool same = std::all_of(it->walked.cbegin(), it->walked.cend(), [](const QPair<QString, qint64> &w) {
+            return QFileInfo(w.first).lastModified().toMSecsSinceEpoch() == w.second;
+        });
+        if (same)
+            return it->packages;
+    }
+    Cached c;
+    collect(sdk, sdk, 0, &c.packages, &c.walked);
+    std::sort(c.packages.begin(), c.packages.end(), [](const Package &a, const Package &b) { return a.path < b.path; });
+    cache.insert(sdk, c);
+    return c.packages;
 }
 
 bool AndroidSdk::hasPackage(const QList<Package> &installed, const QString &path)

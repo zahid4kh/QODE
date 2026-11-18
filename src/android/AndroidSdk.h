@@ -40,7 +40,8 @@ public:
         bool obsolete = false;
     };
     // The installed packages: each folder with a package.xml (or, for packages unpacked by hand, a source.properties),
-    // sorted by path. Read from disk on every call (a few dozen small files).
+    // sorted by path. Kept while the folders it listed keep their modification times (a package installed, updated or
+    // removed changes its parent's). Call from the UI thread only.
     static QList<Package> packages(const QString &sdk);
     // Whether `path` is installed. A platform matches with or without its ".0" (android-37 = android-37.0).
     static bool hasPackage(const QList<Package> &installed, const QString &path);

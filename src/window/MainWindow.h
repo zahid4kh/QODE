@@ -314,7 +314,8 @@ private:
     bool androidOwns(const QString &file) const; // F5 means install and start the app
     // The app module, variant, application id, launcher activity and (with needDevice) the device for Run / Debug /
     // Stop; calls `then` once the device list is known, or says in the status bar why there is none.
-    void withAndroidTarget(bool needDevice, const std::function<void(const AndroidTarget &)> &then);
+    // `module`: that app module instead of the one chosen in the bar.
+    void withAndroidTarget(bool needDevice, const std::function<void(const AndroidTarget &)> &then, const QString &module = QString());
     void runAndroid();
     void debugAndroid();
     void stopAndroid();
@@ -329,7 +330,16 @@ private:
     QStringList androidOutputs() const; // the variant's built APK / AAB files, newest first
     QString androidApkDir(const QString &moduleDir, const QString &variant) const; // build/outputs/apk/<flavors>/<buildType>
     // Run / Debug / live reload through AndroidRunner; its output goes to the Logcat panel's Run page and Problems.
-    void startAndroidRunner(const AndroidTarget &t, bool live, bool waitForDebugger);
+    // `composable` (and its parameter provider): show that Compose preview (ui-tooling's PreviewActivity) instead of the
+    // launcher activity.
+    void startAndroidRunner(const AndroidTarget &t, bool live, bool waitForDebugger, const QString &composable = QString(),
+                            const QString &provider = QString());
+    // Debug on the device: the debugger waits for the app (am start -D), then the build starts it.
+    void beginAndroidDebug(const AndroidTarget &t, const QString &composable = QString(), const QString &provider = QString());
+    // Compose helpers (MainWindowCompose.cpp): ▶ Run Preview on a @Preview function, and the manifest entry of an
+    // activity made with New Kotlin Class/File.
+    void runComposePreview(Document *doc, const QString &cls, const QString &function, const QString &provider, bool debug);
+    void offerManifestActivity(const QString &activityClass, const QString &dir);
     void setupAndroidRunner();
     void pollAndroidApp();     // pidof the app on the device: Stop / Restart, the log's pids
     void updateAndroidLogcat(); // the log follows the device

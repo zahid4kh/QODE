@@ -37,6 +37,8 @@ public:
         QStringList initScripts; // more --init-script files (task timings)
         bool live = false;
         bool waitForDebugger = false; // am start -D
+        QString composable; // a Compose preview to show: component is then <appId>/<ComposePreview::kActivity>
+        QString provider;   // its @PreviewParameter provider class
     };
 
     explicit AndroidRunner(QObject *parent = nullptr);

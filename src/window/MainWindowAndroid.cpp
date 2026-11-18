@@ -667,13 +667,13 @@ QString MainWindow::withAndroidDevice(const QString &command) const
     return out;
 }
 
-void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(const AndroidTarget &)> &then)
+void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(const AndroidTarget &)> &then, const QString &module)
 {
     if (!m_projects->hasProject())
         return;
     const QString root = m_projects->root();
     const AndroidProject p = AndroidProject::detect(root);
-    const AndroidProject::Module *m = chosenAppModule(p);
+    const AndroidProject::Module *m = module.isEmpty() ? chosenAppModule(p) : p.appModule(module);
     if (!m) {
         statusBar()->showMessage(tr("No Android application module in this project"), 6000);
         return;
@@ -703,7 +703,7 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
         return;
     }
     m_androidDevices->setAdb(t.adb);
-    m_androidDevices->whenListed([this, t, then]() mutable {
+    m_androidDevices->whenListed([this, t, then, module]() mutable {
         const QString chosen = SettingsManager::instance().androidDevice();
         const QList<AndroidDevices::Device> online = m_androidDevices->online();
         const AndroidDevices::Device *d = chosen.isEmpty() ? nullptr : m_androidDevices->find(chosen);
@@ -714,9 +714,9 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
         if (d && (d->booting || (d->emulator && d->state == QLatin1String("offline")))) {
             // An emulator that just came up (or a phone after a reboot): installing fails until Android has started.
             statusBar()->showMessage(tr("Waiting for %1 to finish starting…").arg(d->label()), 180000);
-            m_androidDevices->whenBooted(d->serial, [this, then] {
+            m_androidDevices->whenBooted(d->serial, [this, then, module] {
                 statusBar()->clearMessage();
-                withAndroidTarget(true, then);
+                withAndroidTarget(true, then, module);
             });
             return;
         }
@@ -752,9 +752,9 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
         }
         if (d->booting) {
             statusBar()->showMessage(tr("Waiting for %1 to finish starting…").arg(d->label()), 180000);
-            m_androidDevices->whenBooted(d->serial, [this, then] {
+            m_androidDevices->whenBooted(d->serial, [this, then, module] {
                 statusBar()->clearMessage();
-                withAndroidTarget(true, then);
+                withAndroidTarget(true, then, module);
             });
             return;
         }
@@ -784,25 +784,30 @@ void MainWindow::debugAndroid()
             statusBar()->showMessage(tr("No launcher activity in the manifest: nothing to start for the debugger"), 8000);
             return;
         }
-        if (m_debug->isActive()) {
-            if (QMessageBox::question(this, tr("Debug"), tr("A debug session is running. Stop it and start a new one?")) != QMessageBox::Yes)
-                return;
-            m_debug->stop(true);
-        }
-        if (!m_editors->saveAll())
+        beginAndroidDebug(t);
+    });
+}
+
+void MainWindow::beginAndroidDebug(const AndroidTarget &t, const QString &composable, const QString &provider)
+{
+    if (m_debug->isActive()) {
+        if (QMessageBox::question(this, tr("Debug"), tr("A debug session is running. Stop it and start a new one?")) != QMessageBox::Yes)
             return;
-        m_debugFile.clear();
-        const int port = DebugSession::freePort();
-        m_androidDebug->begin(t.adb, t.serial, t.appId, port, [this, t, port] {
-            debugPanel()->setTarget(t.appId);
-            breakpointsEdited(nullptr, nullptr);
-            m_debug->start(port, breakpointSpecs(), m_debugPanel->breakOnUncaught());
-            m_androidSession = true;
-            m_androidBar->setDebugging(true);
-            showDebugPanel();
-            // Built once (no live reload: every rebuild would end the session), started waiting for the debugger.
-            startAndroidRunner(t, false, true);
-        });
+        m_debug->stop(true);
+    }
+    if (!m_editors->saveAll())
+        return;
+    m_debugFile.clear();
+    const int port = DebugSession::freePort();
+    m_androidDebug->begin(t.adb, t.serial, t.appId, port, [this, t, port, composable, provider] {
+        debugPanel()->setTarget(composable.isEmpty() ? t.appId : composable.section(QLatin1Char('.'), -1));
+        breakpointsEdited(nullptr, nullptr);
+        m_debug->start(port, breakpointSpecs(), m_debugPanel->breakOnUncaught());
+        m_androidSession = true;
+        m_androidBar->setDebugging(true);
+        showDebugPanel();
+        // Built once (no live reload: every rebuild would end the session), started waiting for the debugger.
+        startAndroidRunner(t, false, true, composable, provider);
     });
 }
 
@@ -818,7 +823,7 @@ QString MainWindow::androidApkDir(const QString &moduleDir, const QString &varia
     return moduleDir + QStringLiteral("/build/outputs/apk/") + variant;
 }
 
-void MainWindow::startAndroidRunner(const AndroidTarget &t, bool live, bool waitForDebugger)
+void MainWindow::startAndroidRunner(const AndroidTarget &t, bool live, bool waitForDebugger, const QString &composable, const QString &provider)
 {
     AndroidRunner::Options o;
     o.root = t.root;
@@ -831,9 +836,12 @@ void MainWindow::startAndroidRunner(const AndroidTarget &t, bool live, bool wait
     o.initScripts = {GradleEvents::initScript(t.root)}; // task timings and the Gradle panel's Build tab
     o.live = live;
     o.waitForDebugger = waitForDebugger;
+    o.composable = composable;
+    o.provider = provider;
     LogcatPanel *panel = logcatPanel();
+    const QString what = composable.isEmpty() ? t.appId : tr("preview %1 of %2").arg(composable.section(QLatin1Char('.'), -1), t.appId);
     panel->runLog()->addMarker(tr("%1 %2 (%3) on %4 · %5")
-                                   .arg(waitForDebugger ? tr("Debug") : live ? tr("Run with live reload") : tr("Run"), t.appId, t.variant,
+                                   .arg(waitForDebugger ? tr("Debug") : live ? tr("Run with live reload") : tr("Run"), what, t.variant,
                                         t.deviceLabel, QTime::currentTime().toString(QStringLiteral("HH:mm:ss"))));
     panel->logcat()->setApp(t.appId);
     // Show what happens, without replacing another open panel.

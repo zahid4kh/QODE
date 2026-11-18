@@ -27,6 +27,8 @@ abstract class QodeDeployTask extends DefaultTask {
     @Internal abstract Property<String> getApkDir()
     @Internal abstract Property<String> getComponent()
     @Internal abstract Property<Boolean> getWaitForDebugger()
+    @Internal abstract Property<String> getComposable()
+    @Internal abstract Property<String> getProvider()
 
     @TaskAction
     void deploy() {
@@ -60,6 +62,12 @@ abstract class QodeDeployTask extends DefaultTask {
             if (waitForDebugger.getOrElse(false))
                 start.add('-D')
             start.addAll(['-n', c])
+            // A Compose preview (ui-tooling's PreviewActivity). adb hands the words to the device's shell: quoted, so a
+            // nested class's '$' stays.
+            if (!composable.getOrElse('').isEmpty())
+                start.addAll(['--es', 'composable', "'" + composable.get() + "'"])
+            if (!provider.getOrElse('').isEmpty())
+                start.addAll(['--es', 'parameterProviderClassName', "'" + provider.get() + "'"])
             run(start, 'am start')
             println('QODE-DEPLOY started ' + c)
         }
@@ -91,6 +99,8 @@ if (qodeModule) {
             t.apkDir.set(qodeProps['qode.deploy.apkDir'])
             t.component.set(qodeProps['qode.deploy.component'] ?: '')
             t.waitForDebugger.set(qodeProps['qode.deploy.debug'] == 'true')
+            t.composable.set(qodeProps['qode.deploy.composable'] ?: '')
+            t.provider.set(qodeProps['qode.deploy.provider'] ?: '')
         }
     }
 }
@@ -149,6 +159,10 @@ QStringList AndroidRunner::arguments(const Options &o)
         args << QStringLiteral("-Pqode.deploy.component=") + o.component;
     if (o.waitForDebugger)
         args << QStringLiteral("-Pqode.deploy.debug=true");
+    if (!o.composable.isEmpty())
+        args << QStringLiteral("-Pqode.deploy.composable=") + o.composable;
+    if (!o.provider.isEmpty())
+        args << QStringLiteral("-Pqode.deploy.provider=") + o.provider;
     args << pre + QStringLiteral("qodeDeploy");
     return args;
 }

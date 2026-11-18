@@ -14,7 +14,8 @@ class NewJvmClassDialog : public QDialog
 {
     Q_OBJECT
 public:
-    NewJvmClassDialog(bool kotlin, const QString &dir, QWidget *parent = nullptr);
+    // `compose`: also offer the Compose kinds (an Android module with Compose).
+    NewJvmClassDialog(bool kotlin, const QString &dir, bool compose = false, QWidget *parent = nullptr);
 
     JvmNewFile::Result result() const { return m_result; }
 

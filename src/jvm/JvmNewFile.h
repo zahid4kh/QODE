@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QList>
+#include <QPair>
 #include <QString>
 
 // New Kotlin / Java files (New Kotlin Class/File, New Java Class): the kinds offered, the package a folder implies and
@@ -9,6 +10,7 @@ namespace JvmNewFile {
 
 enum class Kind {
     Class, File, Interface, DataClass, ValueClass, SealedClass, SealedInterface, EnumClass, Object, Annotation, // Kotlin
+    Composable, ComposeScreen, ComposeActivity,                                                                 // Kotlin, Compose modules
     JavaClass, JavaAbstractClass, JavaInterface, JavaRecord, JavaEnum, JavaAnnotation, JavaException            // Java
 };
 
@@ -18,7 +20,9 @@ struct KindInfo {
     QChar badge;    // letter on the kind's icon
     int tone = 0;   // 0 class, 1 interface, 2 enum / object, 3 annotation, 4 file / record
 };
-QList<KindInfo> kinds(bool kotlin);
+// `compose`: the folder belongs to an Android module with Compose, which adds Composable function, Composable screen +
+// ViewModel and Activity.
+QList<KindInfo> kinds(bool kotlin, bool compose = false);
 
 // The package a new file in `dir` gets: the package a Kotlin / Java file already in the folder declares (Kotlin folders
 // may leave out a root package), else the one the folder implies below src/<set>/java|kotlin, else "".
@@ -35,10 +39,14 @@ struct Result {
     QString content;
     int caretLine = 0, caretColumn = 0; // 0-based, where typing continues
     QString error;
+    QList<QPair<QString, QString>> extraFiles; // more files to create with it (path, content): a screen's ViewModel
+    QString activityClass; // an Activity: its qualified name, for the manifest entry
     bool ok() const { return error.isEmpty(); }
 };
 // `input` is a name ("UserService") or a dotted path below the folder's package ("api.dto.UserDto": the folders
 // api/dto are created and the package grows to match). A Kotlin "File" may also take a lower-case name.
+// Compose kinds: "Profile" makes ProfileScreen.kt + ProfileViewModel.kt, "Settings" SettingsActivity.kt; they use the
+// module's own theme (the `@Composable fun <X>Theme(` below src/main) and Material 3 unless the build only has Material.
 Result generate(Kind kind, const QString &dir, const QString &input);
 
 } // namespace JvmNewFile

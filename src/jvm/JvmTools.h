@@ -35,6 +35,9 @@ struct TestEntry {
 // JUnit 4 / 5 and kotlin.test: functions annotated @Test (also @ParameterizedTest, @RepeatedTest, @TestFactory,
 // @TestTemplate) and, before them, each class that holds some. Sorted by line.
 QList<TestEntry> findTests(const QString &path, const QString &text);
+// The text with comments and the insides of string / char literals blanked (same length, newlines kept), so braces
+// in a JSON string of a test do not count.
+QString codeOnly(const QString &raw);
 // The class name of a Kotlin file's top-level functions (FooKt, or @file:JvmName).
 QString fileFacade(const QString &path, const QString &text);
 

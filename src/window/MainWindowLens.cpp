@@ -2,6 +2,7 @@
 // tests and main functions, resolved as they come on screen, and what a click on one does.
 #include "MainWindow.h"
 
+#include "android/ComposePreview.h"
 #include "editor/CodeEditor.h"
 #include "editor/Document.h"
 #include "editor/EditorManager.h"
@@ -24,6 +25,7 @@ namespace {
 // QODE's own lens commands; the one argument is an object.
 const QString kRunTest = QStringLiteral("qode.runTest"); // {class, method ("" = the whole class), debug}
 const QString kRunMain = QStringLiteral("qode.runMain"); // {class, debug}
+const QString kRunPreview = QStringLiteral("qode.runPreview"); // {class, function, provider, debug}: a Compose preview on the device
 // kotlin-lsp's "Run" / "Debug" over a main function: {mainClass, uri, noDebug}. QODE lists its own for the same line.
 const QString kKotlinRunMain = QStringLiteral("intellij.jvm.runMain");
 // rust-analyzer's ▶ Run / Run Test(s): one runnable {label, kind: "cargo", args: {cwd, cargoArgs, executableArgs, …}}.
@@ -157,6 +159,15 @@ QVector<LspCodeLens> MainWindow::localCodeLenses(Document *doc) const
             out << localLens(m.line, tr("$(play) Run"), kRunMain, QJsonObject{{QStringLiteral("class"), m.cls}})
                 << localLens(m.line, tr("Debug"), kRunMain, QJsonObject{{QStringLiteral("class"), m.cls}, {QStringLiteral("debug"), true}});
         }
+    // A Compose @Preview in an Android module's app code (not its tests: PreviewActivity only finds the app's classes).
+    if (path.endsWith(QLatin1String(".kt")) && text.contains(QLatin1String("Preview")) && !path.contains(QLatin1String("/src/test"))
+        && !path.contains(QLatin1String("/src/androidTest")) && inAndroidModule(path))
+        for (const ComposePreview::Entry &e : ComposePreview::find(path, text)) {
+            const QJsonObject arg{{QStringLiteral("class"), e.cls}, {QStringLiteral("function"), e.function}, {QStringLiteral("provider"), e.provider}};
+            QJsonObject debug = arg;
+            debug.insert(QStringLiteral("debug"), true);
+            out << localLens(e.line, tr("$(play) Run Preview"), kRunPreview, arg) << localLens(e.line, tr("Debug"), kRunPreview, debug);
+        }
     return out;
 }
 
@@ -171,6 +182,11 @@ void MainWindow::runCodeLens(Document *doc, CodeEditor *ed, const LspCodeLens &l
     }
     if (cmd == kRunMain) {
         runMain(doc, arg.value(QStringLiteral("class")).toString(), arg.value(QStringLiteral("debug")).toBool());
+        return;
+    }
+    if (cmd == kRunPreview) {
+        runComposePreview(doc, arg.value(QStringLiteral("class")).toString(), arg.value(QStringLiteral("function")).toString(),
+                          arg.value(QStringLiteral("provider")).toString(), arg.value(QStringLiteral("debug")).toBool());
         return;
     }
     if (cmd == kKotlinRunMain) {

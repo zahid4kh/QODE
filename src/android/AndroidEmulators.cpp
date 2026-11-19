@@ -29,6 +29,8 @@ void AndroidEmulators::setEmulator(const QString &file)
     m_avds.clear();
     m_error = file.isEmpty() ? tr("The Android Emulator is not installed: install it in Project > Android SDK…") : QString();
     emit changed();
+    // Listed now, not only when the device menu opens: the chat's android_status / android_run name AVDs too.
+    refresh();
 }
 
 void AndroidEmulators::refresh()

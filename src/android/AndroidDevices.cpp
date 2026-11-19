@@ -244,16 +244,21 @@ void AndroidDevices::onListed(int code, const QString &out)
                 d.avd = m_avds.value(d.serial);
                 continue;
             }
-            m_avds.insert(d.serial, QString()); // asked once
+            m_avds.insert(d.serial, QString()); // asking
             const QString serial = d.serial;
             const int gen = m_generation;
             run(this, m_adb, {QStringLiteral("-s"), serial, QStringLiteral("emu"), QStringLiteral("avd"), QStringLiteral("name")},
                 [this, serial, gen](int c, const QString &name) {
-                    if (gen != m_generation || c != 0)
+                    if (gen != m_generation)
                         return;
-                    const QString avd = name.section(QLatin1Char('\n'), 0, 0).trimmed();
-                    if (avd.isEmpty() || avd == QLatin1String("OK") || avd.startsWith(QLatin1String("KO")))
+                    const QString avd = c == 0 ? name.section(QLatin1Char('\n'), 0, 0).trimmed() : QString();
+                    if (avd.isEmpty() || avd == QLatin1String("OK") || avd.startsWith(QLatin1String("KO"))) {
+                        // Asked again at the next listing: without the name, a started emulator never counts as up
+                        // (and its normal shutdown later read as "did not start").
+                        if (m_avds.value(serial).isEmpty())
+                            m_avds.remove(serial);
                         return;
+                    }
                     m_avds.insert(serial, avd);
                     for (Device &x : m_devices)
                         if (x.serial == serial)

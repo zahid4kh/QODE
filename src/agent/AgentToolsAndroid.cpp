@@ -55,8 +55,14 @@ ToolResult AgentTools::androidTool(const QString &action, const QJsonObject &a)
                                          : QStringLiteral("not done after %1 s; android_status shows how it goes").arg(seconds));
             return answer(r);
         }
-        // Started: the first seconds of the app's own log show a crash at start-up.
         const QString state = r.value("state").toString();
+        if (state == QLatin1String("failed")) { // a failure, so the model does not tell the user the app runs
+            r.insert("error", QStringLiteral("build failed: the app was not installed or started"));
+            ToolResult out = success(r, r.value("summary").toString());
+            out.ok = false;
+            return out;
+        }
+        // Started: the first seconds of the app's own log show a crash at start-up.
         if (state == QLatin1String("started") || state == QLatin1String("restarted")) {
             if (waitUntil([&] { return ide(QStringLiteral("android_run_state"), QJsonObject{{"crashed", true}}).value("crashed").toBool(); },
                           3000, m_cancelled))

@@ -271,6 +271,9 @@ void AndroidRunner::onLine(const QString &l)
         if (!m_options.live)
             setState(State::Idle);
     } else if (l.startsWith(QLatin1String("BUILD SUCCESSFUL"))) {
+        // Done building: Gradle may end before "Waiting for changes" (its continuous build exits when it cannot watch
+        // the files), which must not read as a build that ended without a result.
+        setState(m_options.live ? State::Watching : State::Idle);
         emit buildFinished(false);
     } else if (l.startsWith(QLatin1String("Waiting for changes to input files"))) {
         setState(State::Watching);

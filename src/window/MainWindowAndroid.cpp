@@ -872,6 +872,8 @@ void MainWindow::setupAndroidRunner()
     connect(this, &QObject::destroyed, this, [this] { delete m_androidProblems; });
     connect(m_androidRunner, &AndroidRunner::output, this, [this](const QString &text) { logcatPanel()->runLog()->feed(text); });
     connect(m_androidRunner, &AndroidRunner::line, this, [this](const QString &line) {
+        if (line.startsWith(QLatin1String("Exiting continuous build")))
+            statusBar()->showMessage(tr("Live reload ended: Gradle cannot watch this project's files (the Logcat panel's Run page says why)"), 12000);
         const QList<BuildProblem> found = m_androidProblems->feed(line.toUtf8() + '\n');
         if (!found.isEmpty()) {
             m_tasks->addProblems(m_androidRunner, found);

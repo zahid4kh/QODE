@@ -165,20 +165,32 @@ void MainWindow::startAndroidEmulator(const QString &avd)
                                  15000);
 }
 
-void MainWindow::takeAndroidScreenshot(const QString &serial, const QString &label)
+// Screenshots are kept in QODE's cache (the media panel's Show in Folder finds them); the newest 30 stay.
+QString MainWindow::androidScreenshotFile(const QString &label) const
 {
-    // Kept in QODE's cache (the media panel's Show in Folder finds it); the newest 30 stay.
     const QString dir = AppPaths::cache(QStringLiteral("android/screenshots"));
     QDir().mkpath(dir);
     QString base = label;
     base.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]+")), QStringLiteral("-"));
-    const QString file = QStringLiteral("%1/%2-%3.png").arg(dir, base, QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+    return QStringLiteral("%1/%2-%3.png").arg(dir, base, QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+}
+
+void MainWindow::pruneAndroidScreenshots()
+{
+    const QFileInfoList shots = QDir(AppPaths::cache(QStringLiteral("android/screenshots"))).entryInfoList({QStringLiteral("*.png")}, QDir::Files, QDir::Time);
+    for (int i = 30; i < shots.size(); ++i)
+        QFile::remove(shots.at(i).filePath());
+}
+
+void MainWindow::takeAndroidScreenshot(const QString &serial, const QString &label)
+{
+    const QString file = androidScreenshotFile(label);
 
     auto *p = new QProcess(this);
     p->setStandardOutputFile(file);
     Platform::setCommand(p, m_androidDevices->adb(), {QStringLiteral("-s"), serial, QStringLiteral("exec-out"), QStringLiteral("screencap"), QStringLiteral("-p")});
     auto done = std::make_shared<bool>(false);
-    auto finish = [this, p, file, label, dir, done](bool ok) {
+    auto finish = [this, p, file, label, done](bool ok) {
         if (std::exchange(*done, true))
             return;
         const QString err = Platform::decodeOutput(p->readAllStandardError()).trimmed();
@@ -192,9 +204,7 @@ void MainWindow::takeAndroidScreenshot(const QString &serial, const QString &lab
                                      10000);
             return;
         }
-        const QFileInfoList shots = QDir(dir).entryInfoList({QStringLiteral("*.png")}, QDir::Files, QDir::Time);
-        for (int i = 30; i < shots.size(); ++i)
-            QFile::remove(shots.at(i).filePath());
+        pruneAndroidScreenshots();
         showMedia(file);
         QGuiApplication::clipboard()->setImage(QImage(file));
         statusBar()->showMessage(tr("Screenshot of %1, also copied to the clipboard").arg(label), 6000);

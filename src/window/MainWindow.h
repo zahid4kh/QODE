@@ -395,6 +395,8 @@ private:
     void androidDeviceAction(int action, const QString &serial);
     void startAndroidEmulator(const QString &avd);
     void takeAndroidScreenshot(const QString &serial, const QString &label);
+    QString androidScreenshotFile(const QString &label) const;
+    void pruneAndroidScreenshots();
     AndroidEmulators *m_androidEmulators = nullptr;
     QString m_androidPendingAvd; // an emulator started from the menu: chosen as the device once adb lists it
     AndroidRunner *m_androidRunner = nullptr;
@@ -572,7 +574,7 @@ private:
     QJsonObject ideAndroidStatus() const;
     QJsonObject ideAndroidSelect(const QString &device, const QString &variant);
     QJsonObject ideAndroidRunState(const QJsonObject &args) const;
-    QJsonObject ideAndroidScreenshot();
+    QJsonObject ideAndroidScreenshot(bool show);
     struct AndroidAgent {
         // The chat's last android_run: "" none, waiting (for a device), building, failed, started, installed, stopped,
         // restarted, error.

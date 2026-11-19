@@ -21,6 +21,7 @@
 #include <QBuffer>
 #include <QDateTime>
 #include <QEventLoop>
+#include <QFile>
 #include <QImage>
 #include <QJsonArray>
 #include <QProcess>
@@ -73,7 +74,7 @@ QJsonObject MainWindow::ideAndroid(const QString &action, const QJsonObject &arg
     if (action == QLatin1String("android_run_state"))
         return ideAndroidRunState(args);
     if (action == QLatin1String("android_screenshot"))
-        return ideAndroidScreenshot();
+        return ideAndroidScreenshot(args.value("show").toBool());
 
     if (action == QLatin1String("android_run")) {
         const QString what = args.value("action").toString();
@@ -348,7 +349,7 @@ QJsonObject MainWindow::ideAndroidRunState(const QJsonObject &args) const
     return o;
 }
 
-QJsonObject MainWindow::ideAndroidScreenshot()
+QJsonObject MainWindow::ideAndroidScreenshot(bool show)
 {
     const QString serial = androidDeviceSerial();
     if (serial.isEmpty())
@@ -363,10 +364,25 @@ QJsonObject MainWindow::ideAndroidScreenshot()
     loop.exec();
     if (p.state() != QProcess::NotRunning)
         Platform::killTree(&p);
+    const QByteArray data = p.readAllStandardOutput();
     QImage image;
-    image.loadFromData(p.readAllStandardOutput(), "PNG");
+    image.loadFromData(data, "PNG");
     if (image.isNull())
         return failure(tr("adb gave no picture: %1").arg(Platform::decodeOutput(p.readAllStandardError()).trimmed()));
+    // Shown to the user too: the full picture in the media panel, kept with the device menu's screenshots.
+    QString shown;
+    if (show) {
+        const QString file = androidScreenshotFile(serial);
+        QFile f(file);
+        if (f.open(QIODevice::WriteOnly) && f.write(data) == data.size()) {
+            f.close();
+            pruneAndroidScreenshots();
+            showMedia(file);
+            shown = QStringLiteral("in QODE's media panel");
+        } else {
+            shown = tr("no: could not write %1").arg(file);
+        }
+    }
     // About 1000 pixels on the long side: the text of an app stays readable, the picture costs a few hundred tokens.
     const QSize full = image.size();
     if (qMax(full.width(), full.height()) > 1000)
@@ -375,8 +391,11 @@ QJsonObject MainWindow::ideAndroidScreenshot()
     QBuffer buffer(&png);
     buffer.open(QIODevice::WriteOnly);
     image.save(&buffer, "PNG");
-    return QJsonObject{{"device", serial},
-                       {"picture", QStringLiteral("%1x%2 (screen %3x%4)").arg(image.width()).arg(image.height()).arg(full.width()).arg(full.height())},
-                       {"image", QJsonObject{{"mimeType", "image/png"}, {"data", QString::fromLatin1(png.toBase64())}}},
-                       {"summary", tr("screenshot of %1").arg(serial)}};
+    QJsonObject r{{"device", serial},
+                  {"picture", QStringLiteral("%1x%2 (screen %3x%4)").arg(image.width()).arg(image.height()).arg(full.width()).arg(full.height())},
+                  {"image", QJsonObject{{"mimeType", "image/png"}, {"data", QString::fromLatin1(png.toBase64())}}},
+                  {"summary", tr("screenshot of %1").arg(serial)}};
+    if (show)
+        r.insert("shown", shown);
+    return r;
 }

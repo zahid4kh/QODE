@@ -95,7 +95,7 @@ ToolResult AgentTools::androidTool(const QString &action, const QJsonObject &a)
         return answer(ide(QStringLiteral("logcat"), QJsonObject{{"query", str(a, "query")}, {"lines", qBound(1, a.value("lines").toInt(60), 300)}}));
 
     if (action == QLatin1String("android_screenshot")) {
-        QJsonObject r = ide(QStringLiteral("android_screenshot"));
+        QJsonObject r = ide(QStringLiteral("android_screenshot"), QJsonObject{{"show", a.value("show").toBool()}});
         if (r.contains("error"))
             return fail(r.value("error").toString());
         ToolResult out = success(QJsonObject{}, QString());
@@ -160,9 +160,10 @@ void AgentTools::registerAndroidTools()
           makeSchema({{"query", "string", "Filter.", false}, {"lines", "integer", "Default 60, max 300.", false}}),
           Risk::ReadOnly, [this](const QJsonObject &a) { return androidTool(QStringLiteral("logcat"), a); },
           [](const QJsonObject &a) { return str(a, "query").isEmpty() ? QStringLiteral("Read the app's log") : QStringLiteral("Read the log: %1").arg(shorten(str(a, "query"), 40)); }, {}});
-    add2({"android_screenshot", "A picture of the device's screen as it is now.", makeSchema({}), Risk::ReadOnly,
+    add2({"android_screenshot", "A picture of the device's screen as it is now.",
+          makeSchema({{"show", "boolean", "Also open it in QODE for the user. Only when they ask to see it.", false}}), Risk::ReadOnly,
           [this](const QJsonObject &a) { return androidTool(QStringLiteral("android_screenshot"), a); },
-          [](const QJsonObject &) { return QStringLiteral("Look at the device's screen"); }, {}});
+          [](const QJsonObject &a) { return a.value("show").toBool() ? QStringLiteral("Show the device's screen") : QStringLiteral("Look at the device's screen"); }, {}});
 }
 
 } // namespace agent

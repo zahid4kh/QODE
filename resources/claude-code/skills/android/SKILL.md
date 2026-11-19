@@ -12,7 +12,7 @@ QODE builds the app with Gradle and puts it on a device with adb. Use its tools,
    - `mcp__qode__android_status` lists the devices and the emulators that can start. Pass `device` (a serial or an emulator name) to use another one; a stopped emulator is started (it takes a minute or two).
    - With live reload on (the status says so), every saved change rebuilds and restarts the app by itself: after more edits, `android_check` reports that build's result, so you need no second run.
    - `action: "restart"` starts the installed app again without a build; `action: "stop"` stops it.
-3. **Look.** `mcp__qode__android_screenshot` shows the device's screen. Check that the change shows as intended before you answer.
+3. **Look.** `mcp__qode__android_screenshot` shows you the device's screen. Check that the change shows as intended before you answer. The user does not see your screenshots: when they ask to see the screen, pass `show: true` and it opens in QODE.
 4. **Crashes and logs.** `mcp__qode__logcat` returns the app's newest log entries (the app's only, level I and up by default). Queries: `is:crash`, `level:E`, `tag:MyTag`, `message:"text"`, `-tag:Noise`, plain words. A crash's stack trace names the file and line: read that code, fix it, check, run again.
 5. **Lint** when asked for a review or before a release: `android_check` with `lint: true` (slow); its findings also go to `mcp__qode__get_problems`.
 

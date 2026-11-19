@@ -729,9 +729,11 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
             return;
         }
         if (d && !d->online()) {
-            fail(d->state == QLatin1String("unauthorized") ? tr("%1: allow USB debugging on the device (unlock it and accept the prompt)").arg(d->label())
-                                                           : tr("%1 is not ready (%2)").arg(d->label(), d->detail),
-                 8000);
+            QString why = d->state == QLatin1String("unauthorized") ? tr("%1: allow USB debugging on the device (unlock it and accept the prompt)").arg(d->label())
+                                                                    : tr("%1 is not ready (%2)").arg(d->label(), d->detail);
+            if (d->state == QLatin1String("no permissions") && !Platform::androidNoPermissionsHint().isEmpty())
+                why += QLatin1Char(' ') + Platform::androidNoPermissionsHint();
+            fail(why, d->state == QLatin1String("no permissions") ? 15000 : 8000);
             return;
         }
         if (!d && !chosen.isEmpty()) {
@@ -749,12 +751,18 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
             }
             if (online.isEmpty()) {
                 QString why = tr("No device or emulator connected: plug in a phone with USB debugging on, or start an emulator");
+                QString hint = Platform::androidNoDeviceHint();
                 for (const AndroidDevices::Device &x : m_androidDevices->devices())
-                    if (x.state == QLatin1String("unauthorized"))
+                    if (x.state == QLatin1String("unauthorized")) {
                         why = tr("%1: allow USB debugging on the device (unlock it and accept the prompt)").arg(x.label());
-                    else if (x.state == QLatin1String("no permissions"))
+                        hint.clear();
+                    } else if (x.state == QLatin1String("no permissions")) {
                         why = tr("%1: this user may not open the device (%2)").arg(x.label(), x.detail);
-                fail(why, 10000);
+                        hint = Platform::androidNoPermissionsHint();
+                    }
+                if (!hint.isEmpty())
+                    why += QLatin1Char(' ') + hint;
+                fail(why, hint.isEmpty() ? 10000 : 15000);
                 return;
             }
             d = m_androidDevices->find(online.first().serial);

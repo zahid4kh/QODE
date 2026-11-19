@@ -1,6 +1,7 @@
 #include "android/AndroidAppDebug.h"
 
 #include "android/AndroidDevices.h"
+#include "platform/Platform.h"
 
 #include <QElapsedTimer>
 #include <QProcess>
@@ -17,8 +18,12 @@ AndroidAppDebug::AndroidAppDebug(QObject *parent)
 AndroidAppDebug::~AndroidAppDebug()
 {
     delete m_clock;
-    if (m_forwarded) // QODE is closing during a session: the forward must not outlive it
-        QProcess::startDetached(m_adb, {QStringLiteral("-s"), m_serial, QStringLiteral("forward"), QStringLiteral("--remove"), QStringLiteral("tcp:%1").arg(m_port)});
+    if (m_forwarded) { // QODE is closing during a session: the forward must not outlive it
+        QProcess p;
+        Platform::setCommand(&p, m_adb, {QStringLiteral("-s"), m_serial, QStringLiteral("forward"), QStringLiteral("--remove"), QStringLiteral("tcp:%1").arg(m_port)});
+        Platform::setNoConsole(&p); // Windows: no console flashing up while QODE closes
+        p.startDetached();
+    }
 }
 
 void AndroidAppDebug::begin(const QString &adb, const QString &serial, const QString &appId, int port, const std::function<void()> &prepared,

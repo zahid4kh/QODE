@@ -408,6 +408,30 @@ QStringList Platform::androidSdkDirs()
     return QFileInfo(dir).isDir() ? QStringList{dir} : QStringList{};
 }
 
+QString Platform::androidNoPermissionsHint()
+{
+    return QCoreApplication::translate("Platform",
+                                       "Linux needs a udev rule for the device (Debian / Ubuntu: sudo apt install "
+                                       "android-sdk-platform-tools-common) and the user in the plugdev group; then unplug "
+                                       "and plug in the device again.");
+}
+
+QString Platform::androidNoDeviceHint()
+{
+    return {};
+}
+
+QString Platform::emulatorAccelerationHint()
+{
+    return QCoreApplication::translate("Platform",
+                                       "The emulator needs KVM: turn on virtualization (VT-x / AMD-V) in the firmware "
+                                       "settings and add the user to the kvm group (sudo usermod -aG kvm $USER, then log in again).");
+}
+
+void Platform::setNoConsole(QProcess *)
+{
+}
+
 QString Platform::androidStudioConfigRoot()
 {
     QString config = qEnvironmentVariable("XDG_CONFIG_HOME");

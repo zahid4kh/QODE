@@ -1305,6 +1305,37 @@ QStringList Platform::androidSdkDirs()
     return QFileInfo(dir).isDir() ? QStringList{dir} : QStringList{};
 }
 
+QString Platform::androidNoPermissionsHint()
+{
+    return {};
+}
+
+QString Platform::androidNoDeviceHint()
+{
+    return QCoreApplication::translate("Platform",
+                                       "A phone that is plugged in but not listed needs its maker's USB driver (Pixel: "
+                                       "Google USB Driver, the extras;google;usb_driver package in Project > Android SDK…).");
+}
+
+QString Platform::emulatorAccelerationHint()
+{
+    return QCoreApplication::translate("Platform",
+                                       "The emulator needs a hypervisor: turn on Windows Hypervisor Platform in Windows "
+                                       "Features (or install the Android Emulator hypervisor driver package) and "
+                                       "virtualization in the firmware settings.");
+}
+
+void Platform::setNoConsole(QProcess *process)
+{
+    const auto previous = process->createProcessArgumentsModifier();
+    process->setCreateProcessArgumentsModifier([previous](QProcess::CreateProcessArguments *args) {
+        if (previous)
+            previous(args);
+        args->flags &= ~DWORD(CREATE_NEW_CONSOLE | DETACHED_PROCESS);
+        args->flags |= CREATE_NO_WINDOW;
+    });
+}
+
 QString Platform::androidStudioConfigRoot()
 {
     const QString roaming = QDir::fromNativeSeparators(qEnvironmentVariable("APPDATA"));

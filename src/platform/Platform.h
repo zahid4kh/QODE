@@ -266,6 +266,23 @@ QStringList androidSdkDirs();
 QString androidSdkDefaultDir();
 QString androidStudioConfigRoot();
 
+// What the user can do when Android tools cannot reach a device or start an emulator, added after the tool's own text.
+// - androidNoPermissionsHint: adb lists a device as "no permissions". Unix: udev rules (Debian / Ubuntu's
+//   android-sdk-platform-tools-common package) and the plugdev group, then replug. Windows: empty (adb never says it).
+// - androidNoDeviceHint: no device at all. Unix: empty. Windows: a phone that is plugged in but not listed needs its
+//   maker's USB driver (Pixel: the SDK's Google USB Driver).
+// - emulatorAccelerationHint: the emulator ended because it has no hardware acceleration. Unix: KVM (virtualization
+//   on in the firmware, the kvm group). Windows: the Windows Hypervisor Platform feature or the SDK's Android Emulator
+//   hypervisor driver.
+QString androidNoPermissionsHint();
+QString androidNoDeviceHint();
+QString emulatorAccelerationHint();
+
+// Starts `process` (with startDetached) without a console window of its own. Unix: nothing to do. Windows: Qt opens a
+// new console for a console program started detached from a GUI app (emulator.exe, adb.exe); CREATE_NO_WINDOW instead.
+// Keeps a modifier the process already has.
+void setNoConsole(QProcess *process);
+
 // The folders the C / C++ compiler searches for <headers> (#include completion), those that exist. Unix: the newest
 // /usr/include/c++/<n>, the multiarch folders, /usr/local/include, /usr/include. Windows: MSVC's include folder and the
 // Windows SDK's ucrt / um / shared / winrt when Visual Studio's C++ tools are installed, else MSYS2's MinGW headers

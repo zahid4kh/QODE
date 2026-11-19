@@ -2,6 +2,7 @@
 
 #include "android/AndroidDevices.h"
 #include "android/AndroidEmulators.h"
+#include "platform/Platform.h"
 #include "settings/Icons.h"
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
@@ -246,6 +247,8 @@ void AndroidBar::refresh()
         text = online.isEmpty() ? tr("No device") : tr("Choose a device");
         tip = online.isEmpty() ? tr("No device or emulator connected: plug in a phone with USB debugging on, or start an emulator")
                                : tr("%n devices connected: choose the one Run and Debug use", nullptr, int(online.size()));
+        if (online.isEmpty() && !Platform::androidNoDeviceHint().isEmpty())
+            tip += QLatin1Char('\n') + Platform::androidNoDeviceHint();
         warn = online.isEmpty();
     }
     m_deviceBtn->setText(text);
@@ -280,7 +283,8 @@ void AndroidBar::fillDeviceMenu()
         if (d.state == QLatin1String("unauthorized"))
             a->setToolTip(tr("Allow USB debugging on the device: unlock it and accept the prompt"));
         else if (d.state == QLatin1String("no permissions"))
-            a->setToolTip(tr("This user may not open the device: %1").arg(d.detail));
+            a->setToolTip(tr("This user may not open the device: %1").arg(d.detail)
+                          + (Platform::androidNoPermissionsHint().isEmpty() ? QString() : QLatin1Char('\n') + Platform::androidNoPermissionsHint()));
         else if (!d.online())
             a->setToolTip(tr("Not ready: %1").arg(d.detail));
         else

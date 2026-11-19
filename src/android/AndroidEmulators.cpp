@@ -70,6 +70,7 @@ void AndroidEmulators::start(const QString &avd)
     QFile::remove(log); // both channels append to it: one file, in the order the emulator writes
     QProcess p;
     Platform::setCommand(&p, m_emulator, {QStringLiteral("-avd"), avd});
+    Platform::setNoConsole(&p); // Windows: no console window next to the emulator's own
     p.setStandardOutputFile(log, QIODevice::Append);
     p.setStandardErrorFile(log, QIODevice::Append);
     p.setWorkingDirectory(QFileInfo(m_emulator).absolutePath());
@@ -146,5 +147,17 @@ QString AndroidEmulators::failureLine(const QString &log)
             error = text;
         }
     }
-    return !fatal.isEmpty() ? fatal : error;
+    QString line = !fatal.isEmpty() ? fatal : error;
+    if (line.contains(QLatin1String("requires hardware acceleration"))) {
+        // The next line says why ("CPU acceleration status: This user doesn't have permissions to use KVM (/dev/kvm)."),
+        // then what to do on this OS.
+        static const QRegularExpression status(QStringLiteral(R"(CPU acceleration status:\s*(.+))"), QRegularExpression::CaseInsensitiveOption);
+        const QRegularExpressionMatch s = status.match(log);
+        if (s.hasMatch())
+            line += QLatin1Char(' ') + s.captured(1).trimmed();
+        const QString hint = Platform::emulatorAccelerationHint();
+        if (!hint.isEmpty())
+            line += QLatin1Char(' ') + hint;
+    }
+    return line;
 }

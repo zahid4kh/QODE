@@ -277,7 +277,9 @@ QJsonObject MainWindow::ideAndroidSelect(const QString &device, const QString &v
             return QJsonObject{{"starting", true}};
         if (!d.online())
             return failure(d.state == QLatin1String("unauthorized") ? tr("%1: USB debugging is not allowed yet; the user must accept the prompt on the device").arg(d.label())
-                                                                   : tr("%1 is not ready (%2)").arg(d.label(), d.detail));
+                           : d.state == QLatin1String("no permissions")
+                               ? tr("%1 is not ready (%2). %3").arg(d.label(), d.detail, Platform::androidNoPermissionsHint()).trimmed()
+                               : tr("%1 is not ready (%2)").arg(d.label(), d.detail));
         m_androidPendingAvd.clear();
         SettingsManager::instance().setAndroidDevice(d.serial);
         m_androidBar->setDevice(d.serial);

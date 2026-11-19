@@ -65,6 +65,7 @@ SOURCES += \
     src/app/QodeFiles.cpp \
     src/app/InstanceRegistry.cpp \
     src/app/StartupProfile.cpp \
+    src/app/NetworkManager.cpp \
     src/settings/SettingsManager.cpp \
     src/settings/Theme.cpp \
     src/settings/ThemeManager.cpp \
@@ -365,6 +366,7 @@ HEADERS += \
     src/app/QodeFiles.h \
     src/app/InstanceRegistry.h \
     src/app/StartupProfile.h \
+    src/app/NetworkManager.h \
     src/settings/SettingsManager.h \
     src/settings/Theme.h \
     src/settings/ThemeManager.h \

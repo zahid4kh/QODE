@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/NetworkManager.h"
 #include <QCryptographicHash>
 #include <QFile>
 #include <QNetworkAccessManager>
@@ -53,7 +54,7 @@ private:
     QString archiveName() const;
     QUrl archiveUrl() const;
 
-    QNetworkAccessManager m_net;
+    NetworkManager m_net;
     QPointer<QNetworkReply> m_reply;
     QProcess *m_proc = nullptr;
     QFile m_file;

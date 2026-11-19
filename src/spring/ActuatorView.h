@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/NetworkManager.h"
 #include "settings/Theme.h"
 
 #include <QNetworkAccessManager>
@@ -48,7 +49,7 @@ private:
     void showMetrics(const QJsonValue &v);
     void showGeneric(const QJsonValue &v);
 
-    QNetworkAccessManager m_net;
+    NetworkManager m_net;
     QNetworkReply *m_reply = nullptr;
     QString m_base, m_resources;
     bool m_running = false;

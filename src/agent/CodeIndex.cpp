@@ -1,4 +1,5 @@
 #include "CodeIndex.h"
+#include "app/NetworkManager.h"
 
 #include "ai/AiEnv.h"
 #include "ai/GeminiClient.h"
@@ -82,7 +83,7 @@ struct JobResult {
 
 CodeIndex::CodeIndex(QObject *parent)
     : QObject(parent)
-    , m_net(new QNetworkAccessManager(this))
+    , m_net(new NetworkManager(this))
     , m_pumpTimer(new QTimer(this))
     , m_saveTimer(new QTimer(this))
 {

@@ -1,4 +1,5 @@
 #include "AgentRun.h"
+#include "app/NetworkManager.h"
 
 #include "ai/ClaudeClient.h"
 #include "ai/GeminiClient.h"
@@ -31,7 +32,7 @@ constexpr int kPruneWhenContextExceedsChars = 240000;
 AgentRun::AgentRun(AgentTools *tools, QObject *parent)
     : QObject(parent)
     , m_tools(tools)
-    , m_net(new QNetworkAccessManager(this))
+    , m_net(new NetworkManager(this))
     , m_retryTimer(new QTimer(this))
     , m_tick(new QTimer(this))
 {

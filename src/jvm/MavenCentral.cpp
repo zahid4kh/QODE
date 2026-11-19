@@ -1,4 +1,5 @@
 #include "jvm/MavenCentral.h"
+#include "app/NetworkManager.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -34,7 +35,7 @@ QString errorOf(QNetworkReply *reply)
 
 MavenCentral::MavenCentral(QObject *parent)
     : QObject(parent)
-    , m_net(new QNetworkAccessManager(this))
+    , m_net(new NetworkManager(this))
 {
 }
 

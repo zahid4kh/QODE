@@ -1,4 +1,5 @@
 #include "ExpoSchema.h"
+#include "app/NetworkManager.h"
 #include "platform/AppPaths.h"
 #include "platform/Platform.h"
 
@@ -26,7 +27,7 @@ QVersionNumber versionOfFile(const QString &name)
 }
 } // namespace
 
-ExpoSchema::ExpoSchema(QObject *parent) : QObject(parent), m_net(new QNetworkAccessManager(this)) {}
+ExpoSchema::ExpoSchema(QObject *parent) : QObject(parent), m_net(new NetworkManager(this)) {}
 
 QString ExpoSchema::cacheDir()
 {

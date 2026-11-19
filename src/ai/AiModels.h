@@ -22,7 +22,8 @@ inline constexpr Info kGemini[] = {{"gemini-3.5-flash-lite", "Gemini 3.5 Flash-L
                                    {"gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite", ""},
                                    {"gemini-3.6-flash", "Gemini 3.6 Flash", ""},
                                    {"gemini-3.7-flash", "Gemini 3.7 Flash", ""},
-                                   {"gemini-3.8-flash", "Gemini 3.8 Flash", ""}};
+                                   {"gemini-3.8-flash", "Gemini 3.8 Flash", ""},
+                                   {"gemini-4-hydrogen", "Gemini 4 Hydrogen", ""}};
 
 inline QString label(const QString &id)
 {

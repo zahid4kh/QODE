@@ -22,6 +22,7 @@ import {
   Zap,
 } from "lucide-react";
 
+import { AndroidSection } from "@/components/android-section";
 import { FilesMock } from "@/components/files-mock";
 import { LinuxIcon, WindowsIcon } from "@/components/os-icons";
 import { getDownloads, RELEASES_PAGE, REPO } from "@/lib/releases";
@@ -164,6 +165,9 @@ export default async function Page() {
           </a>
           <a className="transition-colors hover:text-foreground" href="#features">
             Features
+          </a>
+          <a className="transition-colors hover:text-foreground" href="#android">
+            Android
           </a>
           <a className="transition-colors hover:text-foreground" href="#platforms">
             Platforms
@@ -313,6 +317,9 @@ export default async function Page() {
           ))}
         </div>
       </section>
+
+      {/* ANDROID */}
+      <AndroidSection />
 
       {/* PLATFORMS */}
       <section
@@ -544,7 +551,10 @@ export default async function Page() {
       </section>
 
       <footer className="relative z-10 mx-auto flex max-w-7xl flex-col items-start justify-between gap-3 border-t border-border px-6 py-8 text-xs text-muted-foreground sm:flex-row sm:items-center lg:px-10">
-        <span>© 2026 QODE · MIT licensed · Windows and Linux</span>
+        <span>
+          © 2026 QODE · MIT licensed · Windows and Linux · Android is a trademark of Google LLC; Kotlin is a
+          trademark of JetBrains s.r.o.
+        </span>
         <a href={REPO} className="flex items-center gap-1.5 transition-colors hover:text-foreground">
           Made for people who like their editors light
           <ArrowUpRight className="size-3" />

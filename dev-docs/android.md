@@ -1,6 +1,8 @@
 # Android
 
-Native Android apps (Kotlin, Gradle, the Android Gradle Plugin). Code lives in `src/android/`, wired by `window/MainWindowAndroid.cpp`.
+Native Android apps (Kotlin, Gradle, the Android Gradle Plugin). Code lives in `src/android/`, wired by `window/MainWindowAndroid.cpp` (bar, run, debug, status bar, Logcat), `MainWindowAndroidDevices.cpp` (device menu), `MainWindowAndroidCheck.cpp` (build check), `MainWindowAndroidLint.cpp`, `MainWindowAndroidRes.cpp` (resources, manifest), `MainWindowCompose.cpp` (previews, new files) and `MainWindowIdeAndroid.cpp` (chat and Claude Code tools).
+
+Sections: [SDK](#sdk), [SDK dialog and status bar](#sdk-dialog-and-status-bar), [Build model](#build-model), [Run configurations and build variant](#run-configurations-and-build-variant), [Devices, run and debug](#devices-run-and-debug), [Logcat panel](#logcat-panel), [Diagnostics](#diagnostics), [Lint](#lint), [Resources and manifest](#resources-and-manifest), [Compose helpers](#compose-helpers), [QODE chat and Claude Code](#qode-chat-and-claude-code), [Template](#template), [Linux and Windows](#linux-and-windows).
 
 ## Naming and brand rules
 
@@ -33,6 +35,60 @@ These follow Google's Android brand guidelines and apply to all user-visible tex
 - **Platform names.** From API 37 on, a platform's folder and package carry the minor level: compileSdk 37 is `platforms;android-37.0`, while 36 stayed `android-36` and 36.1 is `android-36.1`. `AndroidProject::platformPackage` writes `37.0` for 37, and `hasPackage` takes `android-37` and `android-37.0` as the same platform.
 - **Tools.** `tool(sdk, name)`: `adb` (platform-tools), `emulator`, `sdkmanager` / `avdmanager` from `cmdline-tools/latest/bin`, else the newest `cmdline-tools/<version>/bin`, else the old `tools/bin`. It tries `name + Platform::exeSuffix()`, `name.bat`, then `name`, so the same code finds `adb.exe` and `sdkmanager.bat` on Windows.
 - **Licences.** `licencesAccepted(sdk)` checks for `licenses/android-sdk-license`: sdkmanager and Gradle install nothing until it exists.
+
+## SDK dialog and status bar
+
+**Project > Android SDK…** (`android/AndroidSdkDialog`, not modal):
+
+- the SDK and where it came from
+- *This project needs*: each package of `AndroidProject::sdkPackages()` (compileSdk platforms, plus build-tools and NDK when the build pins them) and `platform-tools` (adb), each with ✓ / ✗ and the modules that use it
+- the installed packages, grouped
+
+The buttons:
+
+- **Install Missing**, **Install** (the packages typed into the field; double-clicking a package fills it in) and **Accept Licences…** run `sdkmanager` visibly in the QODE terminal (`runInTerminal`), so its licence questions are answered there by the user. Each package is shell-quoted, because `platforms;android-37.0` contains a `;`.
+- **Use Another SDK…** picks a folder that looks like an SDK, then asks what for:
+  - **This Project** / **All Projects**: QODE's setting (`SettingsManager::setAndroidSdk`), nothing written into the project; handed to Gradle as `ANDROID_HOME`. *This Project* is not offered when `local.properties` names an SDK (Gradle reads that first; the question says so).
+  - **local.properties**: writes `sdk.dir` (escaped like Android Studio) to the project's `local.properties`, replacing an existing `sdk.dir` line and leaving the other lines as they are.
+
+  Then the Java / Kotlin servers restart, because their Gradle import reads it.
+- **Forget Choice** (shown while QODE has a choice) clears the project's choice, else the global one.
+- **Download Command-line Tools…** (shown while there is no `sdkmanager`) sets up an SDK, below.
+
+The list is read again whenever the dialog becomes active (back from the terminal) and on Refresh.
+
+**Setting up an SDK** (`android/AndroidSdkInstaller`, like `jvm/JdkInstaller`): into the SDK that lacks `sdkmanager`, else `AndroidSdkInstaller::defaultRoot()` (`Platform::androidSdkDefaultDir()`: `~/Android/Sdk`, `%LOCALAPPDATA%\Android\Sdk`; portable QODE: `<data>/android-sdk`), or a folder the user picks.
+
+1. Read Google's manifest `https://dl.google.com/android/repository/repository2-3.xml` (`QXmlStreamReader`): the `remotePackage path="cmdline-tools;latest"` archive whose `host-os` is `linux` / `windows` (an archive with this CPU's `host-arch` wins over one without), its `<checksum type="sha1">`, size and file name (checked against `^[\w.-]+\.zip$`). It also notes the newest stable `platforms;android-N` and `build-tools;N` (plain versions only: no `-rc`, `-ext`, codenames) for the first sdkmanager run.
+2. Download into `<sdk>/.qode-download/` (disk space checked first: 3× the archive), SHA-1 checked.
+3. Unpack with `filesystem/ZipExtract` on a worker thread (`QThread::create`; cancel through an atomic flag, the destructor waits). GNU tar reads no zips and `unzip` is not always installed, so QODE unpacks with zlib itself, applying the Unix mode bits from the archive (`bin/sdkmanager` must stay executable) and refusing absolute names, `..` and symlinks.
+4. Move the archive's `cmdline-tools/` to `<sdk>/cmdline-tools/latest` (an existing `latest` without sdkmanager stops it: the user moves it away, QODE deletes nothing).
+5. Record what QODE created in `<data>/downloaded-android-sdk.txt`: the SDK folder when QODE made it, else only `cmdline-tools/latest`. `app/QodeFiles` lists them (`android-sdk-N`, unticked in the uninstaller: projects and Android Studio may use the SDK).
+
+Then: an SDK in a folder QODE would not find by itself becomes the global QODE choice; `sdkChanged` exports it as `ANDROID_HOME`; the dialog offers one sdkmanager run in the terminal for `platform-tools`, the platforms the project needs (else the newest stable one) and the newest build tools (unless the build pins a version), where the user reads and accepts the licences. A failed or cancelled run removes `.qode-download` and the SDK folder if QODE made it and it is still empty. Closing the dialog during a download asks first.
+
+Verified: `ZipExtract` unpacks a zip of the real `cmdline-tools/latest` identical to the original (`diff -r`) with the exec bits kept; the manifest parser finds 328 packages, the Linux / Windows archives with their SHA-1, `platforms;android-37.2` and `build-tools;37.0.0` (November 2026). The download itself was not run from the development shell (no Qt request got through there, the JDK download's included).
+
+**AGP compatibility** (`Agp` in `android/AndroidProject.h`, from developer.android.com/build/releases/about-agp, checked November 2026 up to AGP 9.5):
+
+- `minGradle(agp)`: the minimum Gradle per AGP release, e.g. 9.5 → 9.6.0, 9.0 → 9.1.0, 8.13 → 8.13, 7.4 → 7.5.
+- `minJava(agp)`: 17 from AGP 8, 11 for AGP 7, 8 before that.
+- `minForApi(api)`: the oldest AGP for a compileSdk or targetSdk, e.g. 37 → 9.1.1, 36.1 → 8.13.0, 36 → 8.9.1, 35 → 8.6.0, 34 → 8.1.1, 33 → 7.2.
+
+A release newer than the table gets its newest row. Update the tables when a new AGP comes out.
+
+**Status bar** (next to Kotlin / Java / Gradle, Android builds only; `window/MainWindowAndroid.cpp`, called from `updateJvmStatus`):
+
+- **AGP x** (the robot in `Theme::brandAndroid`) opens the declaration. It shows ⚠ when:
+  - the wrapper's Gradle is older than `Agp::minGradle`. A click then offers **Update Wrapper**, which rewrites `distributionUrl` through `JvmTools::setWrapperVersion`.
+  - a module's compileSdk or targetSdk needs a newer AGP
+  - the project JDK is older than `Agp::minJava`. The Java button warns about this too.
+
+  AGP runs inside Gradle's JVM, so `JdkScanner::needsOf` takes it into account as well (`Needs::agp` / `agpJava`): `forGradle(…, minJava)` only picks a JDK of at least `Agp::minJava` for the Kotlin / Java servers' Gradle import, the download offer (`offerJdkFix`) names a release that satisfies both Gradle and AGP, and **Project > Project JDK…** warns when the selected JDK is too old for the AGP (✓ when it is fine).
+- The AGP ⚠ also covers `AndroidProject::composeProblems`: Compose turned on without the Compose compiler plugin under Kotlin 2.
+- **API x** shows the main module's compileSdk (the first application module), lists every module's compileSdk / minSdk / targetSdk with locations, the SDK, and what it lacks. It shows ⚠ when there is no SDK or a needed package is missing, and a click opens the SDK dialog.
+
+They refresh when a build file, version catalog, `gradle.properties`, `local.properties`, `AndroidManifest.xml` or the wrapper properties are saved, when the SDK dialog closes, and when `AndroidProject::isFresh` says the build changed outside QODE. Tooltips end with "Android is a trademark of Google LLC.".
 
 ## Build model
 
@@ -95,11 +151,11 @@ Debug (Shift+F9 / the Debug action) in an Android project never adds QODE's JDWP
 
 ## Devices, run and debug
 
-**Devices** (`android/AndroidDevices`, Qt Core), while the Android bar shows and QODE's window is active (`QGuiApplication::applicationState`): `adb track-devices` runs as a tracked child, and each report it prints (the whole list, length-prefixed) makes QODE list the devices again with `adb devices -l` at once (simpler than reading the report, and it brings model / product). Then a plugged-in phone or a starting emulator shows within a moment; a listing every 15 s stays as a safety net. When track-devices cannot start or ends, `adb devices -l` every 3 s, and tracking is tried again 30 s later. A report that comes in while a listing runs lists once more after it (`m_again`). Also on demand: the device menu opening, Run asking `whenListed`. It parses serial, state (`device`, `offline`, `unauthorized`, `no permissions …`, …), model, product and device; an emulator's AVD name comes from `adb -s emulator-N emu avd name`, asked once per serial (again at the next listing when that fails: without the name a started emulator never counted as up, and its normal shutdown later showed as "did not start" with the log's shutdown line "stop: Not implemented"), kept while that emulator is offline (it restarts) and forgotten when the serial goes away (the next emulator may get the same port). The first listing starts adb's server when it is not running, as Android Studio does; that server is adb's own and keeps running after QODE (decided in Phase 5: Android Studio leaves it running too, and stopping it would cut off other tools using it). `AndroidDevices::run` is the shared helper for one adb call (no shell, timeout, output decoded, callback dropped when the owner is being destroyed).
+**Devices** (`android/AndroidDevices`, Qt Core), while the Android bar shows and QODE's window is active (`QGuiApplication::applicationState`): `adb track-devices` runs as a tracked child, and each report it prints (the whole list, length-prefixed) makes QODE list the devices again with `adb devices -l` at once (simpler than reading the report, and it brings model / product). Then a plugged-in phone or a starting emulator shows within a moment; a listing every 15 s stays as a safety net. When track-devices cannot start or ends, `adb devices -l` every 3 s, and tracking is tried again 30 s later. A report that comes in while a listing runs lists once more after it (`m_again`). Also on demand: the device menu opening, Run asking `whenListed`. It parses serial, state (`device`, `offline`, `unauthorized`, `no permissions …`, …), model, product and device; an emulator's AVD name comes from `adb -s emulator-N emu avd name`, asked once per serial (again at the next listing when that fails: without the name a started emulator never counted as up, and its normal shutdown later showed as "did not start" with the log's shutdown line "stop: Not implemented"), kept while that emulator is offline (it restarts) and forgotten when the serial goes away (the next emulator may get the same port). The first listing starts adb's server when it is not running, as Android Studio does; that server is adb's own and keeps running after QODE (decided: Android Studio leaves it running too, and stopping it would cut off other tools using it). `AndroidDevices::run` is the shared helper for one adb call (no shell, timeout, output decoded, callback dropped when the owner is being destroyed).
 
 **Booting:** an online device is asked `getprop sys.boot_completed` once it is listed, and every 2 s while that is not `1` (`Device::booting`; the bar and the menu say "(starting)"). Installing fails until Android has started, so Run / Debug / Stop / Restart on a booting device, or on an emulator that is still `offline` (it shows so for a while when it comes up), wait (`whenBooted`, "Waiting for … to finish starting…" in the status bar) and then go on. A device that goes offline for a moment during the wait (adbd restarts while booting) is still waited for; the wait ends when the device is ready, gone, or after 3 minutes. Tried on the emulator: F5 right after a reboot waited about 20 s and then deployed.
 
-**Emulators** (`android/AndroidEmulators`, Qt Core; the device menu's Start Emulator submenu): `emulator -list-avds` (the SDK's emulator, `AndroidSdk::tool`), listed when an Android project opens (the chat's `android_status` / `android_run` name AVDs before anyone opened the menu: it answered "known: none") and again when the device menu opens; running AVDs (an online emulator with that AVD name) and starting ones are greyed. Start: `emulator -avd <name>` with `QProcess::startDetached`, so it keeps running after QODE ends, like one started from a shell (QODE has no reason to end someone's emulator; the menu's Stop Emulator does). Its stdout and stderr go to `AppPaths::cache("android/emulator-<avd>.log")` (both appended to one file, removed first: `startDetached` ignores `MergedChannels`). While it starts, `Platform::processAlive(pid)` every second: if the process ends before adb lists the emulator, the status bar says why from the log (`failureLine`: its PANIC / FATAL line, else its last ERROR line, skipping "Setting read-only feature …", which every start prints) and names the log. Watching stops when adb lists it (`appeared`) or after 5 minutes. The emulator started from the menu becomes the device in use (`SettingsManager::androidDevice`) once adb lists it with that AVD name. The emulator launcher execs qemu (same pid), so the pid check holds. Creating AVDs is not in QODE (the menu says to use Android Studio's Device Manager or avdmanager; an AVD manager is an open question in the plan). Tried with an AVD in a scratch `ANDROID_AVD_HOME`: start, boot, chosen as device; an AVD without its config folder reports "CPU Architecture 'arm' is not supported by the QEMU2 emulator".
+**Emulators** (`android/AndroidEmulators`, Qt Core; the device menu's Start Emulator submenu): `emulator -list-avds` (the SDK's emulator, `AndroidSdk::tool`), listed when an Android project opens (the chat's `android_status` / `android_run` name AVDs before anyone opened the menu: it answered "known: none") and again when the device menu opens; running AVDs (an online emulator with that AVD name) and starting ones are greyed. Start: `emulator -avd <name>` with `QProcess::startDetached`, so it keeps running after QODE ends, like one started from a shell (QODE has no reason to end someone's emulator; the menu's Stop Emulator does). Its stdout and stderr go to `AppPaths::cache("android/emulator-<avd>.log")` (both appended to one file, removed first: `startDetached` ignores `MergedChannels`). While it starts, `Platform::processAlive(pid)` every second: if the process ends before adb lists the emulator, the status bar says why from the log (`failureLine`: its PANIC / FATAL line, else its last ERROR line, skipping "Setting read-only feature …", which every start prints) and names the log. Watching stops when adb lists it (`appeared`) or after 5 minutes. The emulator started from the menu becomes the device in use (`SettingsManager::androidDevice`) once adb lists it with that AVD name. The emulator launcher execs qemu (same pid), so the pid check holds. Creating AVDs is not in QODE (the menu says to use Android Studio's Device Manager or avdmanager; an AVD manager may come later). Tried with an AVD in a scratch `ANDROID_AVD_HOME`: start, boot, chosen as device; an AVD without its config folder reports "CPU Architecture 'arm' is not supported by the QEMU2 emulator".
 
 **Device actions** (the device menu, for the device in use: the chosen one, else the only one online; `MainWindowAndroidDevices.cpp`):
 
@@ -127,7 +183,7 @@ The runner's output goes to the Logcat panel's Run page (`SpringLogView`: Gradle
 
 **Live reload** (the zap switch, on by default): Run adds `--continuous`. After the first deploy Gradle prints "Waiting for changes to input files…" (state `Watching`, the bar says "Live"); a saved change to any input of the build (Kotlin / Java sources, resources, the manifest, assets) starts the next build ("Change detected, executing build…", a "Change saved: rebuilding" divider in the Run page), which recompiles incrementally, reinstalls and restarts the app. Measured on the emulator: about 2-3 s from save to the restarted app for a one-line change in a composable. A failed build keeps watching: the next save that fixes it deploys again. The app restarts (its state is lost): Android Studio's Apply Changes and Compose Live Edit swap code into the running process through its own agent on the device, which QODE does not have. Turning the switch off while live stops the watching Gradle (the app keeps running). Debug always builds once, without `--continuous` (every rebuild would end the session). `BUILD SUCCESSFUL` ends the Building / Installing state at once: Gradle's continuous build can exit right after it ("Unable to watch same file twice via different paths … Exiting continuous build as Gradle does not watch any file system locations", seen with a project under a path Gradle reached two ways), and the process ending while still "Installing" was read as a failed build (status bar and the chat's `android_run` said "build failed" for an app that had started). The status bar now says live reload ended.
 
-**Stop**: ends a running Run / live reload (`AndroidRunner::stop`: `ProcessTree::stop`, a kill after 3 s) and force-stops the app (`am force-stop`). **Restart** (in place of the plan's "Apply and restart"): `am start -S -n …`, the installed build started fresh without building; `am` prints `Error: Activity class … does not exist` (exit code 1 on recent Android, 0 on old) when the app is not installed, shown in the status bar.
+**Stop**: ends a running Run / live reload (`AndroidRunner::stop`: `ProcessTree::stop`, a kill after 3 s) and force-stops the app (`am force-stop`). **Restart** (instead of Android Studio's Apply Changes, which needs its device agent): `am start -S -n …`, the installed build started fresh without building; `am` prints `Error: Activity class … does not exist` (exit code 1 on recent Android, 0 on old) when the app is not installed, shown in the status bar.
 
 **Debug** (`android/AndroidAppDebug` + the JVM debugger in `debug/`): the variant must be debuggable and have a launcher activity.
 
@@ -157,7 +213,7 @@ It is started again 3 s after it ends (a reboot, a cable pulled); the replayed l
 
 **One message, one entry.** logcat prints each line of a message (a stack trace, ActivityManager's ANR report) with the same header, so a line with the same date, time, uid, pid, tid, level and tag as the entry before it is added to that entry (`Logcat::continues`). Two log calls of one thread with one tag in the same millisecond join as well: `-v threadtime` has no message boundaries (Android Studio reads logcat's binary format, which has them). The view draws the further lines under the first, indented by two spaces; a line that arrives in a later batch is drawn under its entry when that entry is the last one shown, else the whole entry is drawn once it matches the filter. A frame's tab becomes two spaces and "at" is joined to the frame with a non-breaking space, so a wrapped frame keeps its "at" (copying gives a plain space).
 
-`android/LogcatPanel` is a panel of the right-hand island (a decision of the user, instead of the plan's tab in the terminal panel): View > Logcat (Ctrl+Alt+L, enabled in Android projects) and the Android bar's log button toggle it. Its Logcat page (`LogcatView`, a read-only `QPlainTextEdit`) shows by default only the app's lines:
+`android/LogcatPanel` is a panel of the right-hand island (rather than a terminal tab, so it sits beside the code): View > Logcat (Ctrl+Alt+L, enabled in Android projects) and the Android bar's log button toggle it. Its Logcat page (`LogcatView`, a read-only `QPlainTextEdit`) shows by default only the app's lines:
 
 - by uid: `refreshAndroidAppUid` asks `pm list packages -U --user current <appId>` (the current user's uid, not Secure Folder's or a work profile's) when the device or app changes and for each new process `pollAndroidApp` finds (a reinstall can change the uid). So the lines of a process QODE never saw start (an earlier run, one started from the launcher) show too. Older devices without `-U` / `-v uid`: -1, the pids alone decide;
 - by pid: from ActivityManager's `Start proc <pid>:<appId>` lines as they arrive (`Logcat::startedProcess`, so the first lines of a fresh process show at once) and from `pollAndroidApp` (`pidof`; a device without it, Android 6 and older, gets `ps` from then on); pids seen once stay;
@@ -172,14 +228,6 @@ It is started again 3 s after it ends (a reboot, a cable pulled); the replayed l
 The last 50 000 entries are kept (a filter change draws the newest 20 000). The context menu adds Copy All Shown and Save Shown Lines…. The Run page holds the Run / live reload output (above).
 
 Tried in QODE on the Pixel 9 emulator (API 36) with a test app that throws `IllegalStateException` caused by `IllegalArgumentException` and one that sleeps 20 s on the main thread: the trace as one entry with its `MainActivity.kt:36` / `:40` / `:42` frames as links, Fix with QODE filling the chat with the trace and MainActivity.kt, the ANR notice, an old crash shown but not announced after a restart of QODE, `is:crash`, `is:anr`, `tag:Demo -message:crash`, `tag=:Demo freeze`, `package:nexuslauncher level:I` (a process started at boot, named by `ps`) and a bad `message~:(`.
-
-**AGP compatibility** (`Agp` in the same header, from developer.android.com/build/releases/about-agp, checked November 2026 up to AGP 9.5):
-
-- `minGradle(agp)`: the minimum Gradle per AGP release, e.g. 9.5 → 9.6.0, 9.0 → 9.1.0, 8.13 → 8.13, 7.4 → 7.5.
-- `minJava(agp)`: 17 from AGP 8, 11 for AGP 7, 8 before that.
-- `minForApi(api)`: the oldest AGP for a compileSdk or targetSdk, e.g. 37 → 9.1.1, 36.1 → 8.13.0, 36 → 8.9.1, 35 → 8.6.0, 34 → 8.1.1, 33 → 7.2.
-
-A release newer than the table gets its newest row. Update the tables when a new AGP comes out.
 
 ## Diagnostics
 
@@ -211,7 +259,7 @@ for the chosen application module (`AndroidProject::appModule`; it compiles the 
 
 **Not done:** warnings from the build; data binding errors; checking a module that the application module does not use (a lone library is checked only when it is the only module); AAPT's resource *compile* errors (a bad value such as `<color>notacolor</color>`) point AGP's blame at the wrong file (a library's `values.xml`) and are not shown.
 
-**UI freezes while an Android project opens.** The Kotlin server's log (LSP > Kotlin > Show Server Log) showed "UI thread was blocked for 119 ms" and "… 370 ms" while every reply handler took 0 ms: the time goes to QODE's own UI work, not to the server's answers. Not found yet.
+**UI freezes while an Android project opens** (found with eu-stack samples of the main thread, fixed): the Kotlin server's log showed "UI thread was blocked for 119 ms" / "… 370 ms" with every reply handler at 0 ms. The time went to the SDK inventory walking Android Studio's `icons/` folder (see [SDK](#sdk)) and to a theme re-apply after every settings write (100-160 ms each; the themes watcher, see [app.md](app.md)).
 
 ## Lint
 
@@ -278,53 +326,7 @@ Tried on the Pixel 9 emulator (API 37) with Android Studio's Empty Activity proj
 
 ## QODE chat and Claude Code
 
-The chat's tool group `android` (declared only where the Android bar shows, so other projects pay nothing for it) and the same five tools on QODE's MCP server for Claude Code: `android_status`, `android_run` (run / stop / restart, a device or emulator, a variant; waits and answers with the build errors or the app's first log lines and whether it crashed), `android_check` (the build check now, or lint), `logcat` (the panel's query syntax) and `android_screenshot` (scaled to 1000 pixels; `show: true` also opens it in the media panel for the user). Details in [agent.md](agent.md). Claude Code also gets a paragraph in the server's instructions and the `qode:android` skill ([claude-code.md](claude-code.md)). `get_problems` already carried the build check's, Run's and lint's problems (Phase 7 / 8), so there is no separate lint-results tool.
-
-## SDK dialog and status bar
-
-**Project > Android SDK…** (`android/AndroidSdkDialog`, not modal):
-
-- the SDK and where it came from
-- *This project needs*: each package of `AndroidProject::sdkPackages()` (compileSdk platforms, plus build-tools and NDK when the build pins them) and `platform-tools` (adb), each with ✓ / ✗ and the modules that use it
-- the installed packages, grouped
-
-The buttons:
-
-- **Install Missing**, **Install** (the packages typed into the field; double-clicking a package fills it in) and **Accept Licences…** run `sdkmanager` visibly in the QODE terminal (`runInTerminal`), so its licence questions are answered there by the user. Each package is shell-quoted, because `platforms;android-37.0` contains a `;`.
-- **Use Another SDK…** picks a folder that looks like an SDK, then asks what for:
-  - **This Project** / **All Projects**: QODE's setting (`SettingsManager::setAndroidSdk`), nothing written into the project; handed to Gradle as `ANDROID_HOME`. *This Project* is not offered when `local.properties` names an SDK (Gradle reads that first; the question says so).
-  - **local.properties**: writes `sdk.dir` (escaped like Android Studio) to the project's `local.properties`, replacing an existing `sdk.dir` line and leaving the other lines as they are.
-
-  Then the Java / Kotlin servers restart, because their Gradle import reads it.
-- **Forget Choice** (shown while QODE has a choice) clears the project's choice, else the global one.
-- **Download Command-line Tools…** (shown while there is no `sdkmanager`) sets up an SDK, below.
-
-The list is read again whenever the dialog becomes active (back from the terminal) and on Refresh.
-
-**Setting up an SDK** (`android/AndroidSdkInstaller`, like `jvm/JdkInstaller`): into the SDK that lacks `sdkmanager`, else `AndroidSdkInstaller::defaultRoot()` (`Platform::androidSdkDefaultDir()`: `~/Android/Sdk`, `%LOCALAPPDATA%\Android\Sdk`; portable QODE: `<data>/android-sdk`), or a folder the user picks.
-
-1. Read Google's manifest `https://dl.google.com/android/repository/repository2-3.xml` (`QXmlStreamReader`): the `remotePackage path="cmdline-tools;latest"` archive whose `host-os` is `linux` / `windows` (an archive with this CPU's `host-arch` wins over one without), its `<checksum type="sha1">`, size and file name (checked against `^[\w.-]+\.zip$`). It also notes the newest stable `platforms;android-N` and `build-tools;N` (plain versions only: no `-rc`, `-ext`, codenames) for the first sdkmanager run.
-2. Download into `<sdk>/.qode-download/` (disk space checked first: 3× the archive), SHA-1 checked.
-3. Unpack with `filesystem/ZipExtract` on a worker thread (`QThread::create`; cancel through an atomic flag, the destructor waits). GNU tar reads no zips and `unzip` is not always installed, so QODE unpacks with zlib itself, applying the Unix mode bits from the archive (`bin/sdkmanager` must stay executable) and refusing absolute names, `..` and symlinks.
-4. Move the archive's `cmdline-tools/` to `<sdk>/cmdline-tools/latest` (an existing `latest` without sdkmanager stops it: the user moves it away, QODE deletes nothing).
-5. Record what QODE created in `<data>/downloaded-android-sdk.txt`: the SDK folder when QODE made it, else only `cmdline-tools/latest`. `app/QodeFiles` lists them (`android-sdk-N`, unticked in the uninstaller: projects and Android Studio may use the SDK).
-
-Then: an SDK in a folder QODE would not find by itself becomes the global QODE choice; `sdkChanged` exports it as `ANDROID_HOME`; the dialog offers one sdkmanager run in the terminal for `platform-tools`, the platforms the project needs (else the newest stable one) and the newest build tools (unless the build pins a version), where the user reads and accepts the licences. A failed or cancelled run removes `.qode-download` and the SDK folder if QODE made it and it is still empty. Closing the dialog during a download asks first.
-
-Verified: `ZipExtract` unpacks a zip of the real `cmdline-tools/latest` identical to the original (`diff -r`) with the exec bits kept; the manifest parser finds 328 packages, the Linux / Windows archives with their SHA-1, `platforms;android-37.2` and `build-tools;37.0.0` (November 2026). The download itself was not run from the development shell (no Qt request got through there, the JDK download's included).
-
-**Status bar** (next to Kotlin / Java / Gradle, Android builds only; `window/MainWindowAndroid.cpp`, called from `updateJvmStatus`):
-
-- **AGP x** (the robot in `Theme::brandAndroid`) opens the declaration. It shows ⚠ when:
-  - the wrapper's Gradle is older than `Agp::minGradle`. A click then offers **Update Wrapper**, which rewrites `distributionUrl` through `JvmTools::setWrapperVersion`.
-  - a module's compileSdk or targetSdk needs a newer AGP
-  - the project JDK is older than `Agp::minJava`. The Java button warns about this too.
-
-  AGP runs inside Gradle's JVM, so `JdkScanner::needsOf` takes it into account as well (`Needs::agp` / `agpJava`): `forGradle(…, minJava)` only picks a JDK of at least `Agp::minJava` for the Kotlin / Java servers' Gradle import, the download offer (`offerJdkFix`) names a release that satisfies both Gradle and AGP, and **Project > Project JDK…** warns when the selected JDK is too old for the AGP (✓ when it is fine).
-- The AGP ⚠ also covers `AndroidProject::composeProblems`: Compose turned on without the Compose compiler plugin under Kotlin 2.
-- **API x** shows the main module's compileSdk (the first application module), lists every module's compileSdk / minSdk / targetSdk with locations, the SDK, and what it lacks. It shows ⚠ when there is no SDK or a needed package is missing, and a click opens the SDK dialog.
-
-They refresh when a build file, version catalog, `gradle.properties`, `local.properties`, `AndroidManifest.xml` or the wrapper properties are saved, when the SDK dialog closes, and when `AndroidProject::isFresh` says the build changed outside QODE. Tooltips end with "Android is a trademark of Google LLC.".
+The chat's tool group `android` (declared only where the Android bar shows, so other projects pay nothing for it) and the same five tools on QODE's MCP server for Claude Code: `android_status`, `android_run` (run / stop / restart, a device or emulator, a variant; waits and answers with the build errors or the app's first log lines and whether it crashed), `android_check` (the build check now, or lint), `logcat` (the panel's query syntax) and `android_screenshot` (scaled to 1000 pixels; `show: true` also opens it in the media panel for the user). Details in [agent.md](agent.md). Claude Code also gets a paragraph in the server's instructions and the `qode:android` skill ([claude-code.md](claude-code.md)). `get_problems` already carried the build check's, Run's and lint's problems, so there is no separate lint-results tool.
 
 ## Template
 
@@ -355,7 +357,7 @@ Checked on Linux: the template was instantiated with minSdk 26 / 24 / 33, with a
 - **local.properties:** a Windows `sdk.dir` is written with escaped backslashes and colon.
 - **Command-line Tools download:** the manifest's `windows` archive on Windows, `linux` on Linux; `ZipExtract` is the same code on both (the mode bits only matter on Unix). The default folder comes from `Platform::androidSdkDefaultDir()`. `exportRoot` uses `qputenv` with the local 8-bit encoding: an SDK path with characters outside the Windows ANSI code page would not reach child processes intact.
 - **Tools:** `AndroidSdk::tool` finds `adb.exe`, `emulator.exe`, `sdkmanager.bat` and `avdmanager.bat` with no `#ifdef`. The sdkmanager line is written for sh and translated for the Windows shell by `runInTerminal`.
-- **Run configurations:** `gradlew.bat` comes from `Platform::wrapperCommand`, `adb.exe` from `AndroidSdk::tool`; the `install && adb shell am start` line is written for sh and translated for cmd / PowerShell by `runInTerminal`.
+- **Run configurations:** `gradlew.bat` comes from `Platform::wrapperCommand`, `adb.exe` from `AndroidSdk::tool` (handed to the deploy task as `-Pqode.deploy.adb`); the stored `gradlew … qodeDeploy` / test lines are written for sh and translated for cmd / PowerShell by `runInTerminal`.
 - **Devices, run and debug:** adb and the Run / live reload Gradle are started directly (`Platform::setCommand`: `gradlew.bat` through cmd on Windows; `ProcessTree::stop` answers its "Terminate batch job"); the deploy task calls adb with Java's `ProcessBuilder`. The test lines in the terminal (`ANDROID_SERIAL=… gradlew …`) are sh, translated by `runInTerminal` (`$env:ANDROID_SERIAL` in PowerShell, `set` in cmd). The run, live reload, logcat and debug flow was tried on Linux only (Ubuntu, emulator 37.2, Pixel 9 AVD with Android 16). USB devices on Linux may show `no permissions`: the device menu's tooltip, Run's status bar message and the chat's `android_run` add `Platform::androidNoPermissionsHint()` to adb's text (udev rules from Debian / Ubuntu's `android-sdk-platform-tools-common`, the `plugdev` group, replug; empty on Windows, where adb never says it). With no device at all, Windows adds `Platform::androidNoDeviceHint()` (a phone plugged in but not listed needs its maker's USB driver; Pixel: `extras;google;usb_driver`); empty on Linux. Logcat's `getprop ro.build.version.sdk; date …` is one argument to adb, run by the device's shell (no cmd or PowerShell in between, so the `;` and `%` stay as they are).
 - **Emulators:** started with `QProcess::startDetached` on both. From a GUI app Qt gives a detached console program a new console window on Windows (`CREATE_NEW_CONSOLE`), so `Platform::setNoConsole` swaps it for `CREATE_NO_WINDOW` (also used for the `adb forward --remove` that `AndroidAppDebug` starts while QODE closes); a no-op on Unix. When the emulator ends with `requires hardware acceleration!`, the failure adds the log's `CPU acceleration status:` line and `Platform::emulatorAccelerationHint()` (Linux: virtualization in the firmware and the `kvm` group; Windows: the Windows Hypervisor Platform feature or the SDK's Android Emulator hypervisor driver), shown in the status bar and the chat's `android_run`. `Platform::processAlive` is `kill(pid, 0)` on Unix and `OpenProcess` + `GetExitCodeProcess` on Windows; on Windows the launcher may start qemu as a child instead of exec'ing it, which would end the watch early with "the emulator ended" while it keeps starting (not tried).
 - **Lint:** the `gradlew … lint<Variant>` line is translated for the Windows shell by `runInTerminal`; SARIF URIs go through `Platform::uriToPath` (`file:///C:/…`); suppressions keep the file's line endings only where they insert after a line (a `\r\n` file gets `\n` inside the inserted text: not tried).
@@ -363,5 +365,5 @@ Checked on Linux: the template was instantiated with minSdk 26 / 24 / 33, with a
 - **Compose helpers:** the preview names go to the device shell in single quotes through the deploy task's `ProcessBuilder` (no cmd in between); Gradle receives them as `-P` values, which on Windows pass through `gradlew.bat` (a function name in backticks with spaces would need quoting there: not tried).
 - **Resources and manifest:** paths are compared with '/' separators (`res` folder test, `src/<set>/res` icon); the SDK platform's data files are the same on both OSes. Not tried on Windows.
 - **Chat tools:** the screenshot reads adb's PNG from stdout (`exec-out` is binary-safe on both); the tools reuse Run, the check and lint, so what differs per OS there differs here too. Tried on Linux only.
-- **Phase 12 check (November 2026):** every Android process goes through `Platform::setCommand` (`.bat` through cmd) and stops with `ProcessTree::stop` / `kill` or `Platform::killTree`; non-detached ones get Qt's own `CREATE_NO_WINDOW`. Built on Linux with Qt 6.11 and the changed files with Qt 6.4; the Windows half (`setNoConsole`, the hints) was not compiled or run.
+- **Process check (November 2026):** every Android process goes through `Platform::setCommand` (`.bat` through cmd) and stops with `ProcessTree::stop` / `kill` or `Platform::killTree`; non-detached ones get Qt's own `CREATE_NO_WINDOW`. Built on Linux with Qt 6.11 and the changed files with Qt 6.4; the Windows half (`setNoConsole`, the hints) was not compiled or run.
 - **Not yet tried on Windows:** the Android bar, devices, `track-devices`, emulators and the device actions, live reload, the Logcat panel, Run / Debug / Stop / Restart on a device, Android test lenses, the Android run configurations, SDK discovery, the inventory, the SDK dialog (sdkmanager through cmd / PowerShell), the Command-line Tools download, the `ANDROID_HOME` export and the template build.

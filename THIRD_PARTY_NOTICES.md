@@ -47,6 +47,8 @@ QODE itself is released under the [MIT License](LICENSE), copyright © 2026 Zahi
 
 - **Python logo** (`resources/new-icons/python.svg`), from the Python Software Foundation's logo page (<https://www.python.org/community/logos/>), with its drop shadow removed. "Python" and the Python logos are trademarks or registered trademarks of the Python Software Foundation; QODE uses the logo only to mark the Python project template and is not endorsed by the Foundation.
 
+- **Android app template** (`resources/templates/android-compose/files`): based on the project Android Studio's Empty Activity template generates, including its default launcher icons (`mipmap-*/ic_launcher*.webp`, `drawable/ic_launcher_foreground.xml` / `ic_launcher_background.xml`), from the Android Open Source Project under the Apache License 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>). The icons show the Android robot: the notice above applies.
+
 ## Qt
 
 QODE is built with the **Qt framework** (<https://www.qt.io>), used under the **GNU Lesser General Public License v3** (LGPL-3.0). QODE links to Qt dynamically and does not modify it.

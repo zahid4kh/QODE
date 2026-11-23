@@ -54,6 +54,11 @@ public:
     // `adb devices -l` output → devices (the "List of devices attached" header and daemon messages skipped).
     static QList<Device> parse(const QString &output);
 
+    // `adb exec-out screencap -p` output → the PNG in it. Phones with a second screen (Samsung's flip phones) print
+    // "Multiple displays were found…" to stdout before the picture: anything before the PNG signature is dropped.
+    // Empty when there is no PNG.
+    static QByteArray screenshotPng(const QByteArray &output);
+
     // Runs adb with `args` (no shell) and calls `done` with the exit code (-1: did not start or timed out) and the
     // decoded output (stdout + stderr, trimmed). The process belongs to `owner` and ends with it.
     static void run(QObject *owner, const QString &adb, const QStringList &args, const std::function<void(int, const QString &)> &done,

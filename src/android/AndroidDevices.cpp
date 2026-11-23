@@ -310,6 +310,12 @@ QList<AndroidDevices::Device> AndroidDevices::online() const
     return out;
 }
 
+QByteArray AndroidDevices::screenshotPng(const QByteArray &output)
+{
+    const int at = output.indexOf(QByteArray("\x89PNG\r\n\x1a\n", 8));
+    return at < 0 ? QByteArray() : output.mid(at);
+}
+
 QList<AndroidDevices::Device> AndroidDevices::parse(const QString &output)
 {
     QList<Device> out;

@@ -368,7 +368,7 @@ QJsonObject MainWindow::ideAndroidScreenshot(bool show)
     loop.exec();
     if (p.state() != QProcess::NotRunning)
         Platform::killTree(&p);
-    const QByteArray data = p.readAllStandardOutput();
+    const QByteArray data = AndroidDevices::screenshotPng(p.readAllStandardOutput());
     QImage image;
     image.loadFromData(data, "PNG");
     if (image.isNull())

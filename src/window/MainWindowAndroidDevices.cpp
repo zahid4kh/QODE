@@ -187,16 +187,16 @@ void MainWindow::takeAndroidScreenshot(const QString &serial, const QString &lab
     const QString file = androidScreenshotFile(label);
 
     auto *p = new QProcess(this);
-    p->setStandardOutputFile(file);
     Platform::setCommand(p, m_androidDevices->adb(), {QStringLiteral("-s"), serial, QStringLiteral("exec-out"), QStringLiteral("screencap"), QStringLiteral("-p")});
     auto done = std::make_shared<bool>(false);
     auto finish = [this, p, file, label, done](bool ok) {
         if (std::exchange(*done, true))
             return;
         const QString err = Platform::decodeOutput(p->readAllStandardError()).trimmed();
+        const QByteArray data = ok ? AndroidDevices::screenshotPng(p->readAllStandardOutput()) : QByteArray();
         p->deleteLater();
         QFile f(file);
-        const bool png = ok && f.open(QIODevice::ReadOnly) && f.read(4) == QByteArray("\x89PNG", 4);
+        const bool png = !data.isEmpty() && f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
         f.close();
         if (!png) {
             QFile::remove(file);

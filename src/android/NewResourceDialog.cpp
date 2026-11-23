@@ -1,5 +1,6 @@
 #include "android/NewResourceDialog.h"
 
+#include "android/ResourceDialogStyle.h"
 #include "android/ResourcePreview.h"
 #include "android/ResourceXml.h"
 #include "filesystem/FileManager.h"
@@ -187,6 +188,7 @@ NewResourceDialog::NewResourceDialog(const QString &type, const QString &resDir,
     connect(m_file, &QComboBox::currentTextChanged, this, &NewResourceDialog::validate);
     fillFiles();
     validate();
+    ResourceDialogStyle::apply(this);
     resize(qMax(420, sizeHint().width()), sizeHint().height());
 }
 

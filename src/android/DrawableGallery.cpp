@@ -1,7 +1,10 @@
 #include "android/DrawableGallery.h"
 
+#include "android/ResourceDialogStyle.h"
 #include "android/ResourcePreview.h"
+#include "settings/Icons.h"
 #include "settings/SettingsManager.h"
+#include "settings/Theme.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -12,14 +15,18 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPushButton>
 #include <QSplitter>
+#include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
 namespace {
 
 const int kCell = 72;
 const int kLarge = 240;
+const int kCellRadius = 10;
+const int kLargeRadius = 16;
 
 enum Role { RoleIndex = Qt::UserRole + 1 };
 
@@ -48,12 +55,17 @@ int bestVariant(const QList<AndroidResources::Item> &decls)
     return best;
 }
 
-QPixmap onCheckerboard(const QImage &image, int logical, qreal dpr)
+// The picture centred on a checkerboard tile with rounded corners (transparency stays visible on any theme).
+QPixmap onCheckerboard(const QImage &image, int logical, qreal dpr, int radius)
 {
     const int px = qRound(logical * dpr);
     QImage canvas(px, px, QImage::Format_ARGB32_Premultiplied);
     canvas.fill(Qt::transparent);
     QPainter p(&canvas);
+    p.setRenderHint(QPainter::Antialiasing);
+    QPainterPath clip;
+    clip.addRoundedRect(QRectF(canvas.rect()), radius * dpr, radius * dpr);
+    p.setClipPath(clip);
     ResourcePreview::checkerboard(&p, canvas.rect(), qRound(8 * dpr));
     if (!image.isNull())
         p.drawImage((px - image.width()) / 2, (px - image.height()) / 2, image);
@@ -62,6 +74,22 @@ QPixmap onCheckerboard(const QImage &image, int logical, qreal dpr)
     pm.setDevicePixelRatio(dpr);
     return pm;
 }
+
+// Grid cells as wide as the grid allows: in icon mode Qt sizes an item's text to the icon's width, which cut every
+// name after a few letters.
+class CellDelegate : public QStyledItemDelegate
+{
+public:
+    CellDelegate(const QSize &size, QObject *parent)
+        : QStyledItemDelegate(parent)
+        , m_size(size)
+    {
+    }
+    QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const override { return m_size; }
+
+private:
+    QSize m_size;
+};
 
 } // namespace
 
@@ -72,73 +100,104 @@ DrawableGallery::DrawableGallery(QWidget *parent)
     m_filter = new QLineEdit(this);
     m_filter->setPlaceholderText(tr("Filter by name"));
     m_filter->setClearButtonEnabled(true);
+    m_filter->addAction(Icons::tinted(QStringLiteral(":/new-icons/search.svg"), Theme::byName(SettingsManager::instance().theme()).textMuted),
+                        QLineEdit::LeadingPosition);
     auto *svg = new QPushButton(tr("Vector from SVG…"), this);
     auto *picture = new QPushButton(tr("Picture…"), this);
     auto *launcher = new QPushButton(tr("Launcher Icon…"), this);
     for (QPushButton *b : {svg, picture, launcher})
         b->setAutoDefault(false);
     auto *top = new QHBoxLayout;
+    top->setSpacing(8);
     top->addWidget(m_filter, 1);
+    top->addSpacing(4);
     top->addWidget(svg);
     top->addWidget(picture);
     top->addWidget(launcher);
 
     m_grid = new QListWidget(this);
+    m_grid->setObjectName(QStringLiteral("grid"));
     m_grid->setViewMode(QListView::IconMode);
     m_grid->setResizeMode(QListView::Adjust);
     m_grid->setMovement(QListView::Static);
     m_grid->setUniformItemSizes(true);
     m_grid->setIconSize(QSize(kCell, kCell));
-    m_grid->setGridSize(QSize(kCell + 40, kCell + 34));
-    m_grid->setWordWrap(true);
-    m_grid->setSpacing(4);
+    m_grid->setGridSize(QSize(kCell + 68, kCell + 42));
+    m_grid->setItemDelegate(new CellDelegate(QSize(kCell + 56, kCell + 34), m_grid));
+    m_grid->setWordWrap(false);
+    m_grid->setTextElideMode(Qt::ElideMiddle); // ic_launcher / ic_launcher_round / ic_launcher_foreground stay apart
+    m_grid->setSpacing(6);
 
-    auto *side = new QWidget(this);
+    auto *side = new QFrame(this);
+    side->setObjectName(QStringLiteral("card"));
     m_title = new QLabel(side);
-    QFont tf = m_title->font();
-    tf.setBold(true);
-    m_title->setFont(tf);
+    m_title->setObjectName(QStringLiteral("dialogTitle"));
     m_title->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_preview = new QLabel(side);
     m_preview->setFixedSize(kLarge, kLarge);
     m_preview->setAlignment(Qt::AlignCenter);
-    m_mask = new QComboBox(side);
+    m_maskRow = new QWidget(side);
+    auto *maskLabel = new QLabel(tr("Launcher shape"), m_maskRow);
+    maskLabel->setObjectName(QStringLiteral("mutedLabel"));
+    m_mask = new QComboBox(m_maskRow);
     m_mask->addItem(tr("Circle"), QStringLiteral("circle"));
     m_mask->addItem(tr("Squircle"), QStringLiteral("squircle"));
     m_mask->addItem(tr("Rounded square"), QStringLiteral("rounded"));
     m_mask->addItem(tr("Square"), QStringLiteral("square"));
     m_mask->setToolTip(tr("The shape a launcher cuts an adaptive icon to"));
+    m_mask->setMinimumWidth(SettingsManager::instance().scaled(170));
+    auto *maskLay = new QHBoxLayout(m_maskRow);
+    maskLay->setContentsMargins(0, 0, 0, 0);
+    maskLay->addStretch(1);
+    maskLay->addWidget(maskLabel);
+    maskLay->addSpacing(6);
+    maskLay->addWidget(m_mask);
+    maskLay->addStretch(1);
+    auto *variantsLabel = new QLabel(tr("VARIANTS"), side);
+    variantsLabel->setObjectName(QStringLiteral("sectionLabel"));
     m_variants = new QListWidget(side);
-    m_variants->setIconSize(QSize(24, 24));
+    m_variants->setIconSize(QSize(28, 28));
+    m_variants->setMinimumHeight(SettingsManager::instance().scaled(130)); // three or four rows before it scrolls
     m_info = new QLabel(side);
     m_info->setWordWrap(true);
     m_info->setObjectName(QStringLiteral("mutedLabel"));
+    m_info->setTextFormat(Qt::RichText);
     m_info->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_open = new QPushButton(tr("Open"), side);
+    m_open->setObjectName(QStringLiteral("primaryBtn"));
     m_reveal = new QPushButton(tr("Show in Explorer"), side);
     m_copy = new QPushButton(tr("Copy R.drawable…"), side);
     for (QPushButton *b : {m_open, m_reveal, m_copy})
         b->setAutoDefault(false);
     auto *buttons = new QHBoxLayout;
+    buttons->setSpacing(8);
     buttons->addWidget(m_open);
     buttons->addWidget(m_reveal);
+    buttons->addStretch(1);
     buttons->addWidget(m_copy);
     auto *sl = new QVBoxLayout(side);
-    sl->setContentsMargins(8, 0, 0, 0);
+    sl->setContentsMargins(18, 16, 18, 16);
+    sl->setSpacing(10);
     sl->addWidget(m_title);
+    sl->addSpacing(2);
     sl->addWidget(m_preview, 0, Qt::AlignHCenter);
-    sl->addWidget(m_mask);
-    sl->addWidget(new QLabel(tr("Variants:"), side));
+    sl->addWidget(m_maskRow);
+    sl->addSpacing(4);
+    sl->addWidget(variantsLabel);
     sl->addWidget(m_variants, 1);
     sl->addWidget(m_info);
+    sl->addSpacing(2);
     sl->addLayout(buttons);
 
     auto *split = new QSplitter(Qt::Horizontal, this);
+    split->setHandleWidth(12);
     split->addWidget(m_grid);
     split->addWidget(side);
     split->setStretchFactor(0, 1);
     split->setChildrenCollapsible(false);
     auto *lay = new QVBoxLayout(this);
+    lay->setContentsMargins(16, 16, 16, 16);
+    lay->setSpacing(12);
     lay->addLayout(top);
     lay->addWidget(split, 1);
 
@@ -166,7 +225,10 @@ DrawableGallery::DrawableGallery(QWidget *parent)
     connect(svg, &QPushButton::clicked, this, [this] { emit importRequested(QStringLiteral("svg")); });
     connect(picture, &QPushButton::clicked, this, [this] { emit importRequested(QStringLiteral("picture")); });
     connect(launcher, &QPushButton::clicked, this, [this] { emit importRequested(QStringLiteral("launcher")); });
-    resize(SettingsManager::instance().scaled(900), SettingsManager::instance().scaled(600));
+    ResourceDialogStyle::apply(this);
+    // Grid cells: room around the picture, a rounded highlight (after apply: it adds to the dialog's sheet).
+    m_grid->setStyleSheet(QStringLiteral("QListWidget#grid { padding: 10px; } QListWidget#grid::item { padding: 6px 4px; margin: 0; border-radius: 10px; }"));
+    resize(SettingsManager::instance().scaled(1000), SettingsManager::instance().scaled(780));
 }
 
 void DrawableGallery::setItems(const QList<AndroidResources::Item> &items)
@@ -202,7 +264,7 @@ void DrawableGallery::rebuild()
             m_resources << shown;
             QImage img = ResourcePreview::render(shown.file, m_items, px);
             img.setDevicePixelRatio(dpr);
-            auto *it = new QListWidgetItem(QIcon(onCheckerboard(img.isNull() ? QImage() : img, kCell, dpr)), first.name, m_grid);
+            auto *it = new QListWidgetItem(QIcon(onCheckerboard(img.isNull() ? QImage() : img, kCell, dpr, kCellRadius)), first.name, m_grid);
             it->setData(Qt::UserRole, type + QLatin1Char('/') + first.name);
             it->setData(RoleIndex, int(m_resources.size()) - 1);
             it->setToolTip(QStringLiteral("R.%1.%2 · %3").arg(type, first.name, ResourcePreview::describe(shown.file)));
@@ -254,7 +316,7 @@ void DrawableGallery::showCurrent()
             continue;
         QImage img = ResourcePreview::render(i.file, m_items, px);
         img.setDevicePixelRatio(dpr);
-        auto *v = new QListWidgetItem(QIcon(QPixmap::fromImage(img)), QStringLiteral("%1/%2  ·  %3").arg(i.folder, QFileInfo(i.file).fileName(), ResourcePreview::describe(i.file)),
+        auto *v = new QListWidgetItem(QIcon(QPixmap::fromImage(img)), QStringLiteral("%1/%2   ·   %3").arg(i.folder, QFileInfo(i.file).fileName(), ResourcePreview::describe(i.file)),
                                       m_variants);
         v->setData(RoleIndex, i.file);
         if (i.file == r.file)
@@ -274,10 +336,10 @@ void DrawableGallery::showVariant()
     const qreal dpr = devicePixelRatioF();
     const QSize px(qRound((kLarge - 16) * dpr), qRound((kLarge - 16) * dpr));
     const QString kind = ResourcePreview::kindOf(file);
-    m_mask->setVisible(kind == QLatin1String("adaptive-icon"));
+    m_maskRow->setVisible(kind == QLatin1String("adaptive-icon"));
     QImage img = kind == QLatin1String("adaptive-icon") ? ResourcePreview::renderAdaptiveIcon(file, m_items, px, m_mask->currentData().toString())
                                                         : ResourcePreview::render(file, m_items, px);
-    m_preview->setPixmap(onCheckerboard(img, kLarge, dpr));
+    m_preview->setPixmap(onCheckerboard(img, kLarge, dpr, kLargeRadius));
     QString info = ResourcePreview::describe(file);
     if (img.isNull())
         info += QLatin1Char('\n') + tr("QODE cannot draw this kind of drawable: open it to see its XML.");
@@ -287,5 +349,5 @@ void DrawableGallery::showVariant()
         info += QLatin1Char('\n') + tr("Drawn as its vector, before the animation starts.");
     else if (kind == QLatin1String("selector") || kind == QLatin1String("level-list"))
         info += QLatin1Char('\n') + tr("Drawn in its default state.");
-    m_info->setText(info);
+    m_info->setText(ResourceDialogStyle::spaced(info));
 }

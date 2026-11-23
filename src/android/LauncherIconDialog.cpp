@@ -1,5 +1,6 @@
 #include "android/LauncherIconDialog.h"
 
+#include "android/ResourceDialogStyle.h"
 #include "android/ResourcePreview.h"
 #include "dialogs/FileDialogs.h"
 #include "settings/SettingsManager.h"
@@ -143,6 +144,7 @@ LauncherIconDialog::LauncherIconDialog(const QString &resDir, const QString &nam
     for (QCheckBox *b : {m_adaptive, m_round, m_monochrome})
         connect(b, &QCheckBox::toggled, this, &LauncherIconDialog::refresh);
     refresh();
+    ResourceDialogStyle::apply(this);
     resize(qMax(560, sizeHint().width()), sizeHint().height());
 }
 
@@ -165,7 +167,8 @@ void LauncherIconDialog::setSource(const QString &file)
         reader.setScaledSize(natural.scaled(1024, 1024, Qt::KeepAspectRatio));
     }
     m_image = reader.read().convertToFormat(QImage::Format_ARGB32_Premultiplied);
-    refresh();    resize(qMax(width(), sizeHint().width()), qMax(height(), sizeHint().height())); // the file list / warnings arrived
+    refresh();
+    resize(qMax(width(), sizeHint().width()), qMax(height(), sizeHint().height())); // the file list / warnings arrived
 }
 
 // The legacy icon: the picture on a rounded square of the background colour (a circle for the round one).

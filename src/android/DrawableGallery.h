@@ -37,6 +37,7 @@ private:
     QListWidget *m_grid;
     QLabel *m_title;
     QLabel *m_preview;
+    QWidget *m_maskRow; // "Launcher shape" and m_mask, shown for adaptive icons
     QComboBox *m_mask;
     QListWidget *m_variants;
     QLabel *m_info;

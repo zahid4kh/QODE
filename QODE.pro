@@ -220,6 +220,7 @@ SOURCES += \
     src/android/DrawableImport.cpp \
     src/android/LauncherIconDialog.cpp \
     src/android/DrawableGallery.cpp \
+    src/android/ResourceDialogStyle.cpp \
     src/android/ComposePreview.cpp \
     src/android/AndroidDevices.cpp \
     src/android/AndroidEmulators.cpp \
@@ -508,6 +509,7 @@ HEADERS += \
     src/android/DrawableImport.h \
     src/android/LauncherIconDialog.h \
     src/android/DrawableGallery.h \
+    src/android/ResourceDialogStyle.h \
     src/android/ComposePreview.h \
     src/android/AndroidDevices.h \
     src/android/AndroidEmulators.h \

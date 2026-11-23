@@ -1,5 +1,6 @@
 #include "android/DrawableImport.h"
 
+#include "android/ResourceDialogStyle.h"
 #include "android/ResourcePreview.h"
 #include "android/SvgToVector.h"
 #include "dialogs/FileDialogs.h"
@@ -207,6 +208,7 @@ VectorImportDialog::VectorImportDialog(const QString &resDir, const QList<Androi
         convert();
     });
     validate();
+    ResourceDialogStyle::apply(this);
     resize(qMax(480, sizeHint().width()), sizeHint().height());
 }
 
@@ -238,7 +240,8 @@ void VectorImportDialog::setSource(const QString &svgFile)
     }
     const qreal dpr = devicePixelRatioF();
     m_original->setPixmap(previewPixmap(m_svg.isEmpty() ? QImage() : svgImage(m_svg, qRound(kPreview * dpr)), dpr));
-    convert();    resize(qMax(width(), sizeHint().width()), qMax(height(), sizeHint().height())); // the file list / warnings arrived
+    convert();
+    resize(qMax(width(), sizeHint().width()), qMax(height(), sizeHint().height())); // the file list / warnings arrived
 }
 
 void VectorImportDialog::convert()
@@ -364,6 +367,7 @@ PictureImportDialog::PictureImportDialog(const QString &resDir, const QList<Andr
     connect(m_folder, &QComboBox::currentTextChanged, this, &PictureImportDialog::validate);
     connect(m_dp, qOverload<int>(&QSpinBox::valueChanged), this, &PictureImportDialog::validate);
     validate();
+    ResourceDialogStyle::apply(this);
     resize(qMax(480, sizeHint().width()), sizeHint().height());
 }
 
@@ -381,7 +385,8 @@ void PictureImportDialog::setSource(const QString &file)
         m_name->setText(drawableNameFrom(file));
         m_name->setProperty("auto", true);
     }
-    load();    resize(qMax(width(), sizeHint().width()), qMax(height(), sizeHint().height())); // the file list / warnings arrived
+    load();
+    resize(qMax(width(), sizeHint().width()), qMax(height(), sizeHint().height())); // the file list / warnings arrived
 }
 
 void PictureImportDialog::load()

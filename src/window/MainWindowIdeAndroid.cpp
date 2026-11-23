@@ -67,6 +67,8 @@ QJsonObject MainWindow::ideAndroid(const QString &action, const QJsonObject &arg
             o->insert("more", QStringLiteral("%1 more; get_problems lists all").arg(list.size() - lines.size()));
     };
 
+    if (action == QLatin1String("android_resources"))
+        return ideAndroidResources(args);
     if (action == QLatin1String("android_status"))
         return ideAndroidStatus();
     if (action == QLatin1String("android_select"))

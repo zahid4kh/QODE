@@ -3,6 +3,8 @@
 // MainWindowIdeAndroid.cpp. Answers are kept short: errors and the app's own log lines, not Gradle's output.
 #include "AgentToolHelpers.h"
 
+#include <QJsonArray>
+
 namespace agent {
 
 namespace {
@@ -97,6 +99,45 @@ ToolResult AgentTools::androidTool(const QString &action, const QJsonObject &a)
         return answer(r);
     }
 
+    if (action == QLatin1String("android_resources")) {
+        const QString what = str(a, "action");
+        if (what != QLatin1String("set") && what != QLatin1String("remove"))
+            return answer(ide(QStringLiteral("android_resources"), a));
+        // QODE works out the change (escaping, the right file and place); it is applied here like any edit, so the
+        // journal (undo / redo) and the chat's diff have it.
+        QJsonObject args = a;
+        args.insert("action", what == QLatin1String("set") ? QStringLiteral("plan_set") : QStringLiteral("plan_remove"));
+        const QJsonObject plan = ide(QStringLiteral("android_resources"), args);
+        if (plan.contains("error"))
+            return fail(plan.value("error").toString());
+        const QJsonArray edits = plan.value("edits").toArray();
+        if (edits.isEmpty())
+            return success(QJsonObject{{"ok", true}, {"result", plan.value("summary").toString()}}, plan.value("summary").toString());
+        ToolResult last;
+        QStringList files;
+        for (const QJsonValue &v : edits) {
+            const QJsonObject e = v.toObject();
+            AiEdits::Edit edit;
+            edit.path = e.value("path").toString();
+            edit.op = e.value("op").toString() == QLatin1String("create") ? AiEdits::Edit::Create : AiEdits::Edit::Replace;
+            edit.startLine = e.value("start_line").toInt();
+            edit.endLine = e.value("end_line").toInt();
+            edit.code = e.value("code").toString();
+            ToolResult r = applyOne(edit, QStringLiteral("android_resources"));
+            if (!r.ok)
+                return r;
+            last = r;
+            files << edit.path;
+        }
+        const QString ref = QStringLiteral("R.%1.%2").arg(str(a, "type"), str(a, "name"));
+        last.summary = what == QLatin1String("set") ? QStringLiteral("Set %1 in %2").arg(ref, files.join(QStringLiteral(", ")))
+                                                    : QStringLiteral("Removed %1 from %2").arg(ref, files.join(QStringLiteral(", ")));
+        QJsonObject resp = last.response;
+        resp.insert("files", QJsonArray::fromStringList(files));
+        last.response = resp;
+        return last;
+    }
+
     if (action == QLatin1String("logcat"))
         return answer(ide(QStringLiteral("logcat"), QJsonObject{{"query", str(a, "query")}, {"lines", qBound(1, a.value("lines").toInt(60), 300)}}));
 
@@ -125,7 +166,9 @@ void AgentTools::registerAndroidTools()
                                       "android_screenshot, not run_command with gradlew / adb (QODE's own build would wait on yours).\n"
                                       "- After edits, android_check compiles the app (errors only). The Kotlin language server does not know new "
                                       "resources or R and misreads some Compose code: trust android_check over get_diagnostics there.\n"
-                                      "- After a change the user should see, android_run, then android_screenshot; on a crash read logcat (is:crash)."));
+                                      "- After a change the user should see, android_run, then android_screenshot; on a crash read logcat (is:crash).\n"
+                                      "- Strings, colours and other values: android_resources (set escapes text and finds the file; "
+                                      "missing_translations lists what each language lacks)."));
     auto add2 = [this](Spec s) {
         s.group = QStringLiteral("android");
         add(std::move(s));
@@ -166,6 +209,37 @@ void AgentTools::registerAndroidTools()
           makeSchema({{"query", "string", "Filter.", false}, {"lines", "integer", "Default 60, max 300.", false}}),
           Risk::ReadOnly, [this](const QJsonObject &a) { return androidTool(QStringLiteral("logcat"), a); },
           [](const QJsonObject &a) { return str(a, "query").isEmpty() ? QStringLiteral("Read the app's log") : QStringLiteral("Read the log: %1").arg(shorten(str(a, "query"), 40)); }, {}});
+    add2({"android_resources", "The app's resources (res/). list: one line each (type name = default value [qualifier folders]), "
+                               "filtered by type / query. get: every declaration of one, with its folder and value. "
+                               "missing_translations: per language folder, the translatable strings it lacks. set: a string, color, "
+                               "dimen, bool or integer in a values folder, changed in place or added to the folder's usual file "
+                               "(strings.xml …; created when missing); a string value is plain text, QODE escapes it. remove: from "
+                               "one folder, or every folder when none is given. Prefer set over editing strings.xml by hand.",
+          withEnum(makeSchema({{"action", "string", "list, get, missing_translations, set or remove.", true},
+                               {"type", "string", "string, plurals, color, dimen, drawable, mipmap, style … (set / remove: string, "
+                                                  "color, dimen, bool, integer).", false},
+                               {"name", "string", "Resource name as declared (app_name).", false},
+                               {"value", "string", "set: the value (text as the app shows it; #AARRGGBB; 16dp; true).", false},
+                               {"folder", "string", "Values folder: values (default), values-de, or just de / night.", false},
+                               {"translatable", "boolean", "set, strings: false marks it untranslatable.", false},
+                               {"query", "string", "list: words in the name or value.", false},
+                               {"module", "string", "Gradle module (app). Default: the app module.", false}}),
+                   "action", QStringList{"list", "get", "missing_translations", "set", "remove"}),
+          Risk::Edit, [this](const QJsonObject &a) { return androidTool(QStringLiteral("android_resources"), a); },
+          [](const QJsonObject &a) {
+              const QString what = str(a, "action");
+              const QString ref = QStringLiteral("%1/%2").arg(str(a, "type"), str(a, "name"));
+              if (what == QLatin1String("set"))
+                  return QStringLiteral("Set @%1%2").arg(ref, str(a, "folder").isEmpty() ? QString() : QStringLiteral(" (%1)").arg(str(a, "folder")));
+              if (what == QLatin1String("remove"))
+                  return QStringLiteral("Remove @%1").arg(ref);
+              if (what == QLatin1String("missing_translations"))
+                  return QStringLiteral("Look for missing translations");
+              if (what == QLatin1String("get"))
+                  return QStringLiteral("Look at @%1").arg(ref);
+              return QStringLiteral("List the app's resources");
+          },
+          {}});
     add2({"android_screenshot", "A picture of the device's screen as it is now.",
           makeSchema({{"show", "boolean", "Also open it in QODE for the user. Only when they ask to see it.", false}}), Risk::ReadOnly,
           [this](const QJsonObject &a) { return androidTool(QStringLiteral("android_screenshot"), a); },

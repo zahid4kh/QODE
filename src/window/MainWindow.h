@@ -443,6 +443,9 @@ private:
     void renameAndroidResource(const QString &type, const QString &name);
     QList<QPair<QString, std::function<void()>>> androidResourceActions(Document *doc, CodeEditor *editor);
     QVector<LspInlayHint> androidResourceHints(Document *doc, int firstLine, int lastLine);
+    // The android_resources tool's window side: list, get, missing_translations; plan_set / plan_remove answer with the
+    // line edits the chat applies (and journals) itself.
+    QJsonObject ideAndroidResources(const QJsonObject &args);
     LogcatPanel *logcatPanel();
     void toggleLogcat();
     // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.

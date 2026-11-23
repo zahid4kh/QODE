@@ -21,6 +21,8 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QInputDialog>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QStatusBar>
@@ -573,4 +575,218 @@ QVector<LspInlayHint> MainWindow::androidResourceHints(Document *doc, int firstL
         }
     }
     return out;
+}
+
+// ---- The chat's and Claude Code's android_resources tool (window side) ----
+
+namespace {
+
+// Splices of `text` as one replacement of whole lines, the way the chat's edits are applied (and journaled): 1-based
+// startLine..endLine and the lines that replace them. The block takes one line more than the edits touch, so it never
+// becomes empty when a whole line is removed.
+QJsonObject lineEdit(const QString &path, const QString &text, const QList<ResourceXml::Edit> &edits)
+{
+    int first = int(text.size()), last = 0;
+    for (const ResourceXml::Edit &e : edits) {
+        first = qMin(first, e.start);
+        last = qMax(last, e.start + e.length);
+    }
+    const QStringList lines = QString(text).remove(QLatin1Char('\r')).split(QLatin1Char('\n'));
+    // Offsets count \r too when the file has them: line numbers from the raw text.
+    const int startLine = int(text.left(first).count(QLatin1Char('\n'))) + 1;
+    int endLine = int(text.left(qMax(first, last - 1)).count(QLatin1Char('\n'))) + 1;
+    int fromLine = startLine;
+    if (endLine < lines.size() - (text.endsWith(QLatin1Char('\n')) ? 1 : 0))
+        ++endLine; // one line after
+    else if (fromLine > 1)
+        --fromLine; // or one before, at the end of the file
+    const QString after = ResourceXml::apply(text, edits);
+    const QStringList afterLines = QString(after).remove(QLatin1Char('\r')).split(QLatin1Char('\n'));
+    const int removed = endLine - fromLine + 1;
+    const int added = removed + int(afterLines.size()) - int(lines.size());
+    QStringList code = afterLines.mid(fromLine - 1, qMax(0, added));
+    return QJsonObject{{"path", path}, {"op", "replace"}, {"start_line", fromLine}, {"end_line", endLine}, {"code", code.join(QLatin1Char('\n'))}};
+}
+
+} // namespace
+
+QJsonObject MainWindow::ideAndroidResources(const QJsonObject &args)
+{
+    const QString action = args.value("action").toString();
+    const AndroidProject project = AndroidProject::detect(m_projects->root());
+    const QList<AndroidResources::Item> items = AndroidResources::all(project);
+    const QString type = args.value("type").toString();
+    const QString name = args.value("name").toString();
+    auto shown = [](const AndroidResources::Item &i) { return i.type == QLatin1String("string") ? ResourceXml::unescape(i.value) : i.value; };
+    if (action == QLatin1String("list")) {
+        const QString query = args.value("query").toString();
+        QStringList lines;
+        int total = 0;
+        for (int n = 0; n < items.size();) {
+            const AndroidResources::Item &first = items[n];
+            int m = n;
+            QStringList folders;
+            while (m < items.size() && items[m].type == first.type && items[m].name == first.name) {
+                const QString q = items[m].folder.section(QLatin1Char('-'), 1);
+                if (!q.isEmpty() && !folders.contains(q))
+                    folders << q;
+                ++m;
+            }
+            n = m;
+            if (first.type == QLatin1String("styleable") || (first.type == QLatin1String("id") && !first.folder.startsWith(QLatin1String("values"))))
+                continue;
+            if (!type.isEmpty() && first.type != type)
+                continue;
+            const QString value = shown(first);
+            if (!query.isEmpty() && !first.name.contains(query, Qt::CaseInsensitive) && !value.contains(query, Qt::CaseInsensitive))
+                continue;
+            ++total;
+            if (lines.size() >= 300)
+                continue;
+            QString line = QStringLiteral("%1 %2").arg(first.type, first.name);
+            if (!value.isEmpty())
+                line += QStringLiteral(" = ") + (value.size() > 80 ? value.left(79) + QChar(0x2026) : value);
+            else if (!first.folder.startsWith(QLatin1String("values")))
+                line += QStringLiteral(" (") + QFileInfo(first.file).suffix() + QLatin1Char(')');
+            if (!folders.isEmpty())
+                line += QStringLiteral(" [%1]").arg(folders.join(QLatin1Char(' ')));
+            lines << line;
+        }
+        QJsonObject o{{"summary", tr("%n resource(s)", nullptr, total)}, {"resources", lines.join(QLatin1Char('\n'))}};
+        if (total > lines.size())
+            o.insert("more", QStringLiteral("%1 more: narrow it with type or query").arg(total - lines.size()));
+        return o;
+    }
+    if (action == QLatin1String("get")) {
+        if (type.isEmpty() || name.isEmpty())
+            return QJsonObject{{"error", "get needs type and name"}};
+        const QList<AndroidResources::Item> hits = AndroidResources::find(items, type, name);
+        if (hits.isEmpty())
+            return QJsonObject{{"error", QStringLiteral("R.%1.%2 is not declared in this project's resources").arg(type, AndroidResources::field(name))}};
+        QStringList lines;
+        for (const AndroidResources::Item &i : hits) {
+            QString line = QStringLiteral("%1:%2").arg(ideRelative(i.file)).arg(i.line);
+            if (i.folder.startsWith(QLatin1String("values")))
+                line += QStringLiteral(" = ") + shown(i);
+            lines << line;
+        }
+        return QJsonObject{{"summary", QStringLiteral("R.%1.%2").arg(type, AndroidResources::field(name))}, {"declarations", lines.join(QLatin1Char('\n'))}};
+    }
+    if (action == QLatin1String("missing_translations")) {
+        // Per language folder of each module's main res/: the translatable strings it lacks.
+        QStringList lines;
+        int missingTotal = 0;
+        for (const AndroidProject::Module &m : project.modules()) {
+            const QString res = m.dir + QStringLiteral("/src/main/res");
+            QSet<QString> translatable;
+            QHash<QString, QSet<QString>> have; // folder → names
+            for (const AndroidResources::Item &i : items) {
+                if (!i.file.startsWith(res + QLatin1Char('/')) || (i.type != QLatin1String("string") && i.type != QLatin1String("plurals")))
+                    continue;
+                if (i.folder == QLatin1String("values")) {
+                    const ResourceXml::File f = ResourceXml::parse(resourceText(i.file));
+                    const ResourceXml::Entry *e = f.find(i.type, i.name);
+                    if (!e || e->translatable())
+                        translatable.insert(i.type + QLatin1Char('/') + i.name);
+                } else {
+                    have[i.folder].insert(i.type + QLatin1Char('/') + i.name);
+                }
+            }
+            static const QRegularExpression locale(QStringLiteral("^values-(?:[a-z]{2,3}(?:-r[A-Z]{2})?|b\\+[\\w+]+)(?:-|$)"));
+            for (const QString &folder : QDir(res).entryList({QStringLiteral("values-*")}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+                if (!locale.match(folder).hasMatch())
+                    continue;
+                QStringList missing;
+                for (const QString &k : std::as_const(translatable))
+                    if (!have.value(folder).contains(k))
+                        missing << k.section(QLatin1Char('/'), 1);
+                missing.sort();
+                missingTotal += int(missing.size());
+                lines << QStringLiteral("%1%2: %3").arg(project.modules().size() > 1 ? m.path + QLatin1Char(' ') : QString(), folder,
+                                                        missing.isEmpty() ? QStringLiteral("complete") : missing.join(QStringLiteral(", ")));
+            }
+        }
+        if (lines.isEmpty())
+            return QJsonObject{{"summary", "no language folders (values-xx) yet"}};
+        return QJsonObject{{"summary", tr("%n missing translation(s)", nullptr, missingTotal)}, {"languages", lines.join(QLatin1Char('\n'))}};
+    }
+    if (action == QLatin1String("plan_set") || action == QLatin1String("plan_remove")) {
+        static const QStringList settable{QStringLiteral("string"), QStringLiteral("color"), QStringLiteral("dimen"), QStringLiteral("bool"), QStringLiteral("integer")};
+        if (!settable.contains(type))
+            return QJsonObject{{"error", "type is one of: string, color, dimen, bool, integer (other resources: edit their files)"}};
+        if (const QString p = NewResourceDialog::nameProblem(name); !p.isEmpty())
+            return QJsonObject{{"error", p}};
+        QString moduleDir = args.value("module").toString();
+        if (!moduleDir.isEmpty())
+            for (const AndroidProject::Module &m : project.modules())
+                if (m.path == moduleDir || m.path.mid(1) == moduleDir)
+                    moduleDir = m.dir;
+        const QString res = androidResDir(QFileInfo(moduleDir).isDir() ? moduleDir : QString());
+        QString folder = args.value("folder").toString().trimmed();
+        if (folder.isEmpty())
+            folder = QStringLiteral("values");
+        if (!folder.startsWith(QLatin1String("values")))
+            folder = QStringLiteral("values-") + folder; // "de" → values-de
+        QJsonArray edits;
+        if (action == QLatin1String("plan_remove")) {
+            const bool all = args.value("folder").toString().isEmpty();
+            for (const AndroidResources::Item &i : AndroidResources::find(items, type, name)) {
+                if (!i.file.startsWith(res + QLatin1Char('/')) || (!all && i.folder != folder))
+                    continue;
+                const QString text = resourceText(i.file);
+                const ResourceXml::File f = ResourceXml::parse(text);
+                for (const ResourceXml::Entry &e : f.entries)
+                    if (e.type == type && AndroidResources::field(e.name) == AndroidResources::field(name))
+                        edits.append(lineEdit(ideRelative(i.file), text, ResourceXml::remove(text, e)));
+            }
+            if (edits.isEmpty())
+                return QJsonObject{{"error", QStringLiteral("R.%1.%2 is not declared%3").arg(type, AndroidResources::field(name), all ? QString() : QStringLiteral(" in ") + folder)}};
+            return QJsonObject{{"edits", edits}};
+        }
+        const QString value = args.value("value").toString();
+        if (type != QLatin1String("string")) {
+            if (const QString p = NewResourceDialog::valueProblem(type, value); !p.isEmpty() || value.trimmed().isEmpty())
+                return QJsonObject{{"error", p.isEmpty() ? QStringLiteral("value is empty") : p}};
+        }
+        const QString inner = type == QLatin1String("string") ? ResourceXml::escape(value) : ResourceXml::attrEscape(value.trimmed()).replace(QStringLiteral("&quot;"), QStringLiteral("\""));
+        // Changed where the folder declares it, else added to the folder's usual file.
+        QString file;
+        for (const AndroidResources::Item &i : AndroidResources::find(items, type, name))
+            if (i.file.startsWith(res + QLatin1Char('/')) && i.folder == folder)
+                file = i.file;
+        const bool translatableSet = args.contains("translatable");
+        if (!file.isEmpty()) {
+            const QString text = resourceText(file);
+            const ResourceXml::File f = ResourceXml::parse(text);
+            const ResourceXml::Entry *e = f.find(type, name);
+            if (!e)
+                return QJsonObject{{"error", QStringLiteral("%1 changed meanwhile: try again").arg(ideRelative(file))}};
+            QList<ResourceXml::Edit> list = ResourceXml::setInner(text, *e, inner);
+            if (translatableSet)
+                list += ResourceXml::setAttr(text, *e, QStringLiteral("translatable"), args.value("translatable").toBool() ? QString() : QStringLiteral("false"));
+            if (list.isEmpty())
+                return QJsonObject{{"edits", edits}, {"summary", "already so"}};
+            edits.append(lineEdit(ideRelative(file), text, list));
+            return QJsonObject{{"edits", edits}};
+        }
+        file = res + QLatin1Char('/') + folder + QLatin1Char('/') + NewResourceDialog::defaultFile(type);
+        const QString extra = translatableSet && !args.value("translatable").toBool() ? QStringLiteral("translatable=\"false\"") : QString();
+        const QString element = ResourceXml::element(ResourceXml::tagOf(type), name, inner, extra);
+        const QString text = resourceText(file);
+        if (!QFileInfo::exists(file)) {
+            edits.append(QJsonObject{{"path", ideRelative(file)}, {"op", "create"}, {"code", ResourceXml::newFile({element})}});
+            return QJsonObject{{"edits", edits}};
+        }
+        if (text.trimmed().isEmpty()) { // there, but empty: its lines replaced
+            edits.append(QJsonObject{{"path", ideRelative(file)}, {"op", "replace"}, {"start_line", 1},
+                                     {"end_line", qMax(1, int(text.count(QLatin1Char('\n'))))}, {"code", ResourceXml::newFile({element}).trimmed()}});
+            return QJsonObject{{"edits", edits}};
+        }
+        const ResourceXml::File f = ResourceXml::parse(text);
+        if (!f.valid)
+            return QJsonObject{{"error", QStringLiteral("%1 has no <resources> element").arg(ideRelative(file))}};
+        edits.append(lineEdit(ideRelative(file), text, ResourceXml::add(text, f, ResourceXml::tagOf(type), element)));
+        return QJsonObject{{"edits", edits}};
+    }
+    return QJsonObject{{"error", "action is one of: list, get, missing_translations, set, remove"}};
 }

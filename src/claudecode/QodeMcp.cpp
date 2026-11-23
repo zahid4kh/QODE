@@ -37,7 +37,7 @@ const QStringList &QodeMcp::exposed()
         // group "jvm_debug"
         "debug_breakpoints", "debug_start", "debug_state", "debug_step", "debug_evaluate", "debug_stop",
         // group "android"
-        "android_status", "android_run", "android_check", "logcat", "android_screenshot"};
+        "android_status", "android_run", "android_check", "logcat", "android_screenshot", "android_resources"};
     return names;
 }
 
@@ -246,7 +246,8 @@ QString QodeMcp::instructions() const
             "QODE's own check only runs when a file is saved in its editor, not for files you write). The Kotlin language server "
             "does not know new resources or R: trust android_check there. android_run builds and starts the app on the device in "
             "use (never gradlew installDebug / adb install with Bash), android_screenshot shows its screen, logcat its log "
-            "(is:crash for a crash). The qode:android skill has the workflow.");
+            "(is:crash for a crash). android_resources lists, reads and sets strings, colours and other values (set escapes "
+            "text and picks the file; missing_translations shows what each language lacks). The qode:android skill has the workflow.");
     return text;
 }
 

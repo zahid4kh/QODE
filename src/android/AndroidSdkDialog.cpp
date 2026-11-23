@@ -69,10 +69,11 @@ AndroidSdkDialog::AndroidSdkDialog(const QString &projectRoot, QWidget *parent)
     m_list = new QTreeWidget(this);
     m_list->setHeaderLabels({tr("Package"), tr("Version"), tr("sdkmanager name")});
     m_list->setUniformRowHeights(true);
-    m_list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_list->header()->setStretchLastSection(false);
+    // The package's name whole, the sdkmanager name takes the rest (elided, also in its tooltip); a scroll bar when narrow.
+    m_list->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    m_list->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    m_list->header()->setStretchLastSection(true);
+    m_list->setMinimumHeight(160); // the list is the dialog: it never shrinks to a row when the dialog is made small
     m_hint = new QLabel(this);
     m_hint->setWordWrap(true);
     m_hint->setOpenExternalLinks(true);
@@ -212,6 +213,7 @@ void AndroidSdkDialog::populate()
         }
         auto *it = new QTreeWidgetItem(g, {p.name.isEmpty() ? p.path : p.name, p.version, p.path});
         it->setToolTip(0, QDir::toNativeSeparators(p.folder));
+        it->setToolTip(2, p.path);
         if (p.obsolete)
             it->setText(0, it->text(0) + tr(" (obsolete)"));
     }

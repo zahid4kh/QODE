@@ -26,6 +26,9 @@
 #include <QPalette>
 #include <QStyleFactory>
 #include <QStyledItemDelegate>
+#include <QScreen>
+#include <QTimer>
+#include <QTreeView>
 
 namespace {
 constexpr double kBaseFontSize = 9.5;
@@ -179,6 +182,10 @@ bool Application::eventFilter(QObject *watched, QEvent *event)
         if (w->styleSheet() != w->property("_zd_sheet").toString())
             scaleWidget(w);
     }
+    if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest) {
+        if (auto *dialog = qobject_cast<QDialog *>(watched); dialog && dialog->isVisible())
+            fitWrappedText(dialog);
+    }
     if (event->type() == QEvent::Polish && watched->isWidgetType()) {
         auto *w = static_cast<QWidget *>(watched);
         if (qstrcmp(w->metaObject()->className(), "CloseButton") == 0) // QTabBar's close button: sized by the zoomed style sheet (Theme)
@@ -196,6 +203,12 @@ bool Application::eventFilter(QObject *watched, QEvent *event)
         }
         if (auto *box = qobject_cast<QComboBox *>(w); box && qobject_cast<QDialog *>(w->window()))
             roundComboPopup(box);
+        if (qobject_cast<QDialog *>(w) && w->isWindow()) // before the layout sets its own minimum: see fitWrappedText
+            w->setProperty("qodeMinHeight", w->minimumHeight());
+        // A dialog's tree measures its rows when it is filled, in the constructor, before the dialog's rules
+        // apply: its rows kept the old height (no min-height) until the next refill.
+        if (auto *tree = qobject_cast<QTreeView *>(w); tree && qobject_cast<QDialog *>(w->window()))
+            QTimer::singleShot(0, tree, [tree] { tree->doItemsLayout(); });
         const bool clickable = qobject_cast<QAbstractButton *>(w) || qobject_cast<QTabBar *>(w) || qobject_cast<QComboBox *>(w) ||
                                qobject_cast<QMenuBar *>(w);
         if (clickable && !w->testAttribute(Qt::WA_SetCursor))
@@ -230,6 +243,29 @@ void Application::roundComboPopup(QComboBox *box)
         return;
     popup->setWindowFlags(popup->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     popup->setAttribute(Qt::WA_TranslucentBackground);
+}
+
+// Qt gives a window the minimum height of its layout at the layout's preferred width: made narrower, a dialog's
+// word-wrapped labels take more lines and were drawn over the list or buttons below them. The minimum height now
+// follows the width, and the content (a warning line shown later), never below the minimum the dialog set itself
+// (kept in "qodeMinHeight" when it is polished).
+void Application::fitWrappedText(QDialog *dialog)
+{
+    QLayout *l = dialog->layout();
+    if (!dialog->isWindow() || !l || !l->hasHeightForWidth() || dialog->property("qodeFitting").toBool())
+        return;
+    if (l->sizeConstraint() == QLayout::SetFixedSize || dialog->maximumHeight() < QWIDGETSIZE_MAX) // sized by the dialog itself
+        return;
+    int need = qMax(dialog->property("qodeMinHeight").toInt(), l->totalMinimumHeightForWidth(dialog->width()));
+    if (QScreen *screen = dialog->screen()) // never taller than the screen: the title bar must stay reachable
+        need = qMin(need, screen->availableGeometry().height() - 60);
+    if (need == dialog->minimumHeight())
+        return;
+    dialog->setProperty("qodeFitting", true);
+    dialog->setMinimumHeight(need);
+    if (dialog->height() < need)
+        dialog->resize(dialog->width(), need);
+    dialog->setProperty("qodeFitting", false);
 }
 
 // The app-wide sheet plus the dialogs' rules; applyTheme and applyZoom must set the same one.

@@ -38,6 +38,8 @@ JdkDialog::JdkDialog(const QString &chosen, const QString &root, QWidget *parent
     m_list->setHeaderLabels({tr("Version"), tr("Vendor"), tr("Found in"), tr("Folder")});
     m_list->setRootIsDecorated(false);
     m_list->setUniformRowHeights(true);
+    m_list->setTextElideMode(Qt::ElideMiddle); // a path's end tells the folders apart
+    m_list->setMinimumHeight(150); // a few rows stay visible when the dialog is made small
     m_list->header()->setSectionResizeMode(3, QHeaderView::Stretch);
     m_list->header()->setStretchLastSection(true);
     connect(m_list, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *it) {

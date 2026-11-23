@@ -85,6 +85,7 @@ QWidget *DependencyDialog::buildAddTab()
     m_results->setUniformRowHeights(true);
     m_results->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_results->header()->setStretchLastSection(false);
+    m_results->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents); // pre-release versions are long
     connect(m_results, &QTreeWidget::currentItemChanged, this, &DependencyDialog::selectResult);
     connect(m_results, &QTreeWidget::itemDoubleClicked, this, [this] {
         if (m_addBtn->isEnabled())
@@ -117,6 +118,7 @@ QWidget *DependencyDialog::buildAddTab()
     form->addRow(QString(), m_catalog);
     auto *layout = new QVBoxLayout(w);
     layout->addLayout(row);
+    m_results->setMinimumHeight(120);
     layout->addWidget(m_results, 1);
     layout->addLayout(form);
     layout->addWidget(m_addBtn, 0, Qt::AlignRight);
@@ -134,6 +136,8 @@ QWidget *DependencyDialog::buildUpdatesTab()
     m_updates->setUniformRowHeights(true);
     m_updates->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_updates->header()->setStretchLastSection(false);
+    m_updates->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    m_updates->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     m_checkBtn = new QPushButton(tr("Check Again"), w);
     connect(m_checkBtn, &QPushButton::clicked, this, &DependencyDialog::checkUpdates);
     m_applyBtn = new QPushButton(tr("Update Selected"), w);
@@ -160,6 +164,7 @@ QWidget *DependencyDialog::buildUpdatesTab()
     buttons->addWidget(m_applyBtn);
     auto *layout = new QVBoxLayout(w);
     layout->addWidget(m_updatesState);
+    m_updates->setMinimumHeight(120);
     layout->addWidget(m_updates, 1);
     layout->addLayout(buttons);
     return w;

@@ -3,6 +3,7 @@
 #include <QApplication>
 
 class QComboBox;
+class QDialog;
 struct Theme;
 
 class Application : public QApplication
@@ -26,6 +27,7 @@ private:
     QString scaled(const QString &sheet) const;
     static QString chevronFile(const QColor &color);
     static QString fullStyleSheet(const Theme &t);
+    static void fitWrappedText(QDialog *dialog);
     static void roundComboPopup(QComboBox *box);
     double m_zoom = 1.0;
 };

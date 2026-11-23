@@ -40,6 +40,7 @@ CallHierarchyDialog::CallHierarchyDialog(Kind kind, QWidget *parent)
     m_tree->setUniformRowHeights(true);
     m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_tree->setIndentation(16);
+    m_tree->setMinimumHeight(160);
     layout->addWidget(m_tree, 1);
     connect(m_tree, &QTreeWidget::itemExpanded, this, &CallHierarchyDialog::expand);
     connect(m_tree, &QTreeWidget::itemActivated, this, &CallHierarchyDialog::activate);

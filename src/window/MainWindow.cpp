@@ -1193,9 +1193,18 @@ static QString detectedRunCommand(const QString &root, QString *note, QList<QPai
         return {};
     const JvmProject jvm = JvmProject::detect(root, SettingsManager::instance().androidVariant());
     if (jvm.isValid()) {
-        if (note)
+        if (note) {
+            // The configuration's name when it has one: Android's deploy command is several lines long and the
+            // dialog shows it in full below anyway.
+            QString suggested = jvm.runCommand();
+            for (const JvmProject::Config &c : jvm.configs())
+                if (c.command == suggested) {
+                    suggested = c.name;
+                    break;
+                }
             *note = MainWindow::tr("<b>%1</b> project detected: <b>%2</b> is the suggested run command. Pick another detected configuration below if it fits better.")
-                        .arg(jvm.kind().toHtmlEscaped(), jvm.runCommand().toHtmlEscaped());
+                        .arg(jvm.kind().toHtmlEscaped(), suggested.toHtmlEscaped());
+        }
         if (configs)
             for (const JvmProject::Config &c : jvm.configs())
                 configs->append({c.name, c.command});

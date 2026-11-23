@@ -93,6 +93,7 @@ EnvDialog::EnvDialog(const QString &dir, bool serverActive, QWidget *parent) : Q
     m_table->setColumnWidth(0, 220);
     m_table->verticalHeader()->hide();
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_table->setMinimumHeight(140);
     layout->addWidget(m_table, 1);
 
     auto *rows = new QHBoxLayout;

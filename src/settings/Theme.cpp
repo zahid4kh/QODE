@@ -474,6 +474,16 @@ QDialog QListView { background: %6; color: %7; border: 1px solid %2; border-radi
 QDialog QListView::item { border-radius: 6px; padding: 4px 6px; }
 QDialog QListView::item:hover { background: %10; }
 QDialog QListView::item:selected { background: %4; color: %7; }
+QDialog QTreeView, QDialog QTableView { background: %6; color: %7; border: 1px solid %2; border-radius: 10px; padding: 4px; outline: 0; show-decoration-selected: 1; gridline-color: %2; }
+QDialog QTreeView::item, QDialog QTableView::item { min-height: 24px; padding: 0 6px; border: none; }
+QDialog QTreeView::item:hover, QDialog QTableView::item:hover { background: %10; }
+QDialog QTreeView::item:selected, QDialog QTableView::item:selected { background: %4; color: %7; }
+QDialog QTreeView::branch:hover { background: %10; }
+QDialog QTreeView::branch:selected { background: %4; }
+QDialog QHeaderView { background: transparent; border: none; }
+QDialog QHeaderView::section { background: transparent; color: %5; border: none; border-bottom: 1px solid %2; padding: 5px 8px; font-size: 8pt; font-weight: 600; }
+QDialog QHeaderView::section:vertical { border-bottom: none; border-right: 1px solid %2; padding: 0 6px; }
+QDialog QTableView QTableCornerButton::section { background: transparent; border: none; border-bottom: 1px solid %2; }
 QDialog QCheckBox, QDialog QRadioButton { spacing: 8px; }
 )")
         .arg(panel.name(), border.name(), accent.name(), selection.name(), textMuted.name(), editorBg.name(), editorFg.name(), onAccent().name(),

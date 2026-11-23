@@ -184,7 +184,13 @@ ValuesTable::ValuesTable(Mode mode, const QString &resDir, Hooks hooks, QWidget 
     connect(m_filter, &QLineEdit::textChanged, this, &ValuesTable::applyFilter);
     connect(m_table, &QTableWidget::itemChanged, this, &ValuesTable::cellEdited);
     connect(m_table, &QTableWidget::customContextMenuRequested, this, &ValuesTable::showMenu);
+    if (mode == Mode::Colors) // double-click picks a colour; typing (or F2) edits the text
+        m_table->setEditTriggers(QAbstractItemView::EditKeyPressed | QAbstractItemView::AnyKeyPressed);
     connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int row, int column) {
+        if (m_mode == Mode::Colors && column > 0) {
+            pickColor(row, column);
+            return;
+        }
         if (column != 0 || row < 0 || row >= m_rows.size())
             return;
         const Where w = find(QStringLiteral("values"), m_rows[row]);
@@ -473,6 +479,8 @@ void ValuesTable::rebuild()
                 cell->setToolTip(tr("Not set in %1: the default value applies").arg(folder));
             }
             if (m_mode == Mode::Colors) {
+                cell->setToolTip(cell->toolTip() + (cell->toolTip().isEmpty() ? QString() : QStringLiteral("\n")) +
+                                 tr("Double-click to pick a colour, type to edit the value"));
                 const QString v = present ? value : defaultValue;
                 const QColor color = m_hooks.color ? m_hooks.color(v) : AndroidResources::parseHex(v);
                 if (color.isValid() && !v.isEmpty()) {

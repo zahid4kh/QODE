@@ -118,6 +118,7 @@ File > New Project (`dialogs/NewProjectDialog`: template list + the chosen templ
 - **Comparisons.** Conditions (`when`, `{{#if …}}`, `runCommand`) also compare numbers: `minSdk>=26`, `minSdk<31`, `>`, `<=`. A value that is not a number fails the comparison. `{{#if}}` lines take comma-separated lists too.
 - **Choice labels.** A choice may be `{"value", "label"}`: the dialog shows the label and the template gets the value.
 - **Placeholders.** Text and image options take a `placeholder` (the grey text of an empty field).
+- **Fallback image.** An image option's `fallback` (a resource path such as `:/icons/qode-512.png`) is drawn when the field is empty, in the image outputs and the dialog's preview; without one a placeholder lettered with the app name is drawn.
 - **Image outputs** take:
   - `when`: written only when the condition holds; `"icon"` means an image was chosen, so no lettered placeholder is drawn.
   - `shape: "circle"`.

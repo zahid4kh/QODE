@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Behind the app icon's foreground (mipmap-*/ic_launcher_foreground.png) on Android 8.0 and newer. -->
-    <color name="ic_launcher_background">#FFFFFF</color>
-</resources>

@@ -25,6 +25,8 @@ public:
         QStringList choices;
         QStringList choiceLabels; // shown in place of the value at the same index ("choices": [{"value", "label"}]), "" = the value
         QString placeholder;      // grey text of an empty text / image field ("placeholder"), "" = the dialog's own
+        QString fallback;         // image: picture used when the field is empty (a resource such as ":/icons/qode-512.png"),
+                                  // "" = a placeholder lettered with the app name
         bool required = false;
     };
 

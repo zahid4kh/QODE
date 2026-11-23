@@ -297,10 +297,12 @@ QWidget *NewProjectDialog::makeField(const ProjectTemplates::Option &o)
         m_previews.insert(o.key, preview);
         connect(browse, &QPushButton::clicked, this, [this, edit] { browseImage(edit); });
         connect(clear, &QPushButton::clicked, edit, &QLineEdit::clear);
-        connect(edit, &QLineEdit::textChanged, this, [this](const QString &p) {
-            updatePreview(p.trimmed());
+        connect(edit, &QLineEdit::textChanged, this, [this, fallback = o.fallback](const QString &p) {
+            updatePreview(p.trimmed().isEmpty() ? fallback : p.trimmed());
             validate();
         });
+        if (!o.fallback.isEmpty())
+            updatePreview(o.fallback);
         field = host;
     } else {
         auto *e = new QLineEdit(this);

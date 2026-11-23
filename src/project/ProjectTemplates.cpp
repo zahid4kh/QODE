@@ -519,6 +519,7 @@ const QList<ProjectTemplates::Template> &ProjectTemplates::all()
                     }
                 }
                 op.placeholder = oo.value(QStringLiteral("placeholder")).toString();
+                op.fallback = oo.value(QStringLiteral("fallback")).toString();
                 t.options.append(op);
             }
             const QJsonObject images = o.value(QStringLiteral("imageOutputs")).toObject();
@@ -707,7 +708,13 @@ ProjectTemplates::Result ProjectTemplates::instantiate(const Template &t, const 
 
     for (auto it = t.imageOutputs.begin(); it != t.imageOutputs.end(); ++it) {
         const QString source = trimmed.value(it.key());
-        QImage master = source.isEmpty() ? placeholderIcon(vars.value(QStringLiteral("appName"))) : loadImage(source);
+        QString fallback;
+        for (const Option &op : t.options)
+            if (op.key == it.key())
+                fallback = op.fallback;
+        QImage master = !source.isEmpty() ? loadImage(source)
+                        : !fallback.isEmpty() ? loadImage(fallback)
+                                              : placeholderIcon(vars.value(QStringLiteral("appName")));
         if (master.isNull())
             return fail(QStringLiteral("Could not read the icon %1.").arg(source));
         for (const ImageOutput &o : it.value()) {

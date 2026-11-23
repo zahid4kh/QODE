@@ -39,6 +39,16 @@ void scanGradle(const QString &root, const QString &file, QList<Declared> &out)
     static const QRegularExpression coord(QStringLiteral(R"re(["']([\w.\-]+):([\w.\-]+):([\w.\-+]+)(?:@\w+)?["'])re"));
     static const QRegularExpression groovyMap(
         QStringLiteral(R"re(group\s*:\s*['"]([\w.\-]+)['"]\s*,\s*name\s*:\s*['"]([\w.\-]+)['"]\s*,\s*version\s*:\s*['"]([\w.\-+]+)['"])re"));
+    static const QRegularExpression pluginVersion(QStringLiteral(R"re(\bid\s*\(?\s*["']([\w.\-]+)["']\s*\)?\s*version\s*\(?\s*["']([\w.\-+]+)["'])re"));
+    for (QRegularExpressionMatchIterator it = pluginVersion.globalMatch(text); it.hasNext();) {
+        const QRegularExpressionMatch m = it.next();
+        if (!literalVersion(m.captured(2)))
+            continue;
+        const int ls = text.lastIndexOf(QLatin1Char('\n'), int(m.capturedStart())) + 1;
+        if (QStringView(text).mid(ls, m.capturedStart() - ls).trimmed().startsWith(QLatin1String("//")))
+            continue;
+        out << Declared{m.captured(1), QString(), m.captured(2), file, int(m.capturedStart(2)), int(m.capturedLength(2)), relative(root, file), {}, true};
+    }
     for (const QRegularExpression *re : {&coord, &groovyMap}) {
         QRegularExpressionMatchIterator it = re->globalMatch(text);
         while (it.hasNext()) {
@@ -65,7 +75,7 @@ void scanCatalog(const QString &file, QList<Declared> &out)
     QHash<QString, Ver> versions;
     QString section;
     int offset = 0;
-    struct RefUse { QString group, artifact; };
+    struct RefUse { QString group, artifact; bool plugin = false; };
     QHash<QString, QList<RefUse>> refs;
     QStringList refOrder;
     static const QRegularExpression verLine(QStringLiteral(R"re(^\s*([\w.\-]+)\s*=\s*"([^"]+)")re"));
@@ -82,6 +92,24 @@ void scanCatalog(const QString &file, QList<Declared> &out)
             if (section == QLatin1String("[versions]")) {
                 if (const QRegularExpressionMatch m = verLine.match(line); m.hasMatch())
                     versions.insert(m.captured(1), {m.captured(2), offset + int(m.capturedStart(2))});
+            } else if (section == QLatin1String("[plugins]")) {
+                static const QRegularExpression pluginId(QStringLiteral(R"re(\bid\s*=\s*"([\w.\-]+)")re"));
+                static const QRegularExpression pluginString(QStringLiteral(R"re(^\s*[\w.\-]+\s*=\s*"([\w.\-]+):([^"]+)")re"));
+                if (const QRegularExpressionMatch m = pluginString.match(line); m.hasMatch()) {
+                    if (literalVersion(m.captured(2)))
+                        out << Declared{m.captured(1), QString(), m.captured(2), file, offset + int(m.capturedStart(2)), int(m.capturedLength(2)),
+                                        QStringLiteral("libs.versions.toml [plugins]"), {}, true};
+                } else if (const QRegularExpressionMatch idm = pluginId.match(line); idm.hasMatch()) {
+                    if (const QRegularExpressionMatch r = versionRef.match(line); r.hasMatch()) {
+                        const QString key = r.captured(1).isEmpty() ? r.captured(2) : r.captured(1);
+                        if (!refs.contains(key))
+                            refOrder << key;
+                        refs[key] << RefUse{idm.captured(1), QString(), true};
+                    } else if (const QRegularExpressionMatch v = version.match(line); v.hasMatch() && literalVersion(v.captured(1))) {
+                        out << Declared{idm.captured(1), QString(), v.captured(1), file, offset + int(v.capturedStart(1)), int(v.capturedLength(1)),
+                                        QStringLiteral("libs.versions.toml [plugins]"), {}, true};
+                    }
+                }
             } else if (section == QLatin1String("[libraries]")) {
                 if (const QRegularExpressionMatch m = libString.match(line); m.hasMatch()) {
                     if (literalVersion(m.captured(4)))
@@ -113,10 +141,16 @@ void scanCatalog(const QString &file, QList<Declared> &out)
         if (v == versions.constEnd() || !literalVersion(v->value))
             continue;
         const QList<RefUse> uses = refs.value(key);
-        Declared d{uses.first().group, uses.first().artifact, v->value, file, v->start, int(v->value.size()),
-                   QStringLiteral("libs.versions.toml [versions] %1").arg(key), {}};
-        for (int i = 1; i < uses.size(); ++i)
-            d.sharedBy << uses.at(i).artifact;
+        // Checked against a library when one uses the key, else against the plugin.
+        int first = 0;
+        while (first < uses.size() - 1 && uses.at(first).plugin)
+            ++first;
+        const RefUse &u = uses.at(first);
+        Declared d{u.group, u.artifact, v->value, file, v->start, int(v->value.size()),
+                   QStringLiteral("libs.versions.toml [versions] %1").arg(key), {}, u.plugin};
+        for (int i = 0; i < uses.size(); ++i)
+            if (i != first)
+                d.sharedBy << (uses.at(i).plugin ? uses.at(i).group : uses.at(i).artifact);
         out << d;
     }
 }

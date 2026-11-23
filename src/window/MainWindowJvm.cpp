@@ -15,6 +15,7 @@
 #include "maven/MavenPanel.h"
 #include "jvm/DependencyDialog.h"
 #include "jvm/DependencyEdit.h"
+#include "android/ResourceXml.h"
 #include "jvm/JdkDialog.h"
 #include "jvm/JdkInstaller.h"
 #include "jvm/JdkScanner.h"
@@ -493,6 +494,46 @@ void MainWindow::showDependencies(bool updates)
                 if (m_lsp->hasBuildFiles())
                     m_lsp->syncBuildFiles(true);
             });
+    connect(dlg, &DependencyDialog::changesRequested, this,
+            [this, dlg, root](const QList<QPair<QString, QString>> &writes, const QString &headline, const QStringList &summary,
+                              const QStringList &notes) {
+                if (writes.isEmpty()) {
+                    dlg->changesApplied(false, tr("Nothing to change."));
+                    return;
+                }
+                for (const auto &w : writes)
+                    if (Document *open = m_editors->documentForPath(w.first); open && open->isModified()) {
+                        dlg->changesApplied(false, tr("%1 has unsaved changes. Save it first.").arg(QDir(root).relativeFilePath(w.first)));
+                        return;
+                    }
+                for (const auto &w : writes) {
+                    // One splice per file (the changed middle): an open file keeps its cursor and gets one undo step.
+                    const QString before = resourceText(w.first);
+                    int head = 0;
+                    while (head < before.size() && head < w.second.size() && before.at(head) == w.second.at(head))
+                        ++head;
+                    int tail = 0;
+                    while (tail < before.size() - head && tail < w.second.size() - head
+                           && before.at(before.size() - 1 - tail) == w.second.at(w.second.size() - 1 - tail))
+                        ++tail;
+                    QString error;
+                    if (!applyResourceEdits(w.first, {ResourceXml::Edit{head, int(before.size()) - head - tail,
+                                                                        w.second.mid(head, w.second.size() - head - tail)}},
+                                            &error)) {
+                        dlg->changesApplied(false, tr("Could not write %1: %2").arg(QDir(root).relativeFilePath(w.first), error));
+                        return;
+                    }
+                }
+                QString message = headline;
+                if (!notes.isEmpty())
+                    message += QLatin1Char('\n') + notes.join(QLatin1Char('\n'));
+                dlg->changesApplied(true, message, summary.join(QLatin1Char('\n')));
+                statusBar()->showMessage(headline, 6000);
+                if (m_lsp->hasBuildFiles())
+                    m_lsp->syncBuildFiles(true);
+                updateJvmStatus();
+            });
+    connect(dlg, &DependencyDialog::openRequested, this, [this](const QString &file, int line) { m_editors->openFileAt(file, line, 1); });
     connect(dlg, &DependencyDialog::dependsOnRequested, this, [this, dlg, scriptDoc](const QString &coordinate) {
         CodeEditor *ed = scriptDoc ? m_editors->editorFor(scriptDoc) : nullptr;
         if (!ed) {

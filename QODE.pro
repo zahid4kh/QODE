@@ -236,6 +236,9 @@ SOURCES += \
     src/jvm/JdkInstaller.cpp \
     src/jvm/JdkDialog.cpp \
     src/jvm/MavenCentral.cpp \
+    src/jvm/ArtifactSearch.cpp \
+    src/jvm/DependencyRecipes.cpp \
+    src/jvm/GradleDeps.cpp \
     src/jvm/DependencyEdit.cpp \
     src/jvm/DependencyDialog.cpp \
     src/jvm/ScriptCheck.cpp \
@@ -525,6 +528,9 @@ HEADERS += \
     src/jvm/JdkInstaller.h \
     src/jvm/JdkDialog.h \
     src/jvm/MavenCentral.h \
+    src/jvm/ArtifactSearch.h \
+    src/jvm/DependencyRecipes.h \
+    src/jvm/GradleDeps.h \
     src/jvm/DependencyEdit.h \
     src/jvm/DependencyDialog.h \
     src/jvm/ScriptCheck.h \

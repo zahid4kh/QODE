@@ -5,6 +5,7 @@
 #include "project/VersionCatalog.h"
 
 #include <QFile>
+#include <QHash>
 #include <QRegularExpression>
 #include <QSet>
 #include <QVector>
@@ -38,9 +39,11 @@ int skipSpace(const QString &text, int pos)
     return pos;
 }
 
-// A run of annotations in front of a declaration: their simple names and where the declaration starts.
+// A run of annotations in front of a declaration: their simple names, where their arguments are (the text between the
+// parentheses; {-1, -1} without) and where the declaration starts.
 struct Run {
     QStringList names;
+    QList<QPair<int, int>> args;
     int end = 0;
 };
 
@@ -58,6 +61,8 @@ QVector<Run> annotationRuns(const QString &text)
             if (!m.hasMatch())
                 break;
             r.names << m.captured(1).section(QLatin1Char('.'), -1);
+            const int open = int(text.indexOf(QLatin1Char('('), m.capturedEnd(1)));
+            r.args << (open >= 0 && open < m.capturedEnd() ? qMakePair(open + 1, int(m.capturedEnd()) - 1) : qMakePair(-1, -1));
             p = int(m.capturedEnd());
         }
         if (r.names.isEmpty()) {
@@ -150,7 +155,283 @@ bool mentions(const QString &line, const QString &id, const QStringList &accesso
     return false;
 }
 
+// Top-level pieces of an argument list split at commas (not inside parentheses, brackets or strings).
+QStringList splitArguments(const QString &args)
+{
+    QStringList out;
+    int depth = 0, start = 0;
+    bool str = false;
+    for (int i = 0; i < args.size(); ++i) {
+        const QChar c = args.at(i);
+        if (str) {
+            if (c == QLatin1Char('\\'))
+                ++i;
+            else if (c == QLatin1Char('"'))
+                str = false;
+        } else if (c == QLatin1Char('"')) {
+            str = true;
+        } else if (c == QLatin1Char('(') || c == QLatin1Char('[')) {
+            ++depth;
+        } else if (c == QLatin1Char(')') || c == QLatin1Char(']')) {
+            --depth;
+        } else if (c == QLatin1Char(',') && depth == 0) {
+            out << args.mid(start, i - start).trimmed();
+            start = i + 1;
+        }
+    }
+    if (!args.mid(start).trimmed().isEmpty())
+        out << args.mid(start).trimmed();
+    return out;
+}
+
+QString stringValue(const QString &v)
+{
+    const QString t = v.trimmed();
+    if (t.size() >= 2 && t.startsWith(QLatin1Char('"')) && t.endsWith(QLatin1Char('"')))
+        return t.mid(1, t.size() - 2).replace(QLatin1String("\\\""), QLatin1String("\""));
+    return t;
+}
+
+qint64 intValue(QString v, bool *ok)
+{
+    v = v.trimmed().remove(QLatin1Char('_'));
+    if (v.endsWith(QLatin1Char('L')) || v.endsWith(QLatin1Char('u')) || v.endsWith(QLatin1Char('U')))
+        v.chop(1);
+    if (v.endsWith(QLatin1Char('u')) || v.endsWith(QLatin1Char('U')))
+        v.chop(1);
+    if (v.startsWith(QLatin1String("0x"), Qt::CaseInsensitive))
+        return v.mid(2).toLongLong(ok, 16);
+    return v.toLongLong(ok, 10);
+}
+
+// android.content.res.Configuration's UI_MODE_* constants (and plain numbers), joined with `or` / `|`.
+int uiModeValue(const QString &v)
+{
+    static const QHash<QString, int> names{
+        {QStringLiteral("UI_MODE_NIGHT_YES"), 0x20}, {QStringLiteral("UI_MODE_NIGHT_NO"), 0x10}, {QStringLiteral("UI_MODE_NIGHT_UNDEFINED"), 0},
+        {QStringLiteral("UI_MODE_TYPE_NORMAL"), 1},  {QStringLiteral("UI_MODE_TYPE_DESK"), 2},  {QStringLiteral("UI_MODE_TYPE_CAR"), 3},
+        {QStringLiteral("UI_MODE_TYPE_TELEVISION"), 4}, {QStringLiteral("UI_MODE_TYPE_APPLIANCE"), 5}, {QStringLiteral("UI_MODE_TYPE_WATCH"), 6},
+        {QStringLiteral("UI_MODE_TYPE_VR_HEADSET"), 7}, {QStringLiteral("UI_MODE_TYPE_UNDEFINED"), 0}};
+    int out = 0;
+    static const QRegularExpression sep(QStringLiteral(R"(\s+or\s+|\|)"));
+    for (const QString &part : v.split(sep, Qt::SkipEmptyParts)) {
+        const QString name = part.trimmed().section(QLatin1Char('.'), -1);
+        bool ok = false;
+        const qint64 n = intValue(name, &ok);
+        out |= ok ? int(n) : names.value(name, 0);
+    }
+    return out;
+}
+
+// A device: "spec:width=411dp,height=891dp,dpi=420[,orientation=landscape]", "id:pixel_5" or a Devices constant.
+void applyDevice(QString device, Config &c)
+{
+    device = device.trimmed();
+    static const QHash<QString, QString> constants{
+        {QStringLiteral("PHONE"), QStringLiteral("spec:width=411dp,height=891dp")},
+        {QStringLiteral("FOLDABLE"), QStringLiteral("spec:width=673dp,height=841dp")},
+        {QStringLiteral("TABLET"), QStringLiteral("spec:width=1280dp,height=800dp,dpi=240")},
+        {QStringLiteral("DESKTOP"), QStringLiteral("spec:width=1920dp,height=1080dp,dpi=160")},
+        {QStringLiteral("AUTOMOTIVE_1024p"), QStringLiteral("spec:width=1024dp,height=768dp,dpi=160")},
+        {QStringLiteral("TV_720p"), QStringLiteral("spec:width=960dp,height=540dp,dpi=213")},
+        {QStringLiteral("TV_1080p"), QStringLiteral("spec:width=960dp,height=540dp,dpi=320")},
+        {QStringLiteral("WEAR_OS_SMALL_ROUND"), QStringLiteral("spec:width=192dp,height=192dp,dpi=320")},
+        {QStringLiteral("WEAR_OS_LARGE_ROUND"), QStringLiteral("spec:width=227dp,height=227dp,dpi=320")},
+        {QStringLiteral("WEAR_OS_SQUARE"), QStringLiteral("spec:width=180dp,height=180dp,dpi=320")},
+        {QStringLiteral("WEAR_OS_RECT"), QStringLiteral("spec:width=201dp,height=238dp,dpi=320")},
+    };
+    // Device ids of Android Studio's catalog: screen size in dp and density (the common ones; others: a phone).
+    static const QHash<QString, QString> ids{
+        {QStringLiteral("pixel"), QStringLiteral("spec:width=411dp,height=731dp,dpi=420")},
+        {QStringLiteral("pixel_2"), QStringLiteral("spec:width=411dp,height=731dp,dpi=420")},
+        {QStringLiteral("pixel_3"), QStringLiteral("spec:width=393dp,height=786dp,dpi=440")},
+        {QStringLiteral("pixel_4"), QStringLiteral("spec:width=393dp,height=829dp,dpi=440")},
+        {QStringLiteral("pixel_5"), QStringLiteral("spec:width=393dp,height=851dp,dpi=440")},
+        {QStringLiteral("pixel_6"), QStringLiteral("spec:width=411dp,height=914dp,dpi=420")},
+        {QStringLiteral("pixel_7"), QStringLiteral("spec:width=411dp,height=914dp,dpi=420")},
+        {QStringLiteral("pixel_8"), QStringLiteral("spec:width=411dp,height=914dp,dpi=420")},
+        {QStringLiteral("pixel_9"), QStringLiteral("spec:width=411dp,height=923dp,dpi=420")},
+        {QStringLiteral("pixel_6_pro"), QStringLiteral("spec:width=411dp,height=891dp,dpi=560")},
+        {QStringLiteral("pixel_7_pro"), QStringLiteral("spec:width=411dp,height=891dp,dpi=560")},
+        {QStringLiteral("pixel_8_pro"), QStringLiteral("spec:width=411dp,height=891dp,dpi=560")},
+        {QStringLiteral("pixel_fold"), QStringLiteral("spec:width=673dp,height=841dp,dpi=420")},
+        {QStringLiteral("pixel_tablet"), QStringLiteral("spec:width=1280dp,height=800dp,dpi=320")},
+        {QStringLiteral("pixel_c"), QStringLiteral("spec:width=1280dp,height=900dp,dpi=320")},
+        {QStringLiteral("wearos_small_round"), QStringLiteral("spec:width=192dp,height=192dp,dpi=320")},
+        {QStringLiteral("wearos_large_round"), QStringLiteral("spec:width=227dp,height=227dp,dpi=320")},
+    };
+    const QString last = device.section(QLatin1Char('.'), -1);
+    if (!device.startsWith(QLatin1Char('"')) && constants.contains(last))
+        device = constants.value(last);
+    else if (!device.startsWith(QLatin1Char('"')) && last.startsWith(QLatin1String("PIXEL")))
+        device = QStringLiteral("id:") + last.toLower();
+    else
+        device = stringValue(device);
+    if (device.startsWith(QLatin1String("id:")))
+        device = ids.value(device.mid(3), QStringLiteral("spec:width=411dp,height=891dp"));
+    if (!device.startsWith(QLatin1String("spec:")))
+        return;
+    int width = -1, height = -1, dpi = c.dpi;
+    bool px = false, landscape = false;
+    for (const QString &kv : device.mid(5).split(QLatin1Char(','))) {
+        const QString key = kv.section(QLatin1Char('='), 0, 0).trimmed();
+        QString val = kv.section(QLatin1Char('='), 1).trimmed();
+        if (key == QLatin1String("unit")) {
+            px = val == QLatin1String("px");
+            continue;
+        }
+        if (key == QLatin1String("orientation")) {
+            landscape = val == QLatin1String("landscape");
+            continue;
+        }
+        if (val.endsWith(QLatin1String("dp")))
+            val.chop(2);
+        else if (val.endsWith(QLatin1String("px"))) {
+            val.chop(2);
+            if (key != QLatin1String("dpi"))
+                px = true;
+        }
+        const int n = int(val.toDouble());
+        if (key == QLatin1String("width"))
+            width = n;
+        else if (key == QLatin1String("height"))
+            height = n;
+        else if (key == QLatin1String("dpi") && n > 0)
+            dpi = n;
+    }
+    if (width <= 0 || height <= 0)
+        return;
+    if (px) {
+        width = width * 160 / dpi;
+        height = height * 160 / dpi;
+    }
+    if (landscape != (width > height))
+        std::swap(width, height);
+    c.screenWidthDp = width;
+    c.screenHeightDp = height;
+    c.dpi = dpi;
+}
+
+// The renderings of ui-tooling-preview's multipreview annotations.
+QList<Config> builtInMultipreview(const QString &name)
+{
+    QList<Config> out;
+    auto named = [](const QString &label) {
+        Config c;
+        c.name = label;
+        return c;
+    };
+    if (name == QLatin1String("PreviewLightDark")) {
+        Config light = named(QStringLiteral("Light")), dark = named(QStringLiteral("Dark"));
+        light.uiMode = 0x11;
+        dark.uiMode = 0x21;
+        out << light << dark;
+    } else if (name == QLatin1String("PreviewFontScale")) {
+        for (const double f : {0.85, 1.0, 1.15, 1.3, 1.5, 1.8, 2.0}) {
+            Config c = named(QStringLiteral("%1%").arg(qRound(f * 100)));
+            c.fontScale = f;
+            out << c;
+        }
+    } else if (name == QLatin1String("PreviewScreenSizes")) {
+        const QList<QPair<QString, QString>> devices{
+            {QStringLiteral("Phone"), QStringLiteral("spec:width=411dp,height=891dp")},
+            {QStringLiteral("Phone - Landscape"), QStringLiteral("spec:width=411dp,height=891dp,orientation=landscape")},
+            {QStringLiteral("Unfolded Foldable"), QStringLiteral("spec:width=673dp,height=841dp")},
+            {QStringLiteral("Tablet"), QStringLiteral("spec:width=1280dp,height=800dp,dpi=240")},
+            {QStringLiteral("Desktop"), QStringLiteral("spec:width=1920dp,height=1080dp,dpi=160")}};
+        for (const auto &d : devices) {
+            Config c = named(d.first);
+            applyDevice(QLatin1Char('"') + d.second + QLatin1Char('"'), c);
+            c.fill = true;
+            out << c;
+        }
+    } else if (name == QLatin1String("PreviewDynamicColors")) {
+        out << named(QStringLiteral("Dynamic colours")); // the wallpaper colours are not simulated
+    } else if (name.startsWith(QLatin1String("Wear"))) {
+        for (const QString &d : {QStringLiteral("WEAR_OS_SMALL_ROUND"), QStringLiteral("WEAR_OS_LARGE_ROUND")}) {
+            Config c = named(d == QLatin1String("WEAR_OS_SMALL_ROUND") ? QStringLiteral("Small round") : QStringLiteral("Large round"));
+            applyDevice(d, c);
+            c.fill = true;
+            c.showBackground = true;
+            c.background = QStringLiteral("#ff000000");
+            out << c;
+        }
+    }
+    return out;
+}
+
 } // namespace
+
+QString Config::label() const
+{
+    QStringList parts;
+    if (!name.isEmpty())
+        parts << name;
+    if ((uiMode & 0x30) == 0x20 && !name.contains(QLatin1String("Dark")))
+        parts << QStringLiteral("Dark");
+    if (!qFuzzyCompare(fontScale, 1.0) && !name.endsWith(QLatin1Char('%')))
+        parts << QStringLiteral("%1%").arg(qRound(fontScale * 100));
+    if (!locale.isEmpty())
+        parts << locale;
+    if (widthDp > 0 || heightDp > 0)
+        parts << QStringLiteral("%1×%2 dp").arg(widthDp > 0 ? QString::number(widthDp) : QStringLiteral("…"),
+                                                heightDp > 0 ? QString::number(heightDp) : QStringLiteral("…"));
+    return parts.join(QStringLiteral(" · "));
+}
+
+bool Config::operator==(const Config &o) const
+{
+    return name == o.name && group == o.group && widthDp == o.widthDp && heightDp == o.heightDp && screenWidthDp == o.screenWidthDp
+        && screenHeightDp == o.screenHeightDp && dpi == o.dpi && fill == o.fill && showBackground == o.showBackground
+        && background == o.background && uiMode == o.uiMode && qFuzzyCompare(fontScale, o.fontScale) && locale == o.locale;
+}
+
+Config parseConfig(const QString &arguments, Config c)
+{
+    const QStringList args = splitArguments(arguments);
+    for (int i = 0; i < args.size(); ++i) {
+        const QString a = args.at(i);
+        static const QRegularExpression kv(QStringLiteral(R"(^(\w+)\s*=\s*(.*)$)"), QRegularExpression::DotMatchesEverythingOption);
+        const QRegularExpressionMatch m = kv.match(a);
+        const QString key = m.hasMatch() ? m.captured(1) : (i == 0 ? QStringLiteral("name") : QString());
+        const QString val = m.hasMatch() ? m.captured(2).trimmed() : a;
+        bool ok = false;
+        if (key == QLatin1String("name"))
+            c.name = stringValue(val);
+        else if (key == QLatin1String("group"))
+            c.group = stringValue(val);
+        else if (key == QLatin1String("widthDp")) {
+            const qint64 n = intValue(val, &ok);
+            if (ok && n > 0)
+                c.widthDp = int(n);
+        } else if (key == QLatin1String("heightDp")) {
+            const qint64 n = intValue(val, &ok);
+            if (ok && n > 0)
+                c.heightDp = int(n);
+        } else if (key == QLatin1String("showBackground"))
+            c.showBackground = val == QLatin1String("true");
+        else if (key == QLatin1String("showSystemUi"))
+            c.fill = val == QLatin1String("true");
+        else if (key == QLatin1String("backgroundColor")) {
+            const qint64 n = intValue(val, &ok);
+            if (ok)
+                c.background = QStringLiteral("#%1").arg(quint32(n & 0xffffffffLL), 8, 16, QLatin1Char('0'));
+        } else if (key == QLatin1String("uiMode"))
+            c.uiMode = uiModeValue(val);
+        else if (key == QLatin1String("fontScale")) {
+            QString f = val;
+            if (f.endsWith(QLatin1Char('f')) || f.endsWith(QLatin1Char('F')))
+                f.chop(1);
+            const double d = f.toDouble(&ok);
+            if (ok && d > 0)
+                c.fontScale = d;
+        } else if (key == QLatin1String("locale"))
+            c.locale = stringValue(val);
+        else if (key == QLatin1String("device"))
+            applyDevice(val, c);
+    }
+    return c;
+}
 
 QList<Entry> find(const QString &path, const QString &raw)
 {
@@ -165,13 +446,31 @@ QList<Entry> find(const QString &path, const QString &raw)
     static const QRegularExpression fun(QStringLiteral(
         R"((?:(?:public|internal|private|protected|open|override|suspend|inline)\s+)*fun\s+(?:`([^`]+)`|(\w+))\s*\()"));
 
-    // Multipreview annotations declared in the file (an annotation class annotated with @Preview, or with another one).
+    // Multipreview annotations declared in the file (an annotation class annotated with @Preview, or with another one),
+    // with the renderings they stand for.
     QSet<QString> multi;
+    QHash<QString, QList<Config>> multiConfigs;
+    auto configsOf = [&raw, &multiConfigs](const Run &r) {
+        QList<Config> out;
+        for (int i = 0; i < r.names.size(); ++i) {
+            const QString &n = r.names.at(i);
+            const QPair<int, int> a = r.args.at(i);
+            if (n == QLatin1String("Preview"))
+                out << parseConfig(a.first >= 0 ? raw.mid(a.first, a.second - a.first) : QString());
+            else if (multiConfigs.contains(n))
+                out << multiConfigs.value(n);
+            else if (const QList<Config> b = builtInMultipreview(n); !b.isEmpty())
+                out << b;
+        }
+        return out;
+    };
     for (int round = 0; round < 3; ++round)
         for (const Run &r : runs) {
             const QRegularExpressionMatch m = annotationClass.match(text, r.end, QRegularExpression::NormalMatch, QRegularExpression::AnchorAtOffsetMatchOption);
-            if (m.hasMatch() && std::any_of(r.names.cbegin(), r.names.cend(), [&multi](const QString &n) { return isPreview(n, multi); }))
+            if (m.hasMatch() && std::any_of(r.names.cbegin(), r.names.cend(), [&multi](const QString &n) { return isPreview(n, multi); })) {
                 multi.insert(m.captured(1));
+                multiConfigs.insert(m.captured(1), configsOf(r));
+            }
         }
 
     // Classes and objects with a body, for previews declared inside one.
@@ -215,6 +514,9 @@ QList<Entry> find(const QString &path, const QString &raw)
         // The parameter list as written (annotations and class literals are not inside strings).
         if (const QRegularExpressionMatch p = providerRe.match(text.mid(open, close - open)); p.hasMatch())
             e.provider = jvmClass(p.captured(1), raw, pkg);
+        e.configs = configsOf(r);
+        if (e.configs.isEmpty()) // a multipreview declared in another file: one plain rendering
+            e.configs << Config();
         out << e;
     }
     std::sort(out.begin(), out.end(), [](const Entry &a, const Entry &b) { return a.line < b.line; });

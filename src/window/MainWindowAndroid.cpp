@@ -70,6 +70,12 @@ void MainWindow::createAndroidActions()
     m_logcatAct->setEnabled(false);
     Icons::bind(m_logcatAct, QStringLiteral(":/new-icons/scroll-text.svg"));
     connect(m_logcatAct, &QAction::triggered, this, &MainWindow::toggleLogcat);
+    m_composePreviewAct = new QAction(tr("Compose Preview"), this);
+    m_composePreviewAct->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_V));
+    m_composePreviewAct->setToolTip(tr("The @Preview functions of the Kotlin file in the editor, drawn after each build (Ctrl+Alt+V)"));
+    m_composePreviewAct->setEnabled(false);
+    Icons::bind(m_composePreviewAct, QStringLiteral(":/new-icons/image.svg"));
+    connect(m_composePreviewAct, &QAction::triggered, this, &MainWindow::toggleComposePreview);
     m_androidCheckAct = new QAction(tr("Check Android Build on Save"), this);
     m_androidCheckAct->setCheckable(true);
     m_androidCheckAct->setEnabled(false);
@@ -610,6 +616,10 @@ void MainWindow::updateAndroidBar(const QString &root)
     }
     if (m_logcatAct)
         m_logcatAct->setEnabled(show);
+    if (m_composePreviewAct)
+        m_composePreviewAct->setEnabled(show);
+    if (!show && composePreviewShown())
+        hideMedia();
     if (m_androidCheckAct)
         m_androidCheckAct->setEnabled(show);
     if (m_androidLintAct) {

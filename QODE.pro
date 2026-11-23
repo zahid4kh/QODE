@@ -184,6 +184,7 @@ SOURCES += \
     src/window/MainWindowResources.cpp \
     src/window/MainWindowResActions.cpp \
     src/window/MainWindowCompose.cpp \
+    src/window/MainWindowComposePreview.cpp \
     src/window/MainWindowAndroidDevices.cpp \
     src/window/MainWindowJvmEdit.cpp \
     src/window/MainWindowMaven.cpp \
@@ -222,6 +223,9 @@ SOURCES += \
     src/android/DrawableGallery.cpp \
     src/android/ResourceDialogStyle.cpp \
     src/android/ComposePreview.cpp \
+    src/android/ComposePreviewPanel.cpp \
+    src/android/LayoutlibSetup.cpp \
+    src/android/PreviewRenderer.cpp \
     src/android/AndroidDevices.cpp \
     src/android/AndroidEmulators.cpp \
     src/android/AndroidSdkDialog.cpp \
@@ -514,6 +518,9 @@ HEADERS += \
     src/android/DrawableGallery.h \
     src/android/ResourceDialogStyle.h \
     src/android/ComposePreview.h \
+    src/android/ComposePreviewPanel.h \
+    src/android/LayoutlibSetup.h \
+    src/android/PreviewRenderer.h \
     src/android/AndroidDevices.h \
     src/android/AndroidEmulators.h \
     src/android/AndroidSdkDialog.h \

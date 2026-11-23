@@ -64,3 +64,5 @@ QODE is built with the **Qt framework** (<https://www.qt.io>), used under the **
 ## Not distributed with QODE
 
 QODE can download and run tools such as language servers (for example kotlin-lsp, typescript-language-server, clangd), JDKs and Node packages, and it starts tools that are already installed (`git`, `claude`, compilers, build tools). They are fetched from their official sources at the user's request, are not part of QODE's packages, and are covered by their own licenses.
+
+The Compose Preview panel downloads, on the user's click, Android's **layoutlib** with its runtime and framework resources, **layoutlib-api** and **sdk-common** (The Android Open Source Project, Apache License 2.0), Compose's **animation-tooling-internal** (Apache License 2.0), **Guava** (Apache License 2.0) and **kxml2** (MIT-style license) from Google's Maven repository and Maven Central into QODE's data folder. QODE's preview renderer (`resources/compose-preview/QodePreview.java`, compiled on the user's machine) resolves themes and styles the way sdk-common's `ResourceResolver` does (Apache License 2.0).

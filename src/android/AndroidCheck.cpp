@@ -35,7 +35,7 @@ QStringList AndroidCheck::tasksOf(const QString &module, const QString &variant,
     return out;
 }
 
-void AndroidCheck::check(const QString &root, const QString &module, const QString &variant, bool application)
+void AndroidCheck::check(const QString &root, const QString &module, const QString &variant, bool application, const QStringList &extraArgs)
 {
     cancel();
     if (root != m_root)
@@ -54,7 +54,7 @@ void AndroidCheck::check(const QString &root, const QString &module, const QStri
     p->setWorkingDirectory(root);
     p->setProcessChannelMode(QProcess::MergedChannels);
     QString program = Platform::wrapperFile(root, QStringLiteral("gradlew"));
-    QStringList args = QStringList{QStringLiteral("--console=plain"), QStringLiteral("--continue")} + tasksOf(module, variant, application);
+    QStringList args = QStringList{QStringLiteral("--console=plain"), QStringLiteral("--continue")} + extraArgs + tasksOf(module, variant, application);
     if (program.isEmpty() && Platform::wrapperNeedsExecBit(root, QStringLiteral("gradlew"))) {
         program = QStringLiteral("sh");
         args.prepend(root + QStringLiteral("/gradlew"));

@@ -8,6 +8,7 @@
 #include "editor/Document.h"
 #include "editor/EditorManager.h"
 #include "filesystem/FileManager.h"
+#include "platform/Platform.h"
 #include "project/ProjectManager.h"
 #include "project/VersionCatalog.h"
 #include "settings/SettingsManager.h"
@@ -37,42 +38,12 @@ void MainWindow::runComposePreview(Document *doc, const QString &cls, const QStr
     const QString buildType = bt ? bt->name : variant;
 
     // PreviewActivity comes with ui-tooling (debugImplementation in Android Studio's and QODE's templates).
+    if (!ensureComposeTooling(root, own ? own->buildFile : app->buildFile, app->buildFile, tr("Run Preview"),
+                              tr("Showing a preview on a device needs Compose's ui-tooling library (its PreviewActivity) in debug builds.")))
+        return;
     ComposePreview::Tooling tooling = ComposePreview::tooling(root, app->buildFile);
     if (!tooling.declared && own && own != app)
         tooling = ComposePreview::tooling(root, own->buildFile);
-    if (!tooling.declared) {
-        const ComposePreview::Addition add = ComposePreview::addTooling(root, app->buildFile);
-        const QString file = QDir(root).relativeFilePath(app->buildFile);
-        if (!add.error.isEmpty()) {
-            QMessageBox::information(this, tr("Run Preview"),
-                                     tr("Showing a preview on a device needs Compose's ui-tooling library in the app, and %1 does not "
-                                        "declare it. QODE cannot add it by itself (%2): add debugImplementation(\"androidx.compose.ui:ui-tooling\") "
-                                        "with your Compose version.")
-                                         .arg(file, add.error));
-            return;
-        }
-        QString text = tr("Showing a preview on a device needs Compose's ui-tooling library (its PreviewActivity) in debug builds.\n\n"
-                          "Add this line to %1?\n\n    %2")
-                           .arg(file, add.line);
-        if (!add.catalogText.isEmpty())
-            text += tr("\n\nand its entry to %1").arg(QDir(root).relativeFilePath(VersionCatalog::fileFor(root)));
-        if (QMessageBox::question(this, tr("Run Preview"), text) != QMessageBox::Yes)
-            return;
-        if (!m_editors->saveAll()) // the build file may be open with changes
-            return;
-        QString error;
-        if (!add.catalogText.isEmpty() && !FileManager::writeText(VersionCatalog::fileFor(root), add.catalogText, &error)) {
-            QMessageBox::warning(this, tr("Run Preview"), tr("Could not write the version catalog: %1").arg(error));
-            return;
-        }
-        if (!FileManager::writeText(app->buildFile, add.buildText, &error)) {
-            QMessageBox::warning(this, tr("Run Preview"), tr("Could not write %1: %2").arg(file, error));
-            return;
-        }
-        m_editors->reloadIfChangedOnDisk(app->buildFile);
-        tooling.declared = true;
-        tooling.configuration = QStringLiteral("debugImplementation");
-    }
     if (!tooling.inBuildType(buildType)) {
         statusBar()->showMessage(tr("ui-tooling is only in builds its %1 names, not in %2: choose a debug variant to run previews")
                                      .arg(tooling.configuration, variant),
@@ -92,6 +63,45 @@ void MainWindow::runComposePreview(Document *doc, const QString &cls, const QStr
         else
             startAndroidRunner(t, m_androidBar->isLive(), false, composable, provider);
     }, app->path);
+}
+
+bool MainWindow::ensureComposeTooling(const QString &root, const QString &ownBuildFile, const QString &appBuildFile, const QString &title,
+                                      const QString &why)
+{
+    ComposePreview::Tooling tooling = ComposePreview::tooling(root, appBuildFile);
+    if (!tooling.declared && !Platform::samePath(ownBuildFile, appBuildFile))
+        tooling = ComposePreview::tooling(root, ownBuildFile);
+    if (tooling.declared)
+        return true;
+    const ComposePreview::Addition add = ComposePreview::addTooling(root, appBuildFile);
+    const QString file = QDir(root).relativeFilePath(appBuildFile);
+    if (!add.error.isEmpty()) {
+        QMessageBox::information(this, title,
+                                 tr("%1 %2 does not declare it, and QODE cannot add it by itself (%3): add "
+                                    "debugImplementation(\"androidx.compose.ui:ui-tooling\") with your Compose version.")
+                                     .arg(why, file, add.error));
+        return false;
+    }
+    QString text = tr("%1\n\nAdd this line to %2?\n\n    %3").arg(why, file, add.line);
+    if (!add.catalogText.isEmpty())
+        text += tr("\n\nand its entry to %1").arg(QDir(root).relativeFilePath(VersionCatalog::fileFor(root)));
+    if (QMessageBox::question(this, title, text) != QMessageBox::Yes)
+        return false;
+    if (!m_editors->saveAll()) // the build file may be open with changes
+        return false;
+    QString error;
+    if (!add.catalogText.isEmpty() && !FileManager::writeText(VersionCatalog::fileFor(root), add.catalogText, &error)) {
+        QMessageBox::warning(this, title, tr("Could not write the version catalog: %1").arg(error));
+        return false;
+    }
+    if (!FileManager::writeText(appBuildFile, add.buildText, &error)) {
+        QMessageBox::warning(this, title, tr("Could not write %1: %2").arg(file, error));
+        return false;
+    }
+    m_editors->reloadIfChangedOnDisk(appBuildFile);
+    if (!add.catalogText.isEmpty())
+        m_editors->reloadIfChangedOnDisk(VersionCatalog::fileFor(root));
+    return true;
 }
 
 void MainWindow::offerManifestActivity(const QString &activityClass, const QString &dir)

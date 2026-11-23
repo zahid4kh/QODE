@@ -143,6 +143,8 @@
         <file>templates/_shared/gradle-wrapper/gradlew.bat</file>
         <file>templates/_shared/gradle-wrapper/gradle/wrapper/gradle-wrapper.jar</file>
         <file>templates/_shared/gradle-wrapper/gradle/wrapper/gradle-wrapper.properties</file>
+        <file>compose-preview/QodePreview.java</file>
+        <file>compose-preview/qode-preview.init.gradle</file>
         <file>templates/android-compose/template.json</file>
         <file>templates/android-compose/files/README.md</file>
         <file>templates/android-compose/files/app/build.gradle.kts</file>

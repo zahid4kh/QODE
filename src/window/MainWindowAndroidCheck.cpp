@@ -188,7 +188,7 @@ bool MainWindow::androidBuildBusy() const
 
 void MainWindow::scheduleAndroidCheck(const QString &savedFile)
 {
-    if (!m_androidCheckAct->isChecked() || !m_projects->hasProject() || !checkWorthy(savedFile))
+    if ((!m_androidCheckAct->isChecked() && !composePreviewShown()) || !m_projects->hasProject() || !checkWorthy(savedFile))
         return;
     const QString root = m_projects->root();
     if (!Platform::isUnder(savedFile, root) || !androidAvailable())
@@ -205,7 +205,8 @@ void MainWindow::scheduleAndroidCheck(const QString &savedFile)
 
 void MainWindow::runAndroidCheck()
 {
-    if (!m_projects->hasProject() || !m_androidCheckAct->isChecked())
+    // The Compose Preview panel builds with the check even when the check is off (its errors then stay hidden).
+    if (!m_projects->hasProject() || (!m_androidCheckAct->isChecked() && !composePreviewShown()))
         return;
     if (androidBuildBusy()) {
         m_androidCheckDue = true;
@@ -224,11 +225,14 @@ void MainWindow::runAndroidCheck()
     if (variant.isEmpty())
         return;
     applyAndroidEnvironment(root);
-    m_androidCheck->check(root, m->path, variant, m->isApp());
+    m_androidCheck->check(root, m->path, variant, m->isApp(), composePreviewCheckArgs(root));
 }
 
 void MainWindow::androidCheckFinished(bool compiled, bool failedToRun, const QString &reason)
 {
+    composePreviewBuilt(compiled, failedToRun, reason);
+    if (!m_androidCheckAct->isChecked())
+        return; // ran for the previews only
     m_androidAgent.checkReason = failedToRun ? (reason.isEmpty() ? tr("Gradle failed before compiling") : reason) : QString();
     if (failedToRun) {
         if (!reason.isEmpty())

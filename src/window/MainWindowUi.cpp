@@ -517,6 +517,7 @@ void MainWindow::createMenus()
     view->addAction(m_editorPaneAct);
     view->addAction(m_gameAct);
     view->addAction(m_logcatAct); // Android projects
+    view->addAction(m_composePreviewAct);
     QMenu *tools = view->addMenu(tr("Tool Panels"));
     tools->addAction(m_httpAct);
     tools->addAction(m_mcpAct);

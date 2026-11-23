@@ -26,6 +26,7 @@ namespace {
 const QString kRunTest = QStringLiteral("qode.runTest"); // {class, method ("" = the whole class), debug}
 const QString kRunMain = QStringLiteral("qode.runMain"); // {class, debug}
 const QString kRunPreview = QStringLiteral("qode.runPreview"); // {class, function, provider, debug}: a Compose preview on the device
+const QString kShowPreview = QStringLiteral("qode.showPreview"); // {}: the Compose Preview panel
 // kotlin-lsp's "Run" / "Debug" over a main function: {mainClass, uri, noDebug}. QODE lists its own for the same line.
 const QString kKotlinRunMain = QStringLiteral("intellij.jvm.runMain");
 // rust-analyzer's ▶ Run / Run Test(s): one runnable {label, kind: "cargo", args: {cwd, cargoArgs, executableArgs, …}}.
@@ -166,7 +167,8 @@ QVector<LspCodeLens> MainWindow::localCodeLenses(Document *doc) const
             const QJsonObject arg{{QStringLiteral("class"), e.cls}, {QStringLiteral("function"), e.function}, {QStringLiteral("provider"), e.provider}};
             QJsonObject debug = arg;
             debug.insert(QStringLiteral("debug"), true);
-            out << localLens(e.line, tr("$(play) Run Preview"), kRunPreview, arg) << localLens(e.line, tr("Debug"), kRunPreview, debug);
+            out << localLens(e.line, tr("Preview"), kShowPreview, QJsonObject{}) << localLens(e.line, tr("$(play) Run Preview"), kRunPreview, arg)
+                << localLens(e.line, tr("Debug"), kRunPreview, debug);
         }
     return out;
 }
@@ -182,6 +184,11 @@ void MainWindow::runCodeLens(Document *doc, CodeEditor *ed, const LspCodeLens &l
     }
     if (cmd == kRunMain) {
         runMain(doc, arg.value(QStringLiteral("class")).toString(), arg.value(QStringLiteral("debug")).toBool());
+        return;
+    }
+    if (cmd == kShowPreview) {
+        if (!composePreviewShown())
+            showComposePreview();
         return;
     }
     if (cmd == kRunPreview) {

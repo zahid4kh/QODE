@@ -30,8 +30,9 @@ public:
     ~AndroidCheck() override;
 
     void setResourceResolver(ProblemScanner::ResourceResolver resolver) { m_resolver = std::move(resolver); }
-    // Starts a check; one that is running is stopped first (a newer save makes its result stale).
-    void check(const QString &root, const QString &module, const QString &variant, bool application);
+    // Starts a check; one that is running is stopped first (a newer save makes its result stale). `extraArgs` go to
+    // Gradle before the tasks (the Compose preview's init script, its properties and task).
+    void check(const QString &root, const QString &module, const QString &variant, bool application, const QStringList &extraArgs = {});
     void cancel();
     bool isRunning() const { return m_proc != nullptr; }
     QString module() const { return m_module; }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "android/PreviewRenderer.h"
 #include "git/GitTypes.h"
 #include "lsp/LspManager.h"
 #include "lsp/LspTypes.h"
@@ -55,6 +56,8 @@ struct Item;
 class ResourceBrowser;
 class DrawableGallery;
 class Logcat;
+class ComposePreviewPanel;
+class LayoutlibSetup;
 class LogcatPanel;
 class ProblemScanner;
 class KtorPanel;
@@ -348,7 +351,39 @@ private:
     // Compose helpers (MainWindowCompose.cpp): ▶ Run Preview on a @Preview function, and the manifest entry of an
     // activity made with New Kotlin Class/File.
     void runComposePreview(Document *doc, const QString &cls, const QString &function, const QString &provider, bool debug);
+    // Asks to add debugImplementation(ui-tooling) to the module's build when it lacks it; false when it is still missing.
+    bool ensureComposeTooling(const QString &root, const QString &ownBuildFile, const QString &appBuildFile, const QString &title,
+                              const QString &why);
     void offerManifestActivity(const QString &activityClass, const QString &dir);
+    // The Compose Preview panel (MainWindowComposePreview.cpp): the @Preview functions of the Kotlin file in the editor,
+    // drawn with layoutlib (PreviewRenderer) after each Android build check, which then also runs QODE's qodePreviewInfo.
+    ComposePreviewPanel *composePreviewPanel();
+    void toggleComposePreview();
+    void showComposePreview(const QString &focusKey = QString());
+    bool composePreviewShown() const;
+    void updateComposePreviewCards();   // the editor's file → cards (after edits, a switch of file)
+    void refreshComposePreview();       // build, then draw
+    QStringList composePreviewCheckArgs(const QString &root); // for the build check while the panel shows
+    void composePreviewBuilt(bool compiled, bool failedToRun, const QString &reason);
+    void renderComposePreviews();
+    void composePreviewRendered(const PreviewRenderer::Result &result);
+    void composePreviewNoticeAction();
+    QString composePreviewInfoFile(const QString &root, const QString &module) const;
+    struct PreviewItem {
+        QString key, composable, provider, title;
+        int providerIndex = 0, line = 0;
+        ComposePreview::Config config;
+    };
+    ComposePreviewPanel *m_previewPanel = nullptr;
+    PreviewRenderer *m_previewRenderer = nullptr;
+    LayoutlibSetup *m_layoutlibSetup = nullptr;
+    QAction *m_composePreviewAct = nullptr;
+    QTimer *m_previewCardsTimer = nullptr;
+    QList<PreviewItem> m_previewItems;
+    QHash<QString, int> m_previewCounts; // composable + configuration → values of its @PreviewParameter provider
+    QString m_previewFile, m_previewModule, m_previewVariant;
+    int m_previewNotice = 0;             // what the notice's button does (PreviewNotice in the .cpp)
+    bool m_previewBuildPending = false;  // a build for the previews is wanted (runs when the check may)
     void setupAndroidRunner();
     void pollAndroidApp();     // pidof the app on the device: Stop / Restart, the log's pids
     void updateAndroidLogcat(); // the log follows the device

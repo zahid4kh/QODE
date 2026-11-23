@@ -156,7 +156,7 @@ void Application::applyZoom()
     // the application font of that moment, so with the font set only afterwards the explorer, menu bar and
     // labels kept the previous zoom's size (230% after a reset to 100%). Again after, see applyTheme.
     setFont(f);
-    setStyleSheet(scaled(Theme::byName(SettingsManager::instance().theme()).styleSheet()));
+    setStyleSheet(scaled(fullStyleSheet(Theme::byName(SettingsManager::instance().theme()))));
     setFont(f);
     const auto widgets = allWidgets();
     for (QWidget *w : widgets)
@@ -232,6 +232,12 @@ void Application::roundComboPopup(QComboBox *box)
     popup->setAttribute(Qt::WA_TranslucentBackground);
 }
 
+// The app-wide sheet plus the dialogs' rules; applyTheme and applyZoom must set the same one.
+QString Application::fullStyleSheet(const Theme &t)
+{
+    return t.styleSheet() + t.dialogStyleSheet(chevronFile(t.textMuted));
+}
+
 void Application::applyTheme(const QString &name)
 {
     const Theme t = Theme::byName(name);
@@ -252,7 +258,7 @@ void Application::applyTheme(const QString &name)
     p.setColor(QPalette::Disabled, QPalette::Text, t.textMuted);
     p.setColor(QPalette::Disabled, QPalette::ButtonText, t.textMuted);
     setPalette(p);
-    setStyleSheet(scaled(t.styleSheet() + t.dialogStyleSheet(chevronFile(t.textMuted))));
+    setStyleSheet(scaled(fullStyleSheet(t)));
     // Since Qt 6.11 a new style sheet refills the per-class fonts (QLabel, QMenuBar, ...) with the desktop
     // font from the platform theme; setting the app font again clears them.
     setFont(font());

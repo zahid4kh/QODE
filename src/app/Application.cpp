@@ -1,6 +1,8 @@
 #include "Application.h"
 
+#include "platform/AppPaths.h"
 #include "platform/Platform.h"
+#include "settings/Icons.h"
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
 
@@ -12,7 +14,9 @@
 #include <QRegularExpression>
 #include <functional>
 #include <QComboBox>
+#include <QDialog>
 #include <QDir>
+#include <QFileInfo>
 #include <QMenu>
 #include <QMenuBar>
 #include <QTabBar>
@@ -21,6 +25,7 @@
 #include <QIcon>
 #include <QPalette>
 #include <QStyleFactory>
+#include <QStyledItemDelegate>
 
 namespace {
 constexpr double kBaseFontSize = 9.5;
@@ -189,12 +194,42 @@ bool Application::eventFilter(QObject *watched, QEvent *event)
             w->setWindowFlags(w->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
             w->setAttribute(Qt::WA_TranslucentBackground);
         }
+        if (auto *box = qobject_cast<QComboBox *>(w); box && qobject_cast<QDialog *>(w->window()))
+            roundComboPopup(box);
         const bool clickable = qobject_cast<QAbstractButton *>(w) || qobject_cast<QTabBar *>(w) || qobject_cast<QComboBox *>(w) ||
                                qobject_cast<QMenuBar *>(w);
         if (clickable && !w->testAttribute(Qt::WA_SetCursor))
             w->setCursor(Qt::PointingHandCursor);
     }
     return QApplication::eventFilter(watched, event);
+}
+
+// A style-sheet combo box loses its arrow: a recoloured chevron, as a file (a style sheet cannot recolour an SVG), in
+// QODE's cache.
+QString Application::chevronFile(const QColor &color)
+{
+    const QString dir = AppPaths::cache(QStringLiteral("ui"));
+    const QString file = dir + QStringLiteral("/chevron-%1.png").arg(color.name().mid(1));
+    if (!QFileInfo::exists(file) && QDir().mkpath(dir))
+        Icons::pixmap(QStringLiteral(":/new-icons/chevron-down.svg"), color, 12, 2.0).save(file);
+    return file;
+}
+
+// A dialog's combo box: its drop-down list gets transparent window corners, so the style sheet's rounded border shows,
+// and a delegate that honours the ::item rules (the default one draws menu items and ignores them). A delegate the
+// code set itself is kept.
+void Application::roundComboPopup(QComboBox *box)
+{
+    if (box->property("qodeRoundPopup").toBool())
+        return;
+    box->setProperty("qodeRoundPopup", true);
+    if (qstrcmp(box->itemDelegate()->metaObject()->className(), "QComboMenuDelegate") == 0)
+        box->setItemDelegate(new QStyledItemDelegate(box));
+    QWidget *popup = box->view()->window();
+    if (popup == box->window())
+        return;
+    popup->setWindowFlags(popup->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    popup->setAttribute(Qt::WA_TranslucentBackground);
 }
 
 void Application::applyTheme(const QString &name)
@@ -217,7 +252,7 @@ void Application::applyTheme(const QString &name)
     p.setColor(QPalette::Disabled, QPalette::Text, t.textMuted);
     p.setColor(QPalette::Disabled, QPalette::ButtonText, t.textMuted);
     setPalette(p);
-    setStyleSheet(scaled(t.styleSheet()));
+    setStyleSheet(scaled(t.styleSheet() + t.dialogStyleSheet(chevronFile(t.textMuted))));
     // Since Qt 6.11 a new style sheet refills the per-class fonts (QLabel, QMenuBar, ...) with the desktop
     // font from the platform theme; setting the app font again clears them.
     setFont(font());

@@ -4,7 +4,6 @@
 #include "dialogs/FileDialogs.h"
 #include "filesystem/FileManager.h"
 #include "lsp/LspServers.h"
-#include "platform/AppPaths.h"
 #include "platform/Platform.h"
 #include "project/CargoProject.h"
 #include "project/PythonProject.h"
@@ -181,7 +180,8 @@ NewProjectDialog::NewProjectDialog(const QString &defaultLocation, QWidget *pare
     m_name->setFocus();
 }
 
-// A visible frame (the dialog sits on a window of the same colour), a tinted template list and themed inputs.
+// A visible frame (the dialog sits on a window of the same colour) and a tinted template list; fields, drop-downs and
+// buttons come from Theme::dialogStyleSheet.
 void NewProjectDialog::applyStyle()
 {
     const Theme t = Theme::byName(SettingsManager::instance().theme());
@@ -189,12 +189,6 @@ void NewProjectDialog::applyStyle()
     frame.setRed((t.border.red() + t.textMuted.red()) / 2);
     frame.setGreen((t.border.green() + t.textMuted.green()) / 2);
     frame.setBlue((t.border.blue() + t.textMuted.blue()) / 2);
-    // A stylesheet-drawn combo box loses its arrow: give it a recoloured chevron (the stylesheet needs a file). It
-    // goes in QODE's cache, not the temp folder, where it would be left behind for good.
-    const QString uiCache = AppPaths::cache(QStringLiteral("ui"));
-    const QString arrow = uiCache + QStringLiteral("/chevron-%1.png").arg(t.textMuted.name().mid(1));
-    if (!QFileInfo::exists(arrow) && QDir().mkpath(uiCache))
-        Icons::pixmap(QStringLiteral(":/new-icons/chevron-down.svg"), t.textMuted, 12, 2.0).save(arrow);
     setStyleSheet(QStringLiteral(
                       "NewProjectDialog { background: %1; border: 2px solid %2; }"
                       "QLabel#dialogTitle { color: %3; }"
@@ -203,19 +197,9 @@ void NewProjectDialog::applyStyle()
                       "QListWidget#templateList::item { padding: 6px 10px; border-radius: 6px; color: %3; }"
                       "QListWidget#templateList::item:hover { background: %6; }"
                       "QListWidget#templateList::item:selected { background: %7; color: %8; }"
-                      "QListWidget#templateList::item:disabled { color: %9; background: transparent; padding-top: 12px; }"
-                      "QLineEdit, QComboBox { background: %10; border: 1px solid %5; border-radius: 6px; padding: 5px 9px; color: %3; }"
-                      "QLineEdit:focus, QComboBox:focus { border-color: %7; }"
-                      "QComboBox::drop-down { border: 0; width: 26px; }"
-                      "QComboBox::down-arrow { image: url(\"%11\"); width: 12px; height: 12px; }" // quoted: spaces in user names
-                      "QComboBox QAbstractItemView { background: %10; border: 1px solid %5; color: %3; selection-background-color: %7; selection-color: %8; outline: 0; }"
-                      "QPushButton { background: %4; color: %3; border: 1px solid %5; border-radius: 6px; padding: 6px 14px; }"
-                      "QPushButton:hover { background: %6; }"
-                      "QPushButton:disabled { color: %9; }"
-                      "QPushButton:default { background: %7; color: %8; border-color: %7; }"
-                      "QPushButton:default:disabled { background: %4; color: %9; border-color: %5; }")
+                      "QListWidget#templateList::item:disabled { color: %9; background: transparent; padding-top: 12px; }")
                       .arg(t.window.name(), frame.name(), t.editorFg.name(), t.panel.name(), t.border.name(), t.selection.name(),
-                           t.accent.name(), t.onAccent().name(), t.textMuted.name(), t.editorBg.name(), arrow));
+                           t.accent.name(), t.onAccent().name(), t.textMuted.name()));
 }
 
 QString NewProjectDialog::projectName() const { return m_name->text().trimmed(); }

@@ -54,4 +54,7 @@ struct Theme {
     // Claude Code's brand colour: its top bar button and send button keep it in every theme, unlike brandClaude.
     static QColor claudeCode() { return QColor(0xd9, 0x77, 0x57); }
     QString styleSheet() const;
+    // Rules for widgets inside dialogs, added after styleSheet(): rounder, roomier fields, buttons and lists, a chevron
+    // (`chevronFile`: a PNG, the style sheet cannot recolour an SVG) and a drop-down list that opens under the box.
+    QString dialogStyleSheet(const QString &chevronFile) const;
 };

@@ -18,6 +18,8 @@ public:
     void setTitle(int index, const QString &title);
     bool isExpanded(int index) const;
     void setExpanded(int index, bool expanded);
+    // A section that only some projects have (Resources: Android projects); hidden ones keep their expanded state.
+    void setSectionVisible(int index, bool visible);
     QList<bool> expandedStates() const;
     void setExpandedStates(const QList<bool> &states);
 

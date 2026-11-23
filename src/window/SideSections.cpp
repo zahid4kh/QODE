@@ -83,6 +83,12 @@ void SideSections::setExpanded(int index, bool expanded)
     emit expansionChanged();
 }
 
+void SideSections::setSectionVisible(int index, bool visible)
+{
+    if (index >= 0 && index < m_sections.size())
+        m_sections[index].frame->setVisible(visible);
+}
+
 QList<bool> SideSections::expandedStates() const
 {
     QList<bool> out;

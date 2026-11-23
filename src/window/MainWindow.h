@@ -49,6 +49,10 @@ class AndroidLintState;
 namespace ResourceXml {
 struct Edit;
 }
+namespace AndroidResources {
+struct Item;
+}
+class ResourceBrowser;
 class Logcat;
 class LogcatPanel;
 class ProblemScanner;
@@ -397,6 +401,17 @@ private:
     // history keeps the version before). A missing file is created from "" with its folder.
     bool applyResourceEdits(const QString &path, const QList<ResourceXml::Edit> &edits, QString *error = nullptr);
     QString resourceText(const QString &path) const; // the open document's text, else the file's
+    // The Resources section of the left panel (shown in Android projects).
+    void setupResourceBrowser();
+    void updateResourceBrowser(const QString &root);
+    QString androidResDir(const QString &moduleDir) const; // <module>/src/main/res ("" module: the main module)
+    void openResourceDeclaration(const QString &file, int line, const QString &name);
+    // New value resource through NewResourceDialog (name / value filled in when given); `added` gets the name used.
+    bool addAndroidResource(const QString &kind, const QString &moduleDir, const QString &name = QString(), const QString &value = QString(),
+                            QString *added = nullptr);
+    void deleteAndroidResources(const QList<AndroidResources::Item> &decls);
+    ResourceBrowser *m_resBrowser = nullptr;
+    int m_resSection = -1;
     LogcatPanel *logcatPanel();
     void toggleLogcat();
     // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.

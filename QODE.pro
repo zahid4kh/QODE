@@ -211,6 +211,9 @@ SOURCES += \
     src/android/AndroidManifestSchema.cpp \
     src/android/AndroidResources.cpp \
     src/android/ResourceXml.cpp \
+    src/android/ResourceBrowser.cpp \
+    src/android/ResourcePreview.cpp \
+    src/android/NewResourceDialog.cpp \
     src/android/ComposePreview.cpp \
     src/android/AndroidDevices.cpp \
     src/android/AndroidEmulators.cpp \
@@ -491,6 +494,9 @@ HEADERS += \
     src/android/AndroidManifestSchema.h \
     src/android/AndroidResources.h \
     src/android/ResourceXml.h \
+    src/android/ResourceBrowser.h \
+    src/android/ResourcePreview.h \
+    src/android/NewResourceDialog.h \
     src/android/ComposePreview.h \
     src/android/AndroidDevices.h \
     src/android/AndroidEmulators.h \

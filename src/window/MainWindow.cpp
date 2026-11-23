@@ -188,6 +188,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_side->addSection(tr("Version Control"), m_gitPanel);
     m_side->addSection(tr("Search"), m_searchPanel);
     m_side->addSection(tr("Tasks"), m_tasks);
+    setupResourceBrowser();
     m_side->setExpandedStates(SettingsManager::instance().sideSections());
     connect(m_side, &SideSections::expansionChanged, this, [this] { SettingsManager::instance().setSideSections(m_side->expandedStates()); });
     StartupProfile::mark(QStringLiteral("window: side sections"));

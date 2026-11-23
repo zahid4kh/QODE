@@ -5,10 +5,14 @@
 #include "SideSections.h"
 #include "android/AndroidProject.h"
 #include "android/AndroidResources.h"
+#include "android/DrawableGallery.h"
+#include "android/DrawableImport.h"
+#include "android/LauncherIconDialog.h"
 #include "android/NewResourceDialog.h"
 #include "android/ResourceBrowser.h"
 #include "android/ResourceXml.h"
 #include "android/ValuesTable.h"
+#include "dialogs/FileDialogs.h"
 #include "explorer/ProjectExplorer.h"
 #include "editor/Document.h"
 #include "editor/EditorManager.h"
@@ -19,6 +23,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QRegularExpression>
 #include <QStatusBar>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -97,7 +102,13 @@ void MainWindow::setupResourceBrowser()
     m_resSection = m_side->addSection(tr("Resources"), m_resBrowser);
     m_side->setSectionVisible(m_resSection, false);
     connect(m_resBrowser, &ResourceBrowser::openRequested, this, &MainWindow::openResourceDeclaration);
-    connect(m_resBrowser, &ResourceBrowser::addRequested, this, [this](const QString &kind, const QString &module) { addAndroidResource(kind, module); });
+    connect(m_resBrowser, &ResourceBrowser::addRequested, this, [this](const QString &kind, const QString &module) {
+        if (kind == QLatin1String("svg") || kind == QLatin1String("picture") || kind == QLatin1String("launcher"))
+            importAndroidDrawable(kind, module);
+        else
+            addAndroidResource(kind, module);
+    });
+    connect(m_resBrowser, &ResourceBrowser::galleryRequested, this, &MainWindow::showDrawableGallery);
     connect(m_resBrowser, &ResourceBrowser::deleteRequested, this, &MainWindow::deleteAndroidResources);
     connect(m_resBrowser, &ResourceBrowser::tableRequested, this, [this](const QString &type, const QString &module) {
         openValuesTable(type == QLatin1String("plurals") ? QStringLiteral("string") : type, module);
@@ -334,4 +345,136 @@ void MainWindow::openValuesTable(const QString &type, const QString &moduleDir, 
         return;
     if (auto *table = qobject_cast<ValuesTable *>(m_editors->showTableView(m_editors->documentForPath(file))); table && !select.isEmpty())
         table->select(select);
+}
+
+// ---- Drawables: the gallery and imports ----
+
+void MainWindow::showDrawableGallery(const QString &moduleDir)
+{
+    if (!m_gallery) {
+        m_gallery = new DrawableGallery(this);
+        m_gallery->setAttribute(Qt::WA_DeleteOnClose);
+        connect(m_gallery, &DrawableGallery::openRequested, this, [this](const QString &file) { m_editors->openFile(file); });
+        connect(m_gallery, &DrawableGallery::revealRequested, this, [this](const QString &file) {
+            m_explorerAct->setChecked(true);
+            m_side->setExpanded(0, true);
+            m_explorer->revealPaths({file});
+        });
+        connect(m_gallery, &DrawableGallery::importRequested, this, [this, moduleDir](const QString &kind) { importAndroidDrawable(kind, moduleDir); });
+    }
+    m_gallery->setItems(AndroidResources::all(AndroidProject::detect(m_projects->root())));
+    m_gallery->show();
+    m_gallery->raise();
+    m_gallery->activateWindow();
+}
+
+void MainWindow::importAndroidDrawable(const QString &kind, const QString &moduleDir)
+{
+    const QString resDir = androidResDir(moduleDir);
+    if (resDir.isEmpty())
+        return;
+    QWidget *owner = m_gallery && m_gallery->isVisible() ? static_cast<QWidget *>(m_gallery) : this;
+    const QList<AndroidResources::Item> items = AndroidResources::all(AndroidProject::detect(m_projects->root()));
+    QStringList failed;
+    auto writeBytes = [&failed](const QString &path, const QByteArray &bytes) {
+        QString error;
+        if (!QDir().mkpath(QFileInfo(path).absolutePath()) || !FileManager::writeFile(path, bytes, &error))
+            failed << (error.isEmpty() ? QDir::toNativeSeparators(path) : error);
+    };
+    auto writeText = [this, &failed](const QString &path, const QString &text) { // whole file, through the writer (undo / history)
+        QString error;
+        if (!applyResourceEdits(path, {{0, int(resourceText(path).size()), text}}, &error))
+            failed << (error.isEmpty() ? QDir::toNativeSeparators(path) : error);
+    };
+    QString done;
+    QString selectType = QStringLiteral("drawable"), selectName;
+    // The file first (cancelling it cancels the import), then the dialog with it loaded.
+    QString source;
+    if (kind == QLatin1String("svg"))
+        source = FileDialogs::getOpenFileName(owner, tr("Choose an SVG File"), QDir::homePath(), tr("SVG files (*.svg)"));
+    else if (kind == QLatin1String("picture"))
+        source = FileDialogs::getOpenFileName(owner, tr("Choose a Picture"), QDir::homePath(), tr("Pictures (*.png *.jpg *.jpeg *.webp *.gif *.bmp)"));
+    else if (kind == QLatin1String("launcher"))
+        source = FileDialogs::getOpenFileName(owner, tr("Choose a Picture for the Launcher Icon"), QDir::homePath(), tr("Pictures (*.png *.jpg *.jpeg *.webp *.svg)"));
+    if (source.isEmpty())
+        return;
+    if (kind == QLatin1String("svg")) {
+        VectorImportDialog dlg(resDir, items, owner);
+        dlg.setSource(source);
+        if (dlg.exec() != QDialog::Accepted)
+            return;
+        writeText(dlg.file(), dlg.xml());
+        selectName = dlg.name();
+        done = tr("Added R.drawable.%1").arg(dlg.name());
+    } else if (kind == QLatin1String("picture")) {
+        PictureImportDialog dlg(resDir, items, owner);
+        dlg.setSource(source);
+        if (dlg.exec() != QDialog::Accepted)
+            return;
+        const auto outputs = dlg.outputs();
+        for (const auto &o : outputs)
+            writeBytes(o.first, o.second);
+        selectName = dlg.name();
+        done = tr("Added R.drawable.%1 (%n file(s))", nullptr, int(outputs.size())).arg(dlg.name());
+    } else if (kind == QLatin1String("launcher")) {
+        // The icon the manifest names (android:icon="@mipmap/ic_launcher").
+        QString name = QStringLiteral("ic_launcher");
+        const QString manifest = QFileInfo(resDir).absolutePath() + QStringLiteral("/AndroidManifest.xml");
+        static const QRegularExpression iconRe(QStringLiteral("android:icon\\s*=\\s*\"@mipmap/(\\w+)\""));
+        if (const QRegularExpressionMatch m = iconRe.match(resourceText(manifest)); m.hasMatch())
+            name = m.captured(1);
+        LauncherIconDialog dlg(resDir, name, owner);
+        dlg.setSource(source);
+        if (dlg.exec() != QDialog::Accepted)
+            return;
+        const LauncherIconDialog::Output o = dlg.output();
+        for (const QString &old : o.remove) {
+            m_editors->closeDocumentsUnder(old);
+            QString error;
+            if (!FileManager::removePath(old, &error))
+                failed << error;
+        }
+        for (const auto &p : o.pictures)
+            writeBytes(p.first, p.second);
+        for (const auto &x : o.xml)
+            writeText(x.first, x.second);
+        if (!o.colorName.isEmpty()) { // the background colour: changed where it is declared, else values/<name>.xml
+            const QString value = o.color.name(QColor::HexRgb).toUpper();
+            const QList<AndroidResources::Item> existing = AndroidResources::find(items, QStringLiteral("color"), o.colorName);
+            QString file;
+            for (const AndroidResources::Item &i : existing)
+                if (i.folder == QLatin1String("values"))
+                    file = i.file;
+            if (file.isEmpty())
+                file = resDir + QStringLiteral("/values/") + o.colorName + QStringLiteral(".xml");
+            const QString text = resourceText(file);
+            const ResourceXml::File f = ResourceXml::parse(text);
+            QList<ResourceXml::Edit> edits;
+            if (const ResourceXml::Entry *e = f.find(QStringLiteral("color"), o.colorName))
+                edits = ResourceXml::setInner(text, *e, value);
+            else if (f.valid)
+                edits = ResourceXml::add(text, f, QStringLiteral("color"), ResourceXml::element(QStringLiteral("color"), o.colorName, value));
+            else if (text.trimmed().isEmpty())
+                edits = {{0, int(text.size()), ResourceXml::newFile({ResourceXml::element(QStringLiteral("color"), o.colorName, value)})}};
+            QString error;
+            if (!edits.isEmpty() && !applyResourceEdits(file, edits, &error))
+                failed << error;
+        }
+        selectType = QStringLiteral("mipmap");
+        selectName = name;
+        done = tr("Wrote the launcher icon %1 (%n file(s))", nullptr, int(o.pictures.size() + o.xml.size())).arg(name);
+    } else {
+        return;
+    }
+    AndroidResources::invalidate(m_projects->root());
+    if (m_resBrowser)
+        m_resBrowser->refresh();
+    if (m_gallery) {
+        m_gallery->setItems(AndroidResources::all(AndroidProject::detect(m_projects->root())));
+        m_gallery->select(selectType, selectName);
+    }
+    if (!failed.isEmpty())
+        QMessageBox::warning(owner, tr("Resources"), tr("Not everything was written:\n%1").arg(failed.join(QLatin1Char('\n'))));
+    else
+        statusBar()->showMessage(done, 6000);
 }

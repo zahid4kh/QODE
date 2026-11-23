@@ -216,6 +216,10 @@ SOURCES += \
     src/android/ResourcePreview.cpp \
     src/android/NewResourceDialog.cpp \
     src/android/ValuesTable.cpp \
+    src/android/SvgToVector.cpp \
+    src/android/DrawableImport.cpp \
+    src/android/LauncherIconDialog.cpp \
+    src/android/DrawableGallery.cpp \
     src/android/ComposePreview.cpp \
     src/android/AndroidDevices.cpp \
     src/android/AndroidEmulators.cpp \
@@ -500,6 +504,10 @@ HEADERS += \
     src/android/ResourcePreview.h \
     src/android/NewResourceDialog.h \
     src/android/ValuesTable.h \
+    src/android/SvgToVector.h \
+    src/android/DrawableImport.h \
+    src/android/LauncherIconDialog.h \
+    src/android/DrawableGallery.h \
     src/android/ComposePreview.h \
     src/android/AndroidDevices.h \
     src/android/AndroidEmulators.h \

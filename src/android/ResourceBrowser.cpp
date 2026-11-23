@@ -16,6 +16,7 @@
 #include <QMenu>
 #include <QMetaMethod>
 #include <QPainter>
+#include <QPainterPath>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
@@ -108,6 +109,15 @@ int densityRank(const QString &folder)
         if (parts.contains(order[n]))
             return n;
     return order.size();
+}
+
+int pictureRank(const AndroidResources::Item &i)
+{
+    if (i.folder.split(QLatin1Char('-')).contains(QLatin1String("night")))
+        return 100;
+    if (i.file.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive))
+        return -1;
+    return densityRank(i.folder);
 }
 
 class Delegate : public QStyledItemDelegate
@@ -361,7 +371,19 @@ QIcon ResourceBrowser::iconFor(const AndroidResources::Item &item)
     CachedIcon &c = m_icons[item.file];
     if (c.stamp != stamp) {
         c.stamp = stamp;
-        QImage img = ResourcePreview::render(item.file, m_data.items, px);
+        const QImage drawn = ResourcePreview::render(item.file, m_data.items, px);
+        QImage img;
+        if (!drawn.isNull()) { // on the transparency pattern, so a black icon shows in a dark theme
+            img = QImage(px, QImage::Format_ARGB32_Premultiplied);
+            img.fill(Qt::transparent);
+            QPainter p(&img);
+            p.setRenderHint(QPainter::Antialiasing);
+            QPainterPath clip;
+            clip.addRoundedRect(QRectF(QPointF(0, 0), QSizeF(px)), 2 * dpr, 2 * dpr);
+            p.setClipPath(clip);
+            ResourcePreview::checkerboard(&p, img.rect(), qMax(2, px.width() / 4));
+            p.drawImage(0, 0, drawn);
+        }
         img.setDevicePixelRatio(dpr);
         c.icon = img.isNull() ? QIcon() : QIcon(QPixmap::fromImage(img));
         c.kind.clear();
@@ -463,9 +485,9 @@ void ResourceBrowser::rebuild()
                 ri->setData(0, RoleKey, moduleName + QLatin1Char('/') + first.type + QLatin1Char('/') + first.name);
                 // The picture: the default declaration's, for launcher icons and bitmaps the densest one's.
                 int pic = decls.first().toInt();
-                if (grp.files)
+                if (grp.files) // an adaptive icon or vector first, else the densest bitmap; not a night variant
                     for (const QVariant &v : std::as_const(decls))
-                        if (densityRank(m_data.items[v.toInt()].folder) < densityRank(m_data.items[pic].folder))
+                        if (pictureRank(m_data.items[v.toInt()]) < pictureRank(m_data.items[pic]))
                             pic = v.toInt();
                 const QIcon icon = iconFor(m_data.items[pic]);
                 ri->setIcon(0, icon.isNull() && grp.icon ? Icons::tinted(QLatin1String(grp.icon), t.textMuted) : icon);

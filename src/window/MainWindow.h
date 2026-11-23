@@ -53,6 +53,7 @@ namespace AndroidResources {
 struct Item;
 }
 class ResourceBrowser;
+class DrawableGallery;
 class Logcat;
 class LogcatPanel;
 class ProblemScanner;
@@ -423,6 +424,10 @@ private:
     };
     QHash<const Document *, ValuesMode> m_valuesModes;
     std::function<void(const QString &type, const QString &name)> m_renameResource; // set by the rename feature
+    // Drawables: the gallery, Vector from SVG, Picture, Launcher Icon (MainWindowResources.cpp).
+    void showDrawableGallery(const QString &moduleDir);
+    void importAndroidDrawable(const QString &kind, const QString &moduleDir); // "svg", "picture", "launcher"
+    QPointer<DrawableGallery> m_gallery;
     // Resources in code (MainWindowResActions.cpp): Extract String Resource, Rename, Find Usages, value hints.
     struct ResUse {
         QString path;

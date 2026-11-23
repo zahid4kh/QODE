@@ -147,35 +147,18 @@
         <file>templates/android-compose/files/README.md</file>
         <file>templates/android-compose/files/app/build.gradle.kts</file>
         <file>templates/android-compose/files/app/dot_gitignore</file>
-        <file>templates/android-compose/files/app/src/androidTest/java/__packagePath__/ExampleInstrumentedTest.kt</file>
+        <file>templates/android-compose/files/app/src/androidTest/java/__packagePath__/CounterScreenTest.kt</file>
         <file>templates/android-compose/files/app/src/main/AndroidManifest.xml</file>
+        <file>templates/android-compose/files/app/src/main/java/__packagePath__/CounterViewModel.kt</file>
         <file>templates/android-compose/files/app/src/main/java/__packagePath__/MainActivity.kt</file>
         <file>templates/android-compose/files/app/src/main/java/__packagePath__/ui/theme/Color.kt</file>
         <file>templates/android-compose/files/app/src/main/java/__packagePath__/ui/theme/Theme.kt</file>
-        <file>templates/android-compose/files/app/src/main/java/__packagePath__/ui/theme/Type.kt</file>
         <file>templates/android-compose/files/app/src/main/keepRules/rules.keep</file>
-        <file>templates/android-compose/files/app/src/main/res/drawable/ic_launcher_background.xml</file>
-        <file>templates/android-compose/files/app/src/main/res/drawable/ic_launcher_foreground.xml</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-anydpi/ic_launcher.xml</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-hdpi/ic_launcher.webp</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-hdpi/ic_launcher_round.webp</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-mdpi/ic_launcher.webp</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-mdpi/ic_launcher_round.webp</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-xhdpi/ic_launcher.webp</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-xhdpi/ic_launcher_round.webp</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-xxhdpi/ic_launcher.webp</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.webp</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp</file>
-        <file>templates/android-compose/files/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.webp</file>
-        <file>templates/android-compose/files/app/src/main/res/values/colors.xml</file>
+        <file>templates/android-compose/files/app/src/main/res/drawable/ic_add.xml</file>
+        <file>templates/android-compose/files/app/src/main/res/drawable/ic_remove.xml</file>
         <file>templates/android-compose/files/app/src/main/res/values/strings.xml</file>
         <file>templates/android-compose/files/app/src/main/res/values/themes.xml</file>
-        <file>templates/android-compose/files/app/src/main/res/xml/backup_rules.xml</file>
-        <file>templates/android-compose/files/app/src/main/res/xml/data_extraction_rules.xml</file>
-        <file>templates/android-compose/files/app/src/test/java/__packagePath__/ExampleUnitTest.kt</file>
+        <file>templates/android-compose/files/app/src/test/java/__packagePath__/CounterViewModelTest.kt</file>
         <file>templates/android-compose/files/build.gradle.kts</file>
         <file>templates/android-compose/files/dot_gitignore</file>
         <file>templates/android-compose/files/gradle.properties</file>

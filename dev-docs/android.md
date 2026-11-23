@@ -330,26 +330,24 @@ The chat's tool group `android` (declared only where the Android bar shows, so o
 
 ## Template
 
-File > New Project > Kotlin > **Android App (Compose)** (`resources/templates/android-compose`). It is based on Android Studio's Empty Activity project (AGP 9 with its built-in Kotlin, the Compose compiler plugin, a version catalog, the `keepRules/` R8 folder), with these changes:
+File > New Project > Kotlin > **Android App (Compose)** (`resources/templates/android-compose`). QODE's own project: no file, icon or code comes from Android Studio's templates. The layout is the usual one for AGP 9 (its built-in Kotlin, the Compose compiler plugin, a version catalog, the `keepRules/` R8 folder).
 
-- **Versions.** Every version comes from `_shared/versions.json`: `agpVersion`, `androidCompileSdk` (compileSdk and targetSdk), the AndroidX libraries, `composeBomVersion`, the test libraries, the shared `kotlinVersion` and `gradleVersion`. Android Studio's own template ships outdated library versions.
+- **The app.** A counter: `MainActivity` sets the theme and `CounterApp`, which takes the count from `CounterViewModel` (a `mutableIntStateOf`, so it survives rotation; `lifecycle-viewmodel-compose`) and hands it to the stateless `CounterScreen` (the number, − and + as `FilledTonalIconButton` / `FilledIconButton`), with an `@Preview` of the screen. The button icons are two small vector drawables of QODE's own (`ic_add.xml`, `ic_remove.xml`): Material 3 no longer brings the Material icons library. The texts are in `strings.xml`.
+- **Theme.** Material 3 with QODE's own violet / blue / amber light and dark schemes (`ui/theme/Color.kt`, `Theme.kt`); `dynamicColor` (wallpaper colours, Android 12+) is a parameter, off by default so the app looks the same everywhere. No `Type.kt`: the default typography.
+- **Tests.** `CounterViewModelTest` (JUnit on the host: Compose's snapshot state works there without Robolectric) and `CounterScreenTest` (a Compose UI test clicking the buttons by their content descriptions; the ViewModel is created outside `setContent`, lint's `ViewModelConstructorInComposable`).
+- **Versions.** Every version comes from `_shared/versions.json`: `agpVersion`, `androidCompileSdk` (compileSdk and targetSdk), the AndroidX libraries, `composeBomVersion`, the test libraries, the shared `kotlinVersion` and `gradleVersion`. The Compose BOM stays at 2026.09.00: 2026.11.01 (Compose 1.13) needs compileSdk 37.1, so a new project's lint shows one "newer version available" warning for it.
 - **Compose Preview task (AGP 9.5).** AGP registers `generate<Variant>ComposePreviewRunfiles` for every Compose variant, with no switch to turn it off. Creating the task fails unless that variant has unit tests that see the Android resources. Android Studio's own Empty Activity project has neither, so anything that creates every task fails: `gradlew tasks` (QODE's Gradle panel) and the Kotlin server's Gradle import. The import then fails with *"Unable to import a Gradle project: BuildActionFailureException"* and the server knows no classes (no definitions, no completion). The cause is only in its own log (`~/.cache/QODE-AGENTIC/lsp/kotlin/<hash>/system/log/intellij-server.log`, "Compose Preview failed for ':app'"). The template therefore sets `testOptions { unitTests.isIncludeAndroidResources = true }` and, in gradle.properties, `android.onlyEnableUnitTestForTheTestedBuildType=false`, so `test` also runs the release unit tests.
-- **Daemon JVM.** `gradle-daemon-jvm.properties` (pinned toolchain download URLs) is left out, so Gradle runs on the JDK QODE picks.
-- **Lint.** A new project gives no lint warnings: the activity's redundant label and the unused `colors.xml` entries were removed.
+- **Daemon JVM.** No `gradle-daemon-jvm.properties` (pinned toolchain download URLs), so Gradle runs on the JDK QODE picks.
+- **Lint.** A new project gives no lint warnings apart from the BOM one above: no `android:allowBackup` (deprecated from Android 12, the default allows backup), no backup rule files.
 - **Dynamic colour.** The `Build.VERSION.SDK_INT >= S` check is only written when minSdk is below 31 (`{{#if minSdk<31}}`); otherwise lint reports it as obsolete.
 - **Options:** app name (written into `strings.xml` as `{{appNameRes}}`, escaped for aapt), package (also the applicationId), minimum SDK (24 to 36, shown as "API 26: Android 8.0"), version name and app icon.
-- **Adaptive icons.** `mipmap-anydpi/` is used when minSdk ≥ 26, otherwise `mipmap-anydpi-v26/`: aapt rejects `<adaptive-icon>` below API 26.
-- **Without an icon:** Android Studio's vector icon and `.webp` mipmaps.
-- **With an icon:**
-  - legacy `ic_launcher.png` / `ic_launcher_round.png` (circle) for each density
-  - an adaptive foreground `ic_launcher_foreground.png` (108 dp, a 1/6 inset per side) on a white `ic_launcher_background` colour
-  - no monochrome layer: the adaptive icon carries `tools:ignore="MonochromeLauncherIcon"`, since a picture has no single-colour version for themed icons
+- **Launcher icon.** Plain `mipmap-{m,h,xh,xxh,xxxh}dpi/ic_launcher.png` (48 to 192 px), no adaptive or round icon. Without a chosen picture the option's `fallback` renders QODE's own icon (`:/icons/qode-512.png`). Launchers that want adaptive icons draw the plain one on their own shape (One UI: a squircle).
 - **local.properties** is written with `sdk.dir` when an SDK is found (`{{androidSdkDir}}`, as Android Studio does). The project's `.gitignore` keeps it out of git.
 - **Requirements:** `requires: ["jdk17", "android-sdk{{androidCompileSdk}}"]`. The New Project dialog shows the SDK it found, and warns when there is no SDK or when the compileSdk platform is not installed.
 
 Template engine additions made for this template are described in [app.md](app.md#project-templates).
 
-Checked on Linux: the template was instantiated with minSdk 26 / 24 / 33, with and without an icon, and with an app name containing `' & <`. Each project passed `./gradlew assembleDebug lintDebug testDebugUnitTest` (and `tasks --all`) with 0 lint warnings, on AGP 9.5.1, Gradle 9.9.1, Kotlin 2.4.21 and compileSdk 37.
+Checked on Linux: the template was instantiated with minSdk 26 / 24 / 33, with and without an icon, and with an app name containing `' & <`. Each project passed `./gradlew assembleDebug lintDebug testDebugUnitTest` (and `tasks --all`) with only the BOM warning, on AGP 9.5.2, Gradle 9.9.2, Kotlin 2.4.21 and compileSdk 37. Two were installed on a Samsung phone (One UI): the counter counts, and both launcher icons (QODE's and a chosen picture) and the escaped name show in the app drawer.
 
 ## Linux and Windows
 

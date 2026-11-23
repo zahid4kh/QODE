@@ -1,6 +1,6 @@
 # {{appName}}
 
-An Android app written in Kotlin with Jetpack Compose and Material 3.
+An Android app written in Kotlin with Jetpack Compose and Material 3: a counter with buttons to increase and decrease it.
 
 ## Build and run
 
@@ -14,7 +14,9 @@ only and is kept out of git; without it Gradle uses `ANDROID_HOME`.
 
 ## Layout
 
-- `app/src/main/java/{{packagePath}}/MainActivity.kt`: the activity and its first composable.
-- `app/src/main/java/{{packagePath}}/ui/theme/`: colours, type and the Material 3 theme.
-- `app/src/main/res/`: strings, the launcher icon and other resources.
+- `app/src/main/java/{{packagePath}}/MainActivity.kt`: the activity and the counter screen.
+- `app/src/main/java/{{packagePath}}/CounterViewModel.kt`: the count, kept across screen rotation.
+- `app/src/main/java/{{packagePath}}/ui/theme/`: the colours and the Material 3 theme.
+- `app/src/main/res/`: strings, the button icons and the launcher icon (`mipmap-*/ic_launcher.png`).
+- `app/src/test/`: a unit test of the ViewModel; `app/src/androidTest/`: a Compose UI test of the screen.
 - `gradle/libs.versions.toml`: every library and plugin version in one place.

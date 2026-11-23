@@ -1,0 +1,15 @@
+// QODE: handed to the Kotlin language server's Gradle import (its com.jetbrains.ls.imports.gradle.init.scripts
+// property), never to the project's own builds.
+//
+// The import runs prepareKotlinIdeaImport, which generates the variants' BuildConfig classes, then reads every Android
+// component's source folders, the test components' included. An androidTest BuildConfig folder (AGP 8 with
+// buildFeatures.buildConfig = true) is a task output that may not be read before its task has run, so the whole import
+// failed and the server knew no library at all. Its generating task now runs with the others.
+//
+// configureEach and the task names keep it lazy: no task is created only to look at it.
+allprojects { p ->
+    p.tasks.configureEach { t ->
+        if (t.name == 'prepareKotlinIdeaImport')
+            t.dependsOn(p.provider { p.tasks.names.findAll { it ==~ /generate\w*BuildConfig/ } })
+    }
+}

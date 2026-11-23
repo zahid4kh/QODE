@@ -18,6 +18,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QJsonDocument>
@@ -38,6 +39,63 @@
 
 namespace {
 constexpr int kMaxRestarts = 2;
+
+// QODE's init script for kotlin-lsp's Gradle import (resources/lsp/kotlin-import.init.gradle: it generates the test
+// components' BuildConfig, without which AGP 8 projects with buildConfig = true failed to import), written to `path`
+// unless it is already there. The server treats the scripts it is given as temporary files and deletes them after each
+// import, so LspManager writes it again whenever the server ends an operation, before the next import can start.
+bool writeImportScript(const QString &path)
+{
+    QFile res(QStringLiteral(":/lsp/kotlin-import.init.gradle"));
+    if (path.isEmpty() || !res.open(QIODevice::ReadOnly))
+        return false;
+    const QByteArray body = res.readAll();
+    QFile cur(path);
+    if (cur.open(QIODevice::ReadOnly) && cur.readAll() == body)
+        return true;
+    cur.close();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile out(path);
+    return out.open(QIODevice::WriteOnly) && out.write(body) == body.size() && out.commit();
+}
+
+// Why kotlin-lsp's last Gradle import failed: Gradle's "* What went wrong:" block, which the server copies into its log
+// as "[IMPORT ERR]: " lines before it says "Unable to import a Gradle project". `fallback` (the server's own message)
+// when the log has none.
+QString importFailureReason(const QString &logFile, const QString &fallback)
+{
+    QFile f(logFile);
+    if (logFile.isEmpty() || !f.open(QIODevice::ReadOnly))
+        return fallback;
+    if (f.size() > 2 * 1024 * 1024)
+        f.seek(f.size() - 2 * 1024 * 1024);
+    const QString tail = QString::fromUtf8(f.readAll());
+    const QLatin1String unable("Unable to import a Gradle project");
+    const qsizetype failed = tail.lastIndexOf(unable);
+    const qsizetype earlier = failed > 0 ? tail.lastIndexOf(unable, failed - 1) : -1;
+    const qsizetype what = tail.lastIndexOf(QLatin1String("* What went wrong:"), failed < 0 ? -1 : failed);
+    if (what < 0 || what < earlier)
+        return fallback;
+    static const QString marker = QStringLiteral("[IMPORT ERR]: ");
+    QStringList lines;
+    const QStringList rest = tail.mid(what).split(QLatin1Char('\n'));
+    for (int i = 1; i < rest.size() && lines.size() < 6; ++i) {
+        const qsizetype at = rest[i].indexOf(marker);
+        if (at < 0)
+            continue; // a line of another logger in between
+        QString text = rest[i].mid(at + marker.size()).trimmed();
+        if (text.startsWith(QLatin1String("* "))) // "* Try:", "* Exception is:"
+            break;
+        if (text.startsWith(QLatin1String("> ")))
+            text = text.mid(2);
+        if (!text.isEmpty() && !lines.contains(text))
+            lines << text;
+    }
+    QString reason = lines.join(QLatin1Char('\n'));
+    if (reason.size() > 600)
+        reason = reason.left(599) + QStringLiteral("…");
+    return reason.isEmpty() ? fallback : reason;
+}
 constexpr int kChangeDelayMs = 200;
 // rust-analyzer's settings: sent as initialization options and again whenever it asks for the section "rust-analyzer".
 // Every inlay hint class is on: MainWindow::requestHints keeps the kinds the user turned on.
@@ -400,14 +458,24 @@ void LspManager::startServer(Server &s, const QString &rootPath)
     }
     if (!nodeDir.isEmpty())
         s.client->prependToPath(nodeDir);
-    // The Kotlin server reads the JDK for Gradle from a system property; JAVA_TOOL_OPTIONS reaches its JVM through the
-    // native launcher (the value is quoted: a path may hold spaces).
-    if (s.spec->id == QLatin1String("kotlin") && !s.gradleJdk.isEmpty()) {
+    // The Kotlin server reads the JDK for Gradle and extra init scripts for its Gradle import from system properties;
+    // JAVA_TOOL_OPTIONS reaches its JVM through the native launcher (each value quoted: a path may hold spaces).
+    if (s.spec->id == QLatin1String("kotlin")) {
+        QStringList props;
+        if (!s.gradleJdk.isEmpty())
+            props << QStringLiteral("\"-Dcom.jetbrains.ls.imports.gradle.java.home=%1\"").arg(s.gradleJdk);
+        s.importScript = (s.cacheDir.isEmpty() ? AppPaths::cache(QStringLiteral("lsp/kotlin")) : s.cacheDir) +
+                         QStringLiteral("/qode-import.init.gradle");
+        if (writeImportScript(s.importScript))
+            props << QStringLiteral("\"-Dcom.jetbrains.ls.imports.gradle.init.scripts=%1\"").arg(s.importScript);
+        else
+            s.importScript.clear();
         const QString old = qEnvironmentVariable("JAVA_TOOL_OPTIONS").trimmed();
-        s.client->setEnvironmentValue(QStringLiteral("JAVA_TOOL_OPTIONS"),
-                                      (old.isEmpty() ? QString() : old + QLatin1Char(' ')) +
-                                          QStringLiteral("\"-Dcom.jetbrains.ls.imports.gradle.java.home=%1\"").arg(s.gradleJdk));
+        if (!props.isEmpty())
+            s.client->setEnvironmentValue(QStringLiteral("JAVA_TOOL_OPTIONS"),
+                                          (old.isEmpty() ? QString() : old + QLatin1Char(' ')) + props.join(QLatin1Char(' ')));
     }
+    s.state.importError.clear();
     if (jdkMissing)
         emit gradleJdkMissing(s.spec->displayName);
     s.client->setApplyEditHandler([this](const QJsonObject &edit) { return handleApplyEdit(edit); });
@@ -2264,8 +2332,12 @@ void LspManager::onNotification(const QString &id, const QString &method, const 
     if (method == QLatin1String("window/logMessage")) {
         const QString text = params.toObject().value(QStringLiteral("message")).toString();
         if (text.startsWith(QLatin1String("Unable to import a Gradle project"))) {
-            const QString cache = m_servers.value(id).cacheDir;
-            emit buildImportFailed(id, cache.isEmpty() ? QString() : cache + QStringLiteral("/system/log/intellij-server.log"));
+            Server &s = m_servers[id];
+            const QString log = s.cacheDir.isEmpty() ? QString() : s.cacheDir + QStringLiteral("/system/log/intellij-server.log");
+            QString fallback = text.mid(text.indexOf(QLatin1Char(':')) + 1).trimmed();
+            s.state.importError = importFailureReason(log, fallback.isEmpty() ? text : fallback);
+            scheduleStatusChanged();
+            emit buildImportFailed(id, log);
         }
         return;
     }
@@ -2278,7 +2350,14 @@ void LspManager::onNotification(const QString &id, const QString &method, const 
         const QString kind = v.value(QStringLiteral("kind")).toString();
         if (kind == QLatin1String("end")) {
             s.progress.remove(token);
+            // kotlin-lsp deleted QODE's init script after an import (see writeImportScript): back for the next one.
+            if (!s.importScript.isEmpty() && !QFileInfo::exists(s.importScript))
+                writeImportScript(s.importScript);
         } else {
+            // A new Gradle import ("Importing") forgets why the last one failed.
+            if (kind == QLatin1String("begin") && s.spec && s.spec->id == QLatin1String("kotlin")
+                && v.value(QStringLiteral("title")).toString().contains(QLatin1String("mport")))
+                s.state.importError.clear();
             Server::Progress &p = s.progress[token];
             const QString title = v.value(QStringLiteral("title")).toString();
             if (!title.isEmpty())

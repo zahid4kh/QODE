@@ -363,11 +363,25 @@ QVector<LspDiagnostic> MainWindow::androidCheckDiagnostics(const QString &path, 
 
 void MainWindow::androidImportFailed(const QString &serverId, const QString &logFile)
 {
-    if (serverId != QLatin1String("kotlin") || logFile.isEmpty() || !m_projects->hasProject())
+    if (serverId != QLatin1String("kotlin") || !m_projects->hasProject())
         return;
+    // Any other reason: the LSP button keeps it (LspManager's importError); a line in the status bar says it happened.
+    auto otherReason = [this] {
+        QString reason;
+        for (const LspManager::ServerState &st : m_lsp->servers(false))
+            if (st.id == QLatin1String("kotlin"))
+                reason = st.importError.section(QLatin1Char('\n'), 0, 0);
+        if (reason.size() > 140)
+            reason = reason.left(139) + QStringLiteral("…");
+        statusBar()->showMessage(tr("The Kotlin language server could not import the Gradle build, so it knows no libraries: %1 "
+                                    "(details on the LSP button)").arg(reason),
+                                 20000);
+    };
     QFile f(logFile);
-    if (!f.open(QIODevice::ReadOnly))
+    if (logFile.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        otherReason();
         return;
+    }
     if (f.size() > 1024 * 1024)
         f.seek(f.size() - 1024 * 1024);
     const QString tail = QString::fromUtf8(f.readAll());
@@ -377,8 +391,10 @@ void MainWindow::androidImportFailed(const QString &serverId, const QString &log
     while (it.hasNext())
         module = it.next().captured(1);
     const int lastImport = int(tail.lastIndexOf(QLatin1String("Unable to import a Gradle project")));
-    if (module.isEmpty() || tail.lastIndexOf(QLatin1String("Compose Preview failed for")) > lastImport + 200000)
+    if (module.isEmpty() || tail.lastIndexOf(QLatin1String("Compose Preview failed for")) > lastImport + 200000) {
+        otherReason();
         return;
+    }
     m_composePreviewFailed = module;
     updateJvmStatus();
     statusBar()->showMessage(tr("The Kotlin language server could not import the project: AGP's Compose Preview task fails in %1. "

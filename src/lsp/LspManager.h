@@ -38,6 +38,9 @@ public:
         QString progress;  // what the server reports it is busy with ("Importing Gradle project 40%"), or empty
         int percent = -1;  // of that operation, -1 when the server gives none
         QStringList operations; // every running operation, newest first
+        // kotlin-lsp: why its last Gradle import failed (Gradle's "What went wrong"), "" when it worked or none ran yet.
+        // Without the import the server knows no library: no completion, auto-import or navigation for them.
+        QString importError;
         bool installable = false; // QODE can download it (LspInstaller)
         bool companion = false;   // ESLint / Tailwind: runs next to a file's main server
     };
@@ -264,6 +267,7 @@ private:
         QStringList lastLog;               // the log of the process that stopped (Show Server Log after a crash)
         QString gradleJdk;                 // jdtls: the JDK its Gradle import runs on (java.import.gradle.java.home)
         QString cacheDir;                  // {cache}: the server's folder for indexes and logs, "" when it has none
+        QString importScript;              // kotlin-lsp: QODE's init script for its Gradle import (see startServer)
     };
     struct Tracked {
         QString uri, path, serverId; // serverId: the file's main server

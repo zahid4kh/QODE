@@ -443,6 +443,7 @@ QList<QPair<QString, std::function<void()>>> MainWindow::localCodeActions(Docume
     }
     if (JvmTools::isMainKts(path))
         out << qMakePair(tr("Add a Dependency (@file:DependsOn)…"), std::function<void()>([this] { showDependencies(false); }));
+    out += androidResourceActions(doc, editor);
     out += androidLintActions(doc, editor);
     return out;
 }

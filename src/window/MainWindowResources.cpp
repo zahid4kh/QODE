@@ -102,6 +102,9 @@ void MainWindow::setupResourceBrowser()
     connect(m_resBrowser, &ResourceBrowser::tableRequested, this, [this](const QString &type, const QString &module) {
         openValuesTable(type == QLatin1String("plurals") ? QStringLiteral("string") : type, module);
     });
+    connect(m_resBrowser, &ResourceBrowser::usagesRequested, this, &MainWindow::findAndroidResourceUsages);
+    connect(m_resBrowser, &ResourceBrowser::renameRequested, this, &MainWindow::renameAndroidResource);
+    m_renameResource = [this](const QString &type, const QString &name) { renameAndroidResource(type, name); };
     setupValuesTables();
     connect(m_resBrowser, &ResourceBrowser::revealRequested, this, [this](const QString &file) {
         m_explorerAct->setChecked(true);

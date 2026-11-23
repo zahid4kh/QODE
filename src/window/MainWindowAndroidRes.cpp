@@ -208,6 +208,10 @@ void MainWindow::wireAndroidResources(Document *doc, CodeEditor *ed)
             return out;
         });
     }
+    if (inAndroidModule(path)) { // the values after R.string.x / @string/x (requestHints)
+        ed->setProperty("qodeResourceHints", true);
+        ed->setInlayHintsWanted(true);
+    }
     if (xml && !m_lsp->isServed(doc)) // Ctrl+click on @string/x without an XML server
         ed->setDefinitionAvailable([this, doc, path] { return m_lsp->isServed(doc) || inAndroidModule(path); });
     if (xml || path.endsWith(QLatin1String(".kt")))

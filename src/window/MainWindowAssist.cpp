@@ -173,7 +173,7 @@ void MainWindow::applyAssistSettings()
     auto &s = SettingsManager::instance();
     for (Document *d : m_editors->documents())
         if (CodeEditor *ed = m_editors->editorFor(d)) {
-            ed->setInlayHintsWanted(s.inlayParameterHints() || s.inlayTypeHints());
+            ed->setInlayHintsWanted(s.inlayParameterHints() || s.inlayTypeHints() || ed->property("qodeResourceHints").toBool());
             ed->requestInlayHintsSoon(); // which kinds show may have changed
             ed->setLightBulbEnabled(s.lightBulb());
             if (!s.semanticHighlighting())
@@ -208,7 +208,7 @@ void MainWindow::wireAssists(Document *doc, CodeEditor *ed)
     });
     auto &s = SettingsManager::instance();
     ed->setLightBulbEnabled(s.lightBulb());
-    ed->setInlayHintsWanted(s.inlayParameterHints() || s.inlayTypeHints());
+    ed->setInlayHintsWanted(s.inlayParameterHints() || s.inlayTypeHints() || ed->property("qodeResourceHints").toBool());
     ed->requestServerDataSoon();
 }
 
@@ -323,17 +323,19 @@ void MainWindow::showTypeHierarchy()
 void MainWindow::requestHints(Document *doc, CodeEditor *ed, int firstLine, int lastLine)
 {
     auto &s = SettingsManager::instance();
-    if (!m_lsp->supportsInlayHints(doc)) {
-        ed->setInlayHints({});
+    // QODE's own: the values of Android resources after R.string.x / @string/x.
+    const QVector<LspInlayHint> local = ed->property("qodeResourceHints").toBool() ? androidResourceHints(doc, firstLine, lastLine) : QVector<LspInlayHint>();
+    const bool params = s.inlayParameterHints(), types = s.inlayTypeHints();
+    if (!m_lsp->supportsInlayHints(doc) || (!params && !types)) {
+        ed->setInlayHints(local);
         return;
     }
-    const bool params = s.inlayParameterHints(), types = s.inlayTypeHints();
     const int revision = ed->document()->revision();
     QPointer<CodeEditor> guard(ed);
-    m_lsp->inlayHints(doc, firstLine, lastLine, [guard, params, types, revision](const QVector<LspInlayHint> &hints) {
+    m_lsp->inlayHints(doc, firstLine, lastLine, [guard, params, types, revision, local](const QVector<LspInlayHint> &hints) {
         if (!guard || guard->document()->revision() != revision)
             return; // typed meanwhile: the next request has the right lines
-        QVector<LspInlayHint> shown;
+        QVector<LspInlayHint> shown = local;
         for (const LspInlayHint &h : hints)
             if (h.kind == 2 ? params : types)
                 shown << h;

@@ -182,6 +182,7 @@ SOURCES += \
     src/window/MainWindowAndroidLint.cpp \
     src/window/MainWindowAndroidRes.cpp \
     src/window/MainWindowResources.cpp \
+    src/window/MainWindowResActions.cpp \
     src/window/MainWindowCompose.cpp \
     src/window/MainWindowAndroidDevices.cpp \
     src/window/MainWindowJvmEdit.cpp \

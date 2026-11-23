@@ -423,6 +423,21 @@ private:
     };
     QHash<const Document *, ValuesMode> m_valuesModes;
     std::function<void(const QString &type, const QString &name)> m_renameResource; // set by the rename feature
+    // Resources in code (MainWindowResActions.cpp): Extract String Resource, Rename, Find Usages, value hints.
+    struct ResUse {
+        QString path;
+        int start = 0, length = 0; // the name (or R field) in the file's text
+        int line = 0, column = 0;  // 0-based
+        QString lineText;
+        bool declaration = false; // name="…" of a values element
+    };
+    // Every R.<type>.<field> (Kotlin / Java) and @<type>/<name> (XML) in the Android modules' src/ folders, plus the
+    // values declarations when `declarations`.
+    QList<ResUse> androidResourceUses(const QString &type, const QString &name, bool declarations) const;
+    void findAndroidResourceUsages(const QString &type, const QString &name);
+    void renameAndroidResource(const QString &type, const QString &name);
+    QList<QPair<QString, std::function<void()>>> androidResourceActions(Document *doc, CodeEditor *editor);
+    QVector<LspInlayHint> androidResourceHints(Document *doc, int firstLine, int lastLine);
     LogcatPanel *logcatPanel();
     void toggleLogcat();
     // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.

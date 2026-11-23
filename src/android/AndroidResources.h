@@ -34,6 +34,8 @@ struct Item {
 // Every resource of the project's Android modules. Cached per project; a file is read again when its time or size
 // changes, and the folders are looked at again at most every 1.5 s.
 QList<Item> all(const AndroidProject &project);
+// The next all() looks at the folders at once (after QODE wrote a resource file).
+void invalidate(const QString &projectRoot);
 // The types that exist, sorted ("color", "drawable", "string" …).
 QStringList types(const QList<Item> &items);
 // The R field of a name: '.', '-' and ':' become '_' ("Theme.MyApp" → "Theme_MyApp").

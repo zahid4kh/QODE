@@ -1,8 +1,8 @@
 # Android
 
-Native Android apps (Kotlin, Gradle, the Android Gradle Plugin). Code lives in `src/android/`, wired by `window/MainWindowAndroid.cpp` (bar, run, debug, status bar, Logcat), `MainWindowAndroidDevices.cpp` (device menu), `MainWindowAndroidCheck.cpp` (build check), `MainWindowAndroidLint.cpp`, `MainWindowAndroidRes.cpp` (resources, manifest), `MainWindowCompose.cpp` (previews, new files) and `MainWindowIdeAndroid.cpp` (chat and Claude Code tools).
+Native Android apps (Kotlin, Gradle, the Android Gradle Plugin). Code lives in `src/android/`, wired by `window/MainWindowAndroid.cpp` (bar, run, debug, status bar, Logcat), `MainWindowAndroidDevices.cpp` (device menu), `MainWindowAndroidCheck.cpp` (build check), `MainWindowAndroidLint.cpp`, `MainWindowAndroidRes.cpp` (resources, manifest), `MainWindowResources.cpp` (resource browser and editors), `MainWindowCompose.cpp` (previews, new files) and `MainWindowIdeAndroid.cpp` (chat and Claude Code tools).
 
-Sections: [SDK](#sdk), [SDK dialog and status bar](#sdk-dialog-and-status-bar), [Build model](#build-model), [Run configurations and build variant](#run-configurations-and-build-variant), [Devices, run and debug](#devices-run-and-debug), [Logcat panel](#logcat-panel), [Diagnostics](#diagnostics), [Lint](#lint), [Resources and manifest](#resources-and-manifest), [Compose helpers](#compose-helpers), [QODE chat and Claude Code](#qode-chat-and-claude-code), [Template](#template), [Linux and Windows](#linux-and-windows).
+Sections: [SDK](#sdk), [SDK dialog and status bar](#sdk-dialog-and-status-bar), [Build model](#build-model), [Run configurations and build variant](#run-configurations-and-build-variant), [Devices, run and debug](#devices-run-and-debug), [Logcat panel](#logcat-panel), [Diagnostics](#diagnostics), [Lint](#lint), [Resources and manifest](#resources-and-manifest), [Resource editing](#resource-editing), [Compose helpers](#compose-helpers), [QODE chat and Claude Code](#qode-chat-and-claude-code), [Template](#template), [Linux and Windows](#linux-and-windows).
 
 ## Naming and brand rules
 
@@ -304,6 +304,17 @@ Wired by `window/MainWindowAndroidRes.cpp` (`wireAndroidResources`, after the ot
 **File icons:** in an Android project (`FileIcons::setAndroid`, set by `updateAndroidBar`) `AndroidManifest.xml` and the `<module>/src/<set>/res` folders show the Android robot in `Theme::brandAndroid`.
 
 Tried in the app (Xephyr) on Android Studio's Empty Activity project: attribute, enum value and `@string/` completion in the manifest, Ctrl+click on `@style/…`, swatches in colors.xml and a drawable, the launcher foreground preview, the icons. The parsers were checked against that project and the SDK 36 platform (67 activity attributes, 335 permissions). `R.` completion and Ctrl+click in Kotlin were not tried live (they use the same provider and contexts).
+
+## Resource editing
+
+Viewing and changing resources without writing their XML by hand. Wired by `window/MainWindowResources.cpp`.
+
+**The writer.** Every change QODE makes to a values file goes through `android/ResourceXml` (Qt Core) and `MainWindow::applyResourceEdits`:
+
+- `ResourceXml::parse` scans the text (not a DOM: nothing is written back from a tree) for the children of `<resources>` with exact offsets: the element, its start tag, its content, each attribute and its value, each `<item>` of a plurals / array, and the start of its line when it stands on a line of its own. Comments, `<?…?>`, CDATA and DOCTYPE are skipped; quoted `>` inside attribute values does not end a tag. The file's indent (the first indented element's) and line ending are kept for new elements.
+- Changes are splices of that text (`setInner`, `setItem`, `setAttr`, `remove`, `add`), so comments, order, blank lines and quoting stay as written. `add` puts a new element after the last one with the same tag (strings stay with strings), else after the last element, else into an empty `<resources>`. `remove` takes the element's whole line when it stands alone on it. `newFile` writes a new values file.
+- **String escaping** follows aapt2: `escape` turns typed text into resource text (`\\`, `\'`, `\"`, `\n`, `\t`, `&amp;` `&lt;` `&gt;`, a leading `@` / `?` escaped, the whole text in double quotes when spaces at its ends or runs of spaces must survive); `unescape` reads it back (entities, `\uXXXX`, quotes dropped with their white space kept, other white space collapsed and trimmed). Content with elements (`<b>`, `<xliff:g>`) or CDATA is "markup": returned raw, and the editors leave it to the XML.
+- `applyResourceEdits(path, edits)`: when the file is open, the edits go into its document as one undo step, and a document that had no unsaved changes is saved at once (`saveQuietly`, a QODE-edit version in local history), so Gradle and live reload see it. Otherwise the file is read with `FileManager::readText`, changed and written with `FileManager::writeText` (encoding kept, atomic), with the version before and after in local history. A missing file is created with its folder. `AndroidResources::invalidate` makes the next index read look at the folders at once. `resourceText(path)` reads the open document's text before the file's, so offsets always match what is changed.
 
 ## Compose helpers
 

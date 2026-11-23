@@ -46,6 +46,9 @@ class AndroidAppDebug;
 class AndroidRunner;
 class AndroidCheck;
 class AndroidLintState;
+namespace ResourceXml {
+struct Edit;
+}
 class Logcat;
 class LogcatPanel;
 class ProblemScanner;
@@ -389,6 +392,11 @@ private:
     bool androidColors(Document *doc, CodeEditor *editor);      // true: the swatches are QODE's own (no server asked)
     bool androidPickColor(CodeEditor *editor, int index);       // true: handled
     QString androidVectorSvg(const QString &path, const QString &text, QString *error) const;
+    // Changing resources (MainWindowResources.cpp). Every edit of a values file is a splice of its text (ResourceXml):
+    // through the open document (one undo step, saved when it had no unsaved changes) or written to the file (local
+    // history keeps the version before). A missing file is created from "" with its folder.
+    bool applyResourceEdits(const QString &path, const QList<ResourceXml::Edit> &edits, QString *error = nullptr);
+    QString resourceText(const QString &path) const; // the open document's text, else the file's
     LogcatPanel *logcatPanel();
     void toggleLogcat();
     // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.

@@ -244,6 +244,13 @@ QList<Item> all(const AndroidProject &project)
     return s.merged;
 }
 
+void invalidate(const QString &projectRoot)
+{
+    auto it = cache().find(projectRoot);
+    if (it != cache().end())
+        it->checked = 0;
+}
+
 QStringList types(const QList<Item> &items)
 {
     QStringList out;

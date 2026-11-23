@@ -418,6 +418,35 @@ QList<Edit> setItem(const Item &item, const QString &inner)
     return {{item.innerStart, item.innerEnd - item.innerStart, inner}};
 }
 
+QList<Edit> removeItem(const QString &text, const Item &item)
+{
+    Entry e;
+    e.start = item.start;
+    e.end = item.end;
+    int ls = item.start;
+    while (ls > 0 && (text.at(ls - 1) == QLatin1Char(' ') || text.at(ls - 1) == QLatin1Char('\t')))
+        --ls;
+    e.lineStart = (ls == 0 || text.at(ls - 1) == QLatin1Char('\n')) ? ls : item.start;
+    return remove(text, e);
+}
+
+QList<Edit> addItem(const QString &text, const File &f, const Entry &plurals, const QString &quantity, const QString &inner)
+{
+    const QString item = QStringLiteral("<item quantity=\"%1\">%2</item>").arg(quantity, inner);
+    if (plurals.selfClosing)
+        return {};
+    if (!plurals.items.isEmpty()) {
+        const Item &last = plurals.items.last();
+        int ls = last.start;
+        while (ls > 0 && (text.at(ls - 1) == QLatin1Char(' ') || text.at(ls - 1) == QLatin1Char('\t')))
+            --ls;
+        const QString indent = text.mid(ls, last.start - ls);
+        return {{last.end, 0, f.eol + indent + item}};
+    }
+    const QString outer = text.mid(plurals.lineStart, plurals.start - plurals.lineStart);
+    return {{plurals.innerStart, plurals.innerEnd - plurals.innerStart, f.eol + outer + f.indent + item + f.eol + outer}};
+}
+
 QList<Edit> setAttr(const QString &text, const Entry &e, const QString &name, const QString &value)
 {
     if (const Attr *a = e.attr(name)) {

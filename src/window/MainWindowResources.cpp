@@ -8,6 +8,7 @@
 #include "android/NewResourceDialog.h"
 #include "android/ResourceBrowser.h"
 #include "android/ResourceXml.h"
+#include "android/ValuesTable.h"
 #include "explorer/ProjectExplorer.h"
 #include "editor/Document.h"
 #include "editor/EditorManager.h"
@@ -98,6 +99,10 @@ void MainWindow::setupResourceBrowser()
     connect(m_resBrowser, &ResourceBrowser::openRequested, this, &MainWindow::openResourceDeclaration);
     connect(m_resBrowser, &ResourceBrowser::addRequested, this, [this](const QString &kind, const QString &module) { addAndroidResource(kind, module); });
     connect(m_resBrowser, &ResourceBrowser::deleteRequested, this, &MainWindow::deleteAndroidResources);
+    connect(m_resBrowser, &ResourceBrowser::tableRequested, this, [this](const QString &type, const QString &module) {
+        openValuesTable(type == QLatin1String("plurals") ? QStringLiteral("string") : type, module);
+    });
+    setupValuesTables();
     connect(m_resBrowser, &ResourceBrowser::revealRequested, this, [this](const QString &file) {
         m_explorerAct->setChecked(true);
         m_side->setExpanded(0, true);
@@ -213,4 +218,117 @@ void MainWindow::deleteAndroidResources(const QList<AndroidResources::Item> &dec
         QMessageBox::warning(this, tr("Delete Resource"), tr("Not deleted: %1").arg(failed.join(QStringLiteral(", "))));
     if (m_resBrowser)
         m_resBrowser->refresh();
+}
+
+// ---- Values files as tables ----
+
+namespace {
+
+// <res>/values*/<file>.xml: the res folder, else "".
+QString valuesResDir(const QString &path)
+{
+    if (!path.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive))
+        return {};
+    const QFileInfo fi(path);
+    const QString folder = fi.absoluteDir().dirName();
+    if (folder != QLatin1String("values") && !folder.startsWith(QLatin1String("values-")))
+        return {};
+    QDir res = fi.absoluteDir();
+    res.cdUp();
+    return res.dirName() == QLatin1String("res") ? res.absolutePath() : QString();
+}
+
+} // namespace
+
+bool MainWindow::valuesTableMode(const Document *doc, int *mode)
+{
+    if (!doc || doc->isUntitled() || valuesResDir(doc->filePath()).isEmpty() || !inAndroidModule(doc->filePath()))
+        return false;
+    // Parsed once per revision of the text (the editor asks on every caret move).
+    const int revision = doc->textDocument()->revision();
+    auto it = m_valuesModes.find(doc);
+    if (it == m_valuesModes.end() || it->revision != revision) {
+        ValuesTable::Mode m = ValuesTable::Mode::Strings;
+        bool ok = ValuesTable::modeOf(doc->text(), &m);
+        if (!ok && QFileInfo(doc->filePath()).fileName() == QLatin1String("strings.xml") && ResourceXml::parse(doc->text()).valid)
+            ok = true; // an empty strings file (a language just added)
+        if (it == m_valuesModes.end()) {
+            it = m_valuesModes.insert(doc, {});
+            connect(doc, &QObject::destroyed, this, [this, doc] { m_valuesModes.remove(doc); });
+        }
+        it->revision = revision;
+        it->mode = ok ? int(m) : -1;
+    }
+    if (mode)
+        *mode = it->mode;
+    return it->mode >= 0;
+}
+
+void MainWindow::setupValuesTables()
+{
+    m_editors->setTableProvider([this](const Document *doc) { return valuesTableMode(doc, nullptr); },
+                                [this](Document *doc, QWidget *parent) -> QWidget * {
+                                    int mode = -1;
+                                    if (!valuesTableMode(doc, &mode))
+                                        return nullptr;
+                                    const QString resDir = valuesResDir(doc->filePath());
+                                    QDir moduleDir(resDir);
+                                    moduleDir.cdUp(); // src/<set>
+                                    moduleDir.cdUp(); // src
+                                    moduleDir.cdUp(); // the module
+                                    const QString module = moduleDir.absolutePath();
+                                    ValuesTable::Hooks hooks;
+                                    hooks.text = [this](const QString &path) { return resourceText(path); };
+                                    hooks.apply = [this](const QString &path, const QList<ResourceXml::Edit> &edits, QString *error) {
+                                        const bool ok = applyResourceEdits(path, edits, error);
+                                        if (m_resBrowser)
+                                            m_resBrowser->refresh();
+                                        return ok;
+                                    };
+                                    hooks.open = [this](const QString &file, int line, const QString &name) { openResourceDeclaration(file, line, name); };
+                                    hooks.color = [this](const QString &value) {
+                                        return AndroidResources::resolveColor(AndroidResources::all(AndroidProject::detect(m_projects->root())), value);
+                                    };
+                                    hooks.add = [this, module](const QString &type) { addAndroidResource(type, module); };
+                                    if (m_renameResource)
+                                        hooks.rename = m_renameResource;
+                                    return new ValuesTable(ValuesTable::Mode(mode), resDir, hooks, parent);
+                                });
+}
+
+void MainWindow::openValuesTable(const QString &type, const QString &moduleDir, const QString &select)
+{
+    const QString resDir = androidResDir(moduleDir);
+    if (resDir.isEmpty())
+        return;
+    // The type's usual file in the default folder, else any default file that holds the type.
+    const QString usual = resDir + QStringLiteral("/values/") + NewResourceDialog::defaultFile(type);
+    QString file = QFileInfo::exists(usual) ? usual : QString();
+    if (file.isEmpty())
+        for (const QFileInfo &fi : QDir(resDir + QStringLiteral("/values")).entryInfoList({QStringLiteral("*.xml")}, QDir::Files, QDir::Name)) {
+            const ResourceXml::File f = ResourceXml::parse(resourceText(fi.absoluteFilePath()));
+            for (const ResourceXml::Entry &e : f.entries)
+                if (e.type == type || (type == QLatin1String("string") && e.type == QLatin1String("plurals"))) {
+                    file = fi.absoluteFilePath();
+                    break;
+                }
+            if (!file.isEmpty())
+                break;
+        }
+    if (file.isEmpty()) {
+        if (type != QLatin1String("string")) {
+            statusBar()->showMessage(tr("This module has no %1 resources yet: add one with + in Resources").arg(type == QLatin1String("color") ? tr("colour") : tr("dimension")), 6000);
+            return;
+        }
+        QString error;
+        if (!applyResourceEdits(usual, {{0, 0, ResourceXml::newFile({})}}, &error)) {
+            QMessageBox::warning(this, tr("Strings and Translations"), error);
+            return;
+        }
+        file = usual;
+    }
+    if (!m_editors->openFile(file))
+        return;
+    if (auto *table = qobject_cast<ValuesTable *>(m_editors->showTableView(m_editors->documentForPath(file))); table && !select.isEmpty())
+        table->select(select);
 }

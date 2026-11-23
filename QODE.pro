@@ -214,6 +214,7 @@ SOURCES += \
     src/android/ResourceBrowser.cpp \
     src/android/ResourcePreview.cpp \
     src/android/NewResourceDialog.cpp \
+    src/android/ValuesTable.cpp \
     src/android/ComposePreview.cpp \
     src/android/AndroidDevices.cpp \
     src/android/AndroidEmulators.cpp \
@@ -497,6 +498,7 @@ HEADERS += \
     src/android/ResourceBrowser.h \
     src/android/ResourcePreview.h \
     src/android/NewResourceDialog.h \
+    src/android/ValuesTable.h \
     src/android/ComposePreview.h \
     src/android/AndroidDevices.h \
     src/android/AndroidEmulators.h \

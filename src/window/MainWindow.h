@@ -412,6 +412,17 @@ private:
     void deleteAndroidResources(const QList<AndroidResources::Item> &decls);
     ResourceBrowser *m_resBrowser = nullptr;
     int m_resSection = -1;
+    // Values files shown as tables (ValuesTable, through the editor's Table switch): strings with their translations,
+    // colours, dimens. `mode` is a ValuesTable::Mode, -1 when the file has no table.
+    void setupValuesTables();
+    bool valuesTableMode(const Document *doc, int *mode);
+    void openValuesTable(const QString &type, const QString &moduleDir, const QString &select = QString());
+    struct ValuesMode {
+        int revision = -1;
+        int mode = -1;
+    };
+    QHash<const Document *, ValuesMode> m_valuesModes;
+    std::function<void(const QString &type, const QString &name)> m_renameResource; // set by the rename feature
     LogcatPanel *logcatPanel();
     void toggleLogcat();
     // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.

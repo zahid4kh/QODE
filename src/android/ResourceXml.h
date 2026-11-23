@@ -82,6 +82,10 @@ QString attrEscape(const QString &value);
 QList<Edit> setInner(const QString &text, const Entry &e, const QString &inner);
 // One item's content.
 QList<Edit> setItem(const Item &item, const QString &inner);
+// One item of a plurals / array, with its line when it stands alone on it.
+QList<Edit> removeItem(const QString &text, const Item &item);
+// A new <item quantity="…"> in a plurals (after its last item, else as its only content).
+QList<Edit> addItem(const QString &text, const File &f, const Entry &plurals, const QString &quantity, const QString &inner);
 // An attribute: added before the end of the start tag, changed in place, or removed (empty `value`, with the space in
 // front of it).
 QList<Edit> setAttr(const QString &text, const Entry &e, const QString &name, const QString &value);

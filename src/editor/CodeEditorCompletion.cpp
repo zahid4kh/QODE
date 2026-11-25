@@ -175,15 +175,17 @@ void CodeEditor::completionTyped(QKeyEvent *event, bool edited)
             }
             return;
         }
+        int start = cur;
+        while (start > 0 && isIdentifierChar(document()->characterAt(start - 1)))
+            --start;
+        if (templateAt(start)) { // `/comp`: QODE's templates, with or without a server
+            scheduleCompletion(1, {});
+            return;
+        }
         // QODE's own completions (build-file keys, @file:DependsOn coordinates …) may live inside strings.
         if ((!served && Snippets::forLanguage(m_language).isEmpty()) ||
             ((completesInStrings(m_language) ? inCommentAt(document(), cur) : inStringOrComment(cur)) && localCompletions().isEmpty()))
             return;
-        QTextCursor c(document());
-        c.setPosition(cur);
-        int start = cur;
-        while (start > 0 && isIdentifierChar(document()->characterAt(start - 1)))
-            --start;
         if (document()->characterAt(start).isDigit()) // a number literal, not a name
             return;
         scheduleCompletion(1, {});
@@ -244,6 +246,11 @@ void CodeEditor::requestCompletion(int kind, const QString &triggerChar)
         start = cur - (typed.size() - typed.lastIndexOf(QLatin1Char('/')) - 1);
     m_completionAnchor = start;
     const int token = ++m_completionToken;
+    if (!include && templateAt(start)) { // `/comp`: only the templates, the server is not asked
+        m_completionManual = false;
+        showCompletions({}, false, token);
+        return;
+    }
     const bool served = (m_canGoToDefinition && m_canGoToDefinition()) || !localCompletions().isEmpty();
     if (include && !served) { // no language server: the folders on disk
         m_completionManual = false;
@@ -343,7 +350,8 @@ void CodeEditor::showCompletions(const QVector<LspCompletionItem> &listed, bool 
     bool wordOnly = cur >= m_completionAnchor;
     for (const QChar c : prefix)
         wordOnly = wordOnly && (isIdentifierChar(c) || (include && c != QLatin1Char('/')));
-    const QVector<LspCompletionItem> local = include ? QVector<LspCompletionItem>() : localCompletions();
+    const bool slash = !include && templateAt(m_completionAnchor);
+    const QVector<LspCompletionItem> local = include || slash ? QVector<LspCompletionItem>() : localCompletions();
     // Snippets (class, for, fun ...) make no sense right after a dot, or in an include's path.
     static const QVector<LspCompletionItem> noSnippets;
     const QChar before = m_completionAnchor > 0 ? document()->characterAt(m_completionAnchor - 1) : QChar();
@@ -352,7 +360,8 @@ void CodeEditor::showCompletions(const QVector<LspCompletionItem> &listed, bool 
     // QODE's own items in a string or right after `@file:` / `key=`: the language's snippets do not belong there.
     const bool localInString = !local.isEmpty() && ((!completesInStrings(m_language) && inStringOrComment(cur))
                                                     || QStringLiteral(":@\"=").contains(before));
-    const QVector<LspCompletionItem> &snippets = afterDot || include || localInString ? noSnippets : Snippets::forLanguage(m_language);
+    const QVector<LspCompletionItem> &snippets = slash ? Snippets::templates(m_language)
+                                                 : afterDot || include || localInString ? noSnippets : Snippets::forLanguage(m_language);
     if (!wordOnly || (items.isEmpty() && local.isEmpty() && snippets.isEmpty())) {
         hideCompletion();
         return;
@@ -496,9 +505,13 @@ void CodeEditor::acceptCompletion()
         hideCompletion();
         return;
     }
-    const LspCompletionItem item = *picked;
+    LspCompletionItem item = *picked;
     const int cur = textCursor().position();
-    const int anchor = m_completionAnchor;
+    int anchor = m_completionAnchor;
+    if (item.builtin && templateAt(anchor)) { // `/comp`: the '/' goes too, and the template brings its imports
+        --anchor;
+        item.additionalEdits = importEdits(item.imports);
+    }
     hideCompletion();
 
     // Follows the edits the server and we make, so the word we completed can be found again afterwards.
@@ -543,6 +556,58 @@ void CodeEditor::acceptCompletion()
     const QString inserted = item.insertText.isEmpty() ? item.label : item.insertText;
     if (!item.snippet && inserted.endsWith(QLatin1Char('/')) && !localCompletions().isEmpty())
         scheduleCompletion(1, {});
+}
+
+bool CodeEditor::templateAt(int anchor) const
+{
+    if (anchor < 1 || document()->characterAt(anchor - 1) != QLatin1Char('/') || Snippets::templates(m_language).isEmpty())
+        return false;
+    const QTextBlock block = document()->findBlock(anchor - 1);
+    return block.text().left(anchor - 1 - block.position()).trimmed().isEmpty() && !inStringOrComment(anchor);
+}
+
+// One edit adding the missing `import` lines after the last import (else after `package`, else at the top). A name is
+// there already when it or its package's `.*` is imported.
+QVector<LspTextEdit> CodeEditor::importEdits(const QStringList &imports) const
+{
+    const bool java = m_language == QLatin1String("Java");
+    if (imports.isEmpty() || (!java && m_language != QLatin1String("Kotlin")))
+        return {};
+    static const QRegularExpression importLine(QStringLiteral("^\\s*import\\s+([\\w.*]+)"));
+    static const QRegularExpression packageLine(QStringLiteral("^\\s*package\\s"));
+    QSet<QString> have;
+    int lastImport = -1, packageAt = -1;
+    for (QTextBlock b = document()->begin(); b.isValid(); b = b.next()) {
+        const QString text = b.text();
+        const QRegularExpressionMatch m = importLine.match(text);
+        if (m.hasMatch()) {
+            have.insert(m.captured(1));
+            lastImport = b.blockNumber();
+        } else if (packageAt < 0 && packageLine.match(text).hasMatch()) {
+            packageAt = b.blockNumber();
+        } else if (text.contains(QLatin1Char('{')) || text.trimmed().startsWith(QLatin1String("fun ")) ||
+                   (text.trimmed().startsWith(QLatin1Char('@')) && !text.trimmed().startsWith(QLatin1String("@file:")))) {
+            break; // past the header: imports further down are not imports
+        }
+    }
+    QStringList add;
+    for (const QString &name : imports) {
+        const QString star = name.left(name.lastIndexOf(QLatin1Char('.'))) + QStringLiteral(".*");
+        if (!have.contains(name) && !have.contains(star))
+            add << QStringLiteral("import ") + name + (java ? QStringLiteral(";") : QString());
+    }
+    if (add.isEmpty())
+        return {};
+    LspTextEdit e;
+    const int line = lastImport >= 0 ? lastImport : packageAt;
+    if (line >= 0) {
+        e.startLine = e.endLine = line;
+        e.startColumn = e.endColumn = int(document()->findBlockByNumber(line).text().size());
+        e.text = (lastImport >= 0 ? QStringLiteral("\n") : QStringLiteral("\n\n")) + add.join(QLatin1Char('\n'));
+    } else {
+        e.text = add.join(QLatin1Char('\n')) + QStringLiteral("\n\n");
+    }
+    return {e};
 }
 
 // After an include path was completed: a folder goes on to its own entries, and a file name that brought its closer along

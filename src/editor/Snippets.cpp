@@ -1,6 +1,7 @@
 #include "Snippets.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <QStringList>
 
 namespace Snippets {
@@ -11,6 +12,7 @@ struct Def {
     const char *prefix;
     const char *description;
     const char *body;
+    const char *imports = nullptr; // space-separated qualified names the inserted code needs (Kotlin / Java)
 };
 
 using Defs = QVector<Def>;
@@ -217,6 +219,29 @@ const Defs &kotlin()
     return d;
 }
 
+// Offered only after '/' first on a line (`/comp`): Compose code for Kotlin files, as Android Studio's live templates.
+const Defs &compose()
+{
+    static const Defs d = {
+        {"comp", "Composable function", "@Composable\nfun ${1:Name}() {\n\t$0\n}", "androidx.compose.runtime.Composable"},
+        {"compm", "Composable function with a modifier", "@Composable\nfun ${1:Name}(modifier: Modifier = Modifier) {\n\t$0\n}",
+         "androidx.compose.runtime.Composable androidx.compose.ui.Modifier"},
+        {"prev", "Preview function", "@Preview(showBackground = true)\n@Composable\nfun ${1:Name}Preview() {\n\t$0\n}",
+         "androidx.compose.runtime.Composable androidx.compose.ui.tooling.preview.Preview"},
+        {"state", "remembered state", "var ${1:value} by remember { mutableStateOf(${2:initial}) }$0",
+         "androidx.compose.runtime.getValue androidx.compose.runtime.mutableStateOf androidx.compose.runtime.remember "
+         "androidx.compose.runtime.setValue"},
+        {"col", "Column", "Column(modifier = Modifier$1) {\n\t$0\n}", "androidx.compose.foundation.layout.Column androidx.compose.ui.Modifier"},
+        {"row", "Row", "Row(modifier = Modifier$1) {\n\t$0\n}", "androidx.compose.foundation.layout.Row androidx.compose.ui.Modifier"},
+        {"box", "Box", "Box(\n\tmodifier = Modifier$1,\n\tcontentAlignment = Alignment.${2:Center}\n) {\n\t$0\n}",
+         "androidx.compose.foundation.layout.Box androidx.compose.ui.Alignment androidx.compose.ui.Modifier"},
+        {"lazycol", "LazyColumn with items", "LazyColumn(modifier = Modifier$1) {\n\titems(${2:items}) { ${3:item} ->\n\t\t$0\n\t}\n}",
+         "androidx.compose.foundation.lazy.LazyColumn androidx.compose.foundation.lazy.items androidx.compose.ui.Modifier"},
+        {"effect", "LaunchedEffect", "LaunchedEffect(${1:Unit}) {\n\t$0\n}", "androidx.compose.runtime.LaunchedEffect"},
+    };
+    return d;
+}
+
 const Defs &shell()
 {
     static const Defs d = {
@@ -243,7 +268,19 @@ const Defs &markdown()
     return d;
 }
 
-QVector<LspCompletionItem> build(std::initializer_list<const Defs *> lists)
+// The body as it reads once inserted: placeholders show their default, empty stops vanish, a tab is four spaces.
+QString preview(const QString &body)
+{
+    static const QRegularExpression placeholder(QStringLiteral("\\$\\{\\d+:([^}]*)\\}"));
+    static const QRegularExpression stop(QStringLiteral("\\$\\{?\\d+\\}?"));
+    QString text = body;
+    text.replace(placeholder, QStringLiteral("\\1"));
+    text.remove(stop);
+    text.replace(QLatin1Char('\t'), QStringLiteral("    "));
+    return text;
+}
+
+QVector<LspCompletionItem> build(std::initializer_list<const Defs *> lists, const QString &fence = {})
 {
     QVector<LspCompletionItem> out;
     for (const Defs *defs : lists)
@@ -256,6 +293,10 @@ QVector<LspCompletionItem> build(std::initializer_list<const Defs *> lists)
             it.builtin = true;
             it.kind = 15; // Snippet
             it.sortText = QStringLiteral("!") + it.label; // ahead of the server's items with the same match quality
+            if (d.imports)
+                it.imports = QString::fromLatin1(d.imports).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            if (!fence.isEmpty())
+                it.documentation = QStringLiteral("```") + fence + QLatin1Char('\n') + preview(it.insertText) + QStringLiteral("\n```");
             out.append(it);
         }
     return out;
@@ -277,6 +318,22 @@ const QVector<LspCompletionItem> &forLanguage(const QString &language)
         {QStringLiteral("Kotlin"), build({&kotlin()})},
         {QStringLiteral("Shell"), build({&shell()})},
         {QStringLiteral("Markdown"), build({&markdown()})},
+    };
+    static const QVector<LspCompletionItem> none;
+    const auto it = all.constFind(language);
+    return it == all.constEnd() ? none : it.value();
+}
+
+const QVector<LspCompletionItem> &templates(const QString &language)
+{
+    static const QHash<QString, QVector<LspCompletionItem>> all = {
+        {QStringLiteral("JavaScript"), build({&jsCommon()}, QStringLiteral("javascript"))},
+        {QStringLiteral("TypeScript"), build({&jsCommon(), &tsOnly()}, QStringLiteral("typescript"))},
+        {QStringLiteral("Python"), build({&python()}, QStringLiteral("python"))},
+        {QStringLiteral("C"), build({&c()}, QStringLiteral("c"))},
+        {QStringLiteral("C++"), build({&cpp()}, QStringLiteral("cpp"))},
+        {QStringLiteral("Java"), build({&java()}, QStringLiteral("java"))},
+        {QStringLiteral("Kotlin"), build({&compose(), &kotlin()}, QStringLiteral("kotlin"))},
     };
     static const QVector<LspCompletionItem> none;
     const auto it = all.constFind(language);

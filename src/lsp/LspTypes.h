@@ -44,6 +44,7 @@ struct LspCompletionItem {
     int kind = 0;       // CompletionItemKind (1 Text ... 25 TypeParameter)
     bool snippet = false;
     bool builtin = false; // one of QODE's own snippets (editor/Snippets): matched by prefix only
+    QStringList imports;  // QODE's own snippets: qualified names to import when it is accepted (Kotlin / Java)
     bool deprecated = false;
     bool hasEdit = false;
     LspTextEdit edit;                     // replaces the prefix the server saw

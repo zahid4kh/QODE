@@ -376,6 +376,8 @@ private:
     bool smartArrow(const QVector<LspCompletionItem> &items, QVector<LspCompletionItem> *shifted); // C/C++ "p." -> "p->"
     void finishInclude();
     bool includeAt(int position, QChar *opener = nullptr, QString *typed = nullptr) const; // inside `#include <...` / "...
+    bool templateAt(int anchor) const; // the word at `anchor` follows a '/' first on its line: QODE's templates (`/comp`)
+    QVector<LspTextEdit> importEdits(const QStringList &imports) const; // `import` lines the text does not have yet
     void hideCompletion();
     QString completionPrefix() const; // text from the anchor to the caret, empty when there is no anchor
     bool inStringOrComment(int position) const;

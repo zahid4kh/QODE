@@ -133,8 +133,11 @@ void CodeEditor::updateCompletionDocs()
     if (!m_completion || !m_completion->isVisible())
         return;
     const LspCompletionItem *picked = m_completion->current();
-    if (!picked || picked->builtin) {
-        m_completion->showDocs({});
+    if (!picked || picked->builtin) { // QODE's templates: a preview of the code
+        const Theme t = Theme::byName(SettingsManager::instance().theme());
+        m_completion->showDocs(picked && !picked->documentation.isEmpty()
+                                   ? HoverRender::markdownHtml(picked->documentation, t, font(), m_language.toLower())
+                                   : QString());
         return;
     }
     const QString key = picked->server + QLatin1Char('\x1f') + picked->label + QLatin1Char('\x1f') + picked->detail;

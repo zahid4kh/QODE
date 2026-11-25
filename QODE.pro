@@ -253,6 +253,7 @@ SOURCES += \
     src/explorer/ProjectExplorer.cpp \
     src/explorer/FileIcons.cpp \
     src/explorer/GitItemDelegate.cpp \
+    src/explorer/AndroidTreeModel.cpp \
     src/git/GitDiff.cpp \
     src/git/GitRepository.cpp \
     src/git/GitPanel.cpp \
@@ -550,6 +551,7 @@ HEADERS += \
     src/explorer/ProjectExplorer.h \
     src/explorer/FileIcons.h \
     src/explorer/GitItemDelegate.h \
+    src/explorer/AndroidTreeModel.h \
     src/git/GitTypes.h \
     src/git/GitDiff.h \
     src/git/GitRepository.h \

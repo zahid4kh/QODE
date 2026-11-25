@@ -96,6 +96,11 @@ public:
         QString effectiveNamespace() const;
     };
 
+    // A Gradle module of the build without an Android plugin (a plain Kotlin / Java library next to the app).
+    struct GradleModule {
+        QString path, dir, buildFile;
+    };
+
     // Cached until one of the files it read changes (or appears).
     static AndroidProject detect(const QString &root);
     // The `android { … }` block's closing brace in a module build file (strings and // comments skipped): the offset of
@@ -107,6 +112,8 @@ public:
     bool isValid() const { return !m_modules.isEmpty(); }
     QString root() const { return m_root; }
     const QList<Module> &modules() const { return m_modules; }
+    // The build's other modules (settings' include(…) and sub-folders with a build file), the root project excluded.
+    const QList<GradleModule> &otherModules() const { return m_otherModules; }
     // The module QODE shows in the status bar: the first application module, else the first one.
     const Module *mainModule() const;
     // The application module named `wanted` (a Gradle path), else the main module if it is an application, else the
@@ -143,6 +150,7 @@ public:
 private:
     QString m_root;
     QList<Module> m_modules;
+    QList<GradleModule> m_otherModules;
     JvmTools::Found m_agp;
     friend class AndroidProjectReader;
 };

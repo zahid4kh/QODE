@@ -90,6 +90,7 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTimer>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -185,6 +186,7 @@ MainWindow::MainWindow(QWidget *parent)
     for (QWidget *w : {static_cast<QWidget *>(m_explorer), static_cast<QWidget *>(m_searchPanel), static_cast<QWidget *>(m_tasks)})
         hideTitle(w);
     m_side->addSection(tr("Explorer"), m_explorer);
+    m_side->setHeaderWidget(0, m_explorer->viewButton());
     m_side->addSection(tr("Version Control"), m_gitPanel);
     m_side->addSection(tr("Search"), m_searchPanel);
     m_side->addSection(tr("Tasks"), m_tasks);

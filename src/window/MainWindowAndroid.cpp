@@ -585,6 +585,7 @@ void MainWindow::updateAndroidBar(const QString &root)
         m_editors->refreshTabIcons();
     }
     updateResourceBrowser(root);
+    m_explorer->setAndroidProject(root.isEmpty() ? AndroidProject() : AndroidProject::detect(root));
     if (!m_androidBar)
         return;
     const AndroidProject p = root.isEmpty() ? AndroidProject() : AndroidProject::detect(root);

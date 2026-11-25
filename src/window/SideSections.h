@@ -16,6 +16,8 @@ public:
 
     int addSection(const QString &title, QWidget *body);
     void setTitle(int index, const QString &title);
+    // A widget at the right end of a section's header (the Explorer's view picker).
+    void setHeaderWidget(int index, QWidget *widget);
     bool isExpanded(int index) const;
     void setExpanded(int index, bool expanded);
     // A section that only some projects have (Resources: Android projects); hidden ones keep their expanded state.
@@ -30,6 +32,7 @@ private:
     struct Section {
         QWidget *frame;
         QToolButton *header;
+        QWidget *headerRow;
         QWidget *body;
         QString title;
         bool expanded = true;

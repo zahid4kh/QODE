@@ -6,6 +6,7 @@
 
 #include <QSplitter>
 #include <QToolButton>
+#include <QHBoxLayout>
 #include <QVBoxLayout>
 
 SideSections::SideSections(QWidget *parent)
@@ -31,10 +32,15 @@ int SideSections::addSection(const QString &title, QWidget *body)
     s.header->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     s.header->setCursor(Qt::PointingHandCursor);
     s.header->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    s.headerRow = new QWidget(s.frame);
+    auto *row = new QHBoxLayout(s.headerRow);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(0);
+    row->addWidget(s.header, 1);
     auto *lay = new QVBoxLayout(s.frame);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(0);
-    lay->addWidget(s.header);
+    lay->addWidget(s.headerRow);
     lay->addWidget(body, 1);
     m_split->addWidget(s.frame);
     const int index = m_sections.size();
@@ -48,6 +54,14 @@ void SideSections::setTitle(int index, const QString &title)
 {
     m_sections[index].title = title;
     refresh(index);
+}
+
+void SideSections::setHeaderWidget(int index, QWidget *widget)
+{
+    if (index < 0 || index >= m_sections.size())
+        return;
+    widget->setParent(m_sections[index].headerRow);
+    static_cast<QHBoxLayout *>(m_sections[index].headerRow->layout())->addWidget(widget);
 }
 
 bool SideSections::isExpanded(int index) const

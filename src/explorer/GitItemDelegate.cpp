@@ -18,8 +18,10 @@ GitItemDelegate::GitItemDelegate(GitRepository *repo, QObject *parent)
 
 void GitItemDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
-    const GitPathState st = m_repo && m_repo->isRepo() ? m_repo->stateOf(index.data(ProjectModel::PathRole).toString()) : GitPathState{};
-    if (st.kind == GitKind::None) {
+    const QString path = index.data(ProjectModel::PathRole).toString();
+    const GitPathState st = m_repo && m_repo->isRepo() && !path.isEmpty() ? m_repo->stateOf(path) : GitPathState{};
+    const QString suffix = index.data(ProjectModel::SuffixRole).toString();
+    if (st.kind == GitKind::None && suffix.isEmpty()) {
         QStyledItemDelegate::paint(p, option, index);
         return;
     }
@@ -37,11 +39,13 @@ void GitItemDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, con
     p->setRenderHint(QPainter::Antialiasing);
     p->setFont(opt.font);
     const QFontMetrics fm(opt.font);
-    const QColor color = m_theme.gitColor(st.kind);
+    const bool selected = opt.state & QStyle::State_Selected;
+    const QColor color = st.kind != GitKind::None ? m_theme.gitColor(st.kind)
+                                                  : opt.palette.color(QPalette::Normal, selected ? QPalette::HighlightedText : QPalette::Text);
     const int cy = opt.rect.center().y();
     int right = opt.rect.right() - 8;
 
-    if (st.kind != GitKind::Ignored) {
+    if (st.kind != GitKind::None && st.kind != GitKind::Ignored) {
         if (st.isFolder) {
             p->setPen(Qt::NoPen);
             p->setBrush(color);
@@ -81,6 +85,18 @@ void GitItemDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, con
     textRect.setRight(qMin(textRect.right(), right));
     p->setFont(opt.font);
     p->setPen(color);
-    p->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(text, Qt::ElideRight, textRect.width()));
+    // The Android view's grey note after the name ("(Module :app)", "(androidTest)"): when both do not fit, the name
+    // gives way first, as long as it keeps half the room.
+    const int space = fm.horizontalAdvance(QLatin1Char(' '));
+    const int suffixW = suffix.isEmpty() ? 0 : fm.horizontalAdvance(suffix) + space;
+    const int nameRoom = suffixW && suffixW <= textRect.width() / 2 ? textRect.width() - suffixW : textRect.width();
+    const QString name = fm.elidedText(text, Qt::ElideRight, nameRoom);
+    p->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, name);
+    const int used = fm.horizontalAdvance(name) + space;
+    if (suffixW && used < textRect.width()) {
+        p->setPen(m_theme.textMuted);
+        const QRect rest = textRect.adjusted(used, 0, 0, 0);
+        p->drawText(rest, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(suffix, Qt::ElideRight, rest.width()));
+    }
     p->restore();
 }

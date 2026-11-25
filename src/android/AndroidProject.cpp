@@ -1040,8 +1040,11 @@ AndroidProject AndroidProjectReader::read()
             }
             found = true;
         }
-        if (!found)
+        if (!found) {
+            if (c.path != QLatin1String(":"))
+                p.m_otherModules.append({c.path, c.dir, bf});
             continue;
+        }
         const bool composePlugin = m.compose;
         if (!m_definitionFiles.contains(bf))
             m_definitionFiles << bf; // `val minSdkLevel = 24` at the top of the module's own build file

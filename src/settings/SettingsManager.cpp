@@ -357,6 +357,30 @@ void SettingsManager::setAndroidVariant(const QString &variant)
     saveProject();
 }
 
+bool SettingsManager::explorerAndroidView() const
+{
+    return m_data.value(QStringLiteral("explorerView")).toString() != QLatin1String("project");
+}
+
+void SettingsManager::setExplorerAndroidView(bool on)
+{
+    if (on)
+        m_data.remove(QStringLiteral("explorerView"));
+    else
+        m_data.insert(QStringLiteral("explorerView"), QStringLiteral("project"));
+    saveProject();
+}
+
+bool SettingsManager::compactPackages() const
+{
+    return m_settings.value(QStringLiteral("explorer/compactPackages"), true).toBool();
+}
+
+void SettingsManager::setCompactPackages(bool on)
+{
+    m_settings.setValue(QStringLiteral("explorer/compactPackages"), on);
+}
+
 QString SettingsManager::androidDevice() const
 {
     return m_data.value(QStringLiteral("androidDevice")).toString();

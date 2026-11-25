@@ -114,6 +114,8 @@ ExplorerTree::Verdict ExplorerTree::verdictAt(const QPoint &pos) const
         return v;
     const QModelIndex idx = indexAt(pos);
     const QString hit = idx.isValid() ? pathOf(idx) : m_root;
+    if (hit.isEmpty()) // a grouping row of the Android view (manifests, Gradle Scripts): no folder to drop into
+        return v;
     v.targetDir = QFileInfo(hit).isDir() ? hit : dirOf(hit);
     v.name = folderLabel(v.targetDir);
 

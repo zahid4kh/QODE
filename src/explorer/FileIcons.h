@@ -9,6 +9,8 @@ namespace FileIcons {
 
 QIcon forFile(const QString &fileName); // by file name / extension; generic file icon when unknown
 QIcon folder();
+QIcon module(bool app); // a Gradle module in the Android view: the phone for an application, else a package box
+QIcon javaPackage();    // a Java / Kotlin package in the Android view
 
 // Whose logo application.yaml / .yml / .properties / .conf carry: Spring's by default, Ktor's in a Ktor project
 // (where application.conf is the HOCON configuration too). True when it changed (views then repaint).

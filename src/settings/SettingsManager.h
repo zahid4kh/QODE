@@ -96,6 +96,12 @@ public:
     // The Android build variant the project's Run / Build commands use ("freeDebug"); "" = the default (debug). Per project.
     QString androidVariant() const;
     void setAndroidVariant(const QString &variant);
+    // The Explorer's view of an Android project: the Android view (true, the default) or the folders as they are. Per project.
+    bool explorerAndroidView() const;
+    void setExplorerAndroidView(bool on);
+    // The Android view folds packages that hold only one package ("com.example.app" on one row). Global, default on.
+    bool compactPackages() const;
+    void setCompactPackages(bool on);
     // The device Run / Debug install on (an adb serial, "emulator-5554"); "" = none chosen. Per project.
     QString androidDevice() const;
     void setAndroidDevice(const QString &serial);

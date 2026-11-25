@@ -30,6 +30,8 @@ void ProjectModel::setShowHidden(bool on)
 
 QVariant ProjectModel::data(const QModelIndex &index, int role) const
 {
+    if (role == SuffixRole)
+        return {};
     if (role == Qt::DecorationRole && index.column() == 0) {
         // Our own icons instead of the (system dependent) file icon provider; also safe to build here
         // because the model is queried on the GUI thread.

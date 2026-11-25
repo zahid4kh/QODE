@@ -214,6 +214,16 @@ QIcon forFile(const QString &fileName)
     return make("file", Tint::Muted, c);
 }
 
+QIcon module(bool app)
+{
+    return app ? make("smartphone", Tint::Android, cache()) : make("package", Tint::Accent, cache());
+}
+
+QIcon javaPackage()
+{
+    return make("folder", Tint::Type, cache());
+}
+
 QIcon folder()
 {
     Cache &c = cache();

@@ -217,7 +217,7 @@ void MainWindow::wireAssists(Document *doc, CodeEditor *ed)
 // the edit has already scheduled the next request.
 void MainWindow::requestServerData(Document *doc, CodeEditor *ed)
 {
-    const int revision = ed->document()->revision();
+    const int revision = ed->textRevision();
     QPointer<CodeEditor> guard(ed);
     if (SettingsManager::instance().semanticHighlighting() && m_lsp->supportsSemanticTokens(doc)) {
         m_lsp->semanticTokens(doc, [guard, revision](const LspSemanticTokens &tokens) {
@@ -237,7 +237,7 @@ void MainWindow::requestServerData(Document *doc, CodeEditor *ed)
     }
     if (m_lsp->supportsDocumentSymbols(doc)) {
         m_lsp->documentSymbols(doc, [guard, revision](const QVector<LspSymbol> &symbols, bool ok) {
-            if (guard && ok && guard->document()->revision() == revision)
+            if (guard && ok && guard->textRevision() == revision)
                 guard->setDocumentSymbols(symbols);
         });
     } else {
@@ -330,10 +330,10 @@ void MainWindow::requestHints(Document *doc, CodeEditor *ed, int firstLine, int 
         ed->setInlayHints(local);
         return;
     }
-    const int revision = ed->document()->revision();
+    const int revision = ed->textRevision();
     QPointer<CodeEditor> guard(ed);
     m_lsp->inlayHints(doc, firstLine, lastLine, [guard, params, types, revision, local](const QVector<LspInlayHint> &hints) {
-        if (!guard || guard->document()->revision() != revision)
+        if (!guard || guard->textRevision() != revision)
             return; // typed meanwhile: the next request has the right lines
         QVector<LspInlayHint> shown = local;
         for (const LspInlayHint &h : hints)
@@ -357,10 +357,10 @@ void MainWindow::requestHighlights(Document *doc, CodeEditor *ed)
         ed->clearSymbolHighlights();
         return;
     }
-    const int revision = ed->document()->revision(), position = c.position();
+    const int revision = ed->textRevision(), position = c.position();
     QPointer<CodeEditor> guard(ed);
     m_lsp->documentHighlights(doc, c.blockNumber(), col, [guard, revision, position](const QVector<LspHighlight> &list) {
-        if (guard && guard->document()->revision() == revision && guard->textCursor().position() == position)
+        if (guard && guard->textRevision() == revision && guard->textCursor().position() == position)
             guard->setSymbolHighlights(list);
     });
 }
@@ -387,11 +387,11 @@ void MainWindow::updateLightBulb(Document *doc, CodeEditor *ed)
         ed->setLightBulb(-1);
         return;
     }
-    const int revision = ed->document()->revision(), position = c.position();
+    const int revision = ed->textRevision(), position = c.position();
     QPointer<CodeEditor> guard(ed);
     m_lsp->codeActions(doc, a.blockNumber(), c.selectionStart() - a.position(), b.blockNumber(), c.selectionEnd() - b.position(),
                        [guard, line, revision, position, selection](const QVector<LspCodeAction> &actions) {
-                           if (!guard || guard->document()->revision() != revision || guard->textCursor().position() != position)
+                           if (!guard || guard->textRevision() != revision || guard->textCursor().position() != position)
                                return;
                            bool any = false;
                            for (const LspCodeAction &act : actions)

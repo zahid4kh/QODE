@@ -227,9 +227,30 @@ void CodeEditor::applyTheme()
     refreshSelections();
 }
 
+// The counter lives on the document (shared by split views), counted from the first time anyone asks: callers only
+// compare two readings. contentsChange is not emitted by the syntax highlighter's format changes.
+int CodeEditor::textRevision(const QTextDocument *doc)
+{
+    if (!doc)
+        return 0;
+    static const char *kCount = "qodeTextRevision";
+    const QVariant v = doc->property(kCount);
+    if (v.isValid())
+        return v.toInt();
+    auto *d = const_cast<QTextDocument *>(doc);
+    d->setProperty(kCount, 0);
+    QObject::connect(d, &QTextDocument::contentsChange, d, [d](int, int removed, int added) {
+        if (removed || added)
+            d->setProperty(kCount, d->property(kCount).toInt() + 1);
+    });
+    return 0;
+}
+
 void CodeEditor::attachDocument(QTextDocument *doc)
 {
     setDocument(doc);
+    textRevision(doc); // start counting before the first edit
+    m_serverTextRevision = m_hintTextRevision = -1;
     // Text edits and highlighting both surface as contentsChanged.
     connect(doc, &QTextDocument::contentsChanged, m_minimap, &MiniMap::invalidate);
     m_blameBlocks = doc->blockCount();
@@ -1285,10 +1306,10 @@ void CodeEditor::keyPressEvent(QKeyEvent *event)
             return;
         }
     }
-    const int revision = document()->revision();
+    const int revision = textRevision();
     handleKey(event);
     if (!isReadOnly()) {
-        const bool edited = document()->revision() != revision;
+        const bool edited = textRevision() != revision;
         completionTyped(event, edited);
         signatureTyped(event, edited);
     }
@@ -1613,7 +1634,7 @@ void CodeEditor::setColorSwatches(const QVector<ColorSwatch> &swatches)
 
 QVector<QPair<int, int>> CodeEditor::gapColumns(const QTextBlock &block) const
 {
-    if (m_gapRevision != document()->revision()) {
+    if (m_gapRevision != textRevision()) {
         m_gapMap.clear();
         auto add = [this](int blockNumber, int column, int pixels) {
             QVector<QPair<int, int>> &list = m_gapMap[blockNumber];
@@ -1630,7 +1651,7 @@ QVector<QPair<int, int>> CodeEditor::gapColumns(const QTextBlock &block) const
         for (const Hint &h : m_hints)
             if (!h.at.isNull() && !h.at.atBlockStart() && !h.at.atBlockEnd())
                 add(h.at.blockNumber(), h.at.positionInBlock() - 1, h.width);
-        m_gapRevision = document()->revision();
+        m_gapRevision = textRevision();
     }
     return m_gapMap.value(block.blockNumber());
 }

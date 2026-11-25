@@ -14,6 +14,7 @@
 #include "android/ValuesTable.h"
 #include "dialogs/FileDialogs.h"
 #include "explorer/ProjectExplorer.h"
+#include "editor/CodeEditor.h"
 #include "editor/Document.h"
 #include "editor/EditorManager.h"
 #include "filesystem/FileManager.h"
@@ -259,7 +260,7 @@ bool MainWindow::valuesTableMode(const Document *doc, int *mode)
     if (!doc || doc->isUntitled() || valuesResDir(doc->filePath()).isEmpty() || !inAndroidModule(doc->filePath()))
         return false;
     // Parsed once per revision of the text (the editor asks on every caret move).
-    const int revision = doc->textDocument()->revision();
+    const int revision = CodeEditor::textRevision(doc->textDocument());
     auto it = m_valuesModes.find(doc);
     if (it == m_valuesModes.end() || it->revision != revision) {
         ValuesTable::Mode m = ValuesTable::Mode::Strings;

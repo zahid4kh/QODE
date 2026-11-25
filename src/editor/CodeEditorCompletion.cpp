@@ -508,12 +508,12 @@ void CodeEditor::acceptCompletion()
 
     if (!item.command.isEmpty() && m_commandRunner) {
         const QTextCursor c = textCursor();
-        const int revision = document()->revision();
+        const int revision = textRevision();
         QPointer<CodeEditor> guard(this);
         const bool taken = m_commandRunner(item, c.blockNumber(), c.positionInBlock(), [guard, item, anchor, cur, revision, mark](bool done) {
             if (!guard)
                 return;
-            if (!done && guard->document()->revision() == revision)
+            if (!done && guard->textRevision() == revision)
                 guard->insertCompletion(item, anchor, cur);
             guard->finishCompletion(item, mark);
         });
@@ -522,10 +522,10 @@ void CodeEditor::acceptCompletion()
     }
     if (item.resolveOnAccept && !item.resolveData.isEmpty() && m_resolver) {
         // The editor stays usable while the server answers: insert only when nothing was typed meanwhile.
-        const int revision = document()->revision();
+        const int revision = textRevision();
         QPointer<CodeEditor> guard(this);
         m_resolver(item, [guard, anchor, cur, revision, mark](const LspCompletionItem &resolved) {
-            if (guard && guard->document()->revision() == revision) {
+            if (guard && guard->textRevision() == revision) {
                 guard->insertCompletion(resolved, anchor, cur);
                 guard->finishCompletion(resolved, mark);
             }

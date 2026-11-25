@@ -114,7 +114,7 @@ void MainWindow::requestCodeLenses(Document *doc, CodeEditor *ed)
         ed->setCodeLenses(local);
         return;
     }
-    const int revision = ed->document()->revision();
+    const int revision = ed->textRevision();
     QPointer<CodeEditor> guard(ed);
     m_lsp->codeLenses(doc, [guard, revision, local](const QVector<LspCodeLens> &lenses, bool ok) {
         if (!guard)
@@ -124,7 +124,7 @@ void MainWindow::requestCodeLenses(Document *doc, CodeEditor *ed)
                 guard->setCodeLenses(local);
             return;
         }
-        if (guard->document()->revision() != revision)
+        if (guard->textRevision() != revision)
             return; // typed meanwhile: the edit asks again
         QSet<int> runLines;
         for (const LspCodeLens &l : local)

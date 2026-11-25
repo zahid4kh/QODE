@@ -50,6 +50,11 @@ public:
     // Shows `doc` and (re)applies the editor font and tab stops to it: a QTextDocument keeps its own
     // default font, so a plain setDocument() would render in the application (UI) font.
     void attachDocument(QTextDocument *doc);
+    // A number that changes only when the text does. QTextDocument::revision() is no use for "has it been edited since":
+    // every rehighlight (semantic colours, squiggles, swatches) runs in an edit block, which raises it too, so answers
+    // from a language server were thrown away as stale although nothing had been typed.
+    static int textRevision(const QTextDocument *doc);
+    int textRevision() const { return textRevision(document()); }
     void applySettings(); // font, tab size, wrapping from SettingsManager
     void applyTheme();
 
@@ -481,6 +486,8 @@ private:
     mutable int m_gapRevision = -1;
     mutable QHash<int, QVector<QPair<int, int>>> m_gapMap; // block number -> gaps (valid for m_gapRevision)
     void applyGapProvider(const QSet<int> &blocks);
+    int m_serverTextRevision = -1; // the text the last server-data / hint request was scheduled for
+    int m_hintTextRevision = -1;
     bool m_gapUpdating = false; // re-highlighting for swatches / hints: Qt reports that as a text change, which it is not
     void paintSwatches();
     QList<QTextCursor> m_unusedImports; // each selects the text of one import line

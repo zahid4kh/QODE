@@ -18,6 +18,89 @@ using namespace CodeEditorText;
 
 namespace {
 
+constexpr int kMaxIndentScanBlocks = 3000;
+
+// Languages whose brackets decide indentation; the second set also writes call chains one per line (`.map { }`).
+bool bracketLanguage(const QString &l)
+{
+    static const QSet<QString> names = {QStringLiteral("Kotlin"),     QStringLiteral("Java"), QStringLiteral("JavaScript"),
+                                        QStringLiteral("TypeScript"), QStringLiteral("Rust"), QStringLiteral("C"),
+                                        QStringLiteral("C++"),        QStringLiteral("JSON")};
+    return names.contains(l);
+}
+bool chainLanguage(const QString &l)
+{
+    // Not C / C++: a line starting with `.` there is a designated initializer (`.x = 1,`), not a call on the line above.
+    return l == QLatin1String("Kotlin") || l == QLatin1String("Java") || l == QLatin1String("JavaScript") ||
+           l == QLatin1String("TypeScript") || l == QLatin1String("Rust");
+}
+
+QString leadingSpace(const QString &text)
+{
+    int n = 0;
+    while (n < text.size() && (text.at(n) == QLatin1Char(' ') || text.at(n) == QLatin1Char('\t')))
+        ++n;
+    return text.left(n);
+}
+
+bool isClosing(QChar c) { return c == QLatin1Char(')') || c == QLatin1Char(']') || c == QLatin1Char('}'); }
+
+// The innermost bracket still open at `pos` (strings and comments skipped), or -1.
+int enclosingOpener(QTextDocument *doc, int pos)
+{
+    QTextBlock block = doc->findBlock(pos);
+    int depth = 0, blocks = 0;
+    for (QTextBlock b = block; b.isValid() && blocks < kMaxIndentScanBlocks; b = b.previous(), ++blocks) {
+        const QString text = b.text();
+        const QVector<bool> mask = protectedMask(b);
+        for (int i = (b == block ? pos - b.position() : int(text.size())) - 1; i >= 0; --i) {
+            if (!mask.isEmpty() && i < mask.size() && mask.at(i))
+                continue;
+            const QChar c = text.at(i);
+            if (isClosing(c))
+                ++depth;
+            else if (isOpeningBracket(c) && depth-- == 0)
+                return b.position() + i;
+        }
+    }
+    return -1;
+}
+
+// True when column `col` of the block is inside a string or a comment.
+bool inProtected(const QTextBlock &b, int col)
+{
+    const QVector<bool> mask = protectedMask(b);
+    return col >= 0 && col < mask.size() && mask.at(col);
+}
+
+// The line a statement that ends on `b` started on: a line beginning with `)` / `]` / `}` belongs to the line of its
+// opener (`Box(` for the `){` of `Box(...){ }`), followed as far as it goes.
+QTextBlock statementHead(QTextDocument *doc, QTextBlock b)
+{
+    for (int hops = 0; hops < 16 && b.isValid(); ++hops) {
+        const QString text = b.text();
+        const int first = int(leadingSpace(text).size());
+        if (first >= text.size() || !isClosing(text.at(first)))
+            break;
+        const int open = enclosingOpener(doc, b.position() + first);
+        if (open < 0)
+            break;
+        b = doc->findBlock(open);
+    }
+    return b;
+}
+
+// The last line above `b` with code on it (blank lines and whole-line comments skipped).
+QTextBlock previousCodeLine(QTextBlock b)
+{
+    for (int n = 0; n < 200 && (b = b.previous()).isValid(); ++n) {
+        const QString t = b.text().trimmed();
+        if (!t.isEmpty() && !t.startsWith(QLatin1String("//")) && !t.startsWith(QLatin1Char('*')) && !t.startsWith(QLatin1String("/*")))
+            return b;
+    }
+    return {};
+}
+
 bool isBlankBefore(const QString &text, int pos)
 {
     for (int i = 0; i < pos; ++i)
@@ -488,11 +571,35 @@ void CodeEditor::insertNewlineWithIndent()
             tagCloserBelow = after.trimmed().startsWith(QLatin1String("</"));
         }
     }
-    const bool opens = tag != TagState::None
+    bool opens = tag != TagState::None
         || (!trimmedBefore.isEmpty()
         && (trimmedBefore.endsWith(QLatin1Char('{')) || trimmedBefore.endsWith(QLatin1Char('(')) ||
             trimmedBefore.endsWith(QLatin1Char('[')) ||
             (m_indentAfterColon && trimmedBefore.endsWith(QLatin1Char(':')))));
+    // A lambda's parameters (`forEach { item ->`) open its body like the brace itself.
+    if (!opens && chainLanguage(m_language) && trimmedBefore.endsWith(QLatin1String("->"))) {
+        const int open = enclosingOpener(document(), c.position());
+        opens = open >= c.block().position() && document()->characterAt(open) == QLatin1Char('{');
+    }
+    const QString trimmedAfter = after.trimmed();
+    int lastCode = int(before.size()) - 1;
+    while (lastCode >= 0 && before.at(lastCode).isSpace())
+        --lastCode;
+    if (!opens && lastCode >= 0 && bracketLanguage(m_language) && !(!trimmedAfter.isEmpty() && isClosing(trimmedAfter.at(0))) &&
+        !inProtected(c.block(), lastCode)) {
+        if (trimmedBefore.endsWith(QLatin1Char(','))) {
+            // The next argument / element: one step in from the line of the bracket they are in, however far the line
+            // just finished had been indented (`.background(...),` at the end of a modifier chain).
+            const int open = enclosingOpener(document(), c.position());
+            if (open >= 0)
+                indent = leadingSpace(document()->findBlock(open).text()) + indentUnit();
+        } else if (chainLanguage(m_language) &&
+                   (trimmedBefore.endsWith(QLatin1Char('=')) || trimmedBefore.endsWith(QLatin1String("->")) ||
+                    trimmedBefore.endsWith(QLatin1String("=>")))) {
+            // `val x =`, `fun f() =`, `when` branches, lambdas' `x ->`, JavaScript's `=>`: the expression continues.
+            indent += indentUnit();
+        }
+    }
     c.beginEditBlock();
     c.removeSelectedText();
     if (opens && !after.trimmed().isEmpty() && (tagCloserBelow || after.trimmed().startsWith(QLatin1Char('}')) ||
@@ -792,14 +899,53 @@ void CodeEditor::handleKey(QKeyEvent *event)
             }
         }
         break;
+    case Qt::Key_Period:
+    case Qt::Key_Question:
+        // `.` (Kotlin / TypeScript: `?.`, `?:`) starting a line continues the expression above: one step in from where it
+        // started (`.fillMaxSize()` under `modifier = Modifier`), or level with the previous link of the chain.
+        if ((mods == Qt::NoModifier || mods == Qt::ShiftModifier) && chainLanguage(m_language) &&
+            (event->key() == Qt::Key_Period || m_language == QLatin1String("Kotlin") || m_language == QLatin1String("TypeScript"))) {
+            QTextCursor c = textCursor();
+            const QString line = c.block().text();
+            const QTextBlock prev = previousCodeLine(c.block());
+            if (!c.hasSelection() && line.trimmed().isEmpty() && c.positionInBlock() == line.size() && prev.isValid()) {
+                const QString p = prev.text().trimmed();
+                // Not after a line that opens a bracket or ends an argument / statement: there `.` starts something new.
+                static const QString enders = QStringLiteral(",([{;");
+                if (!enders.contains(p.back()) && !p.endsWith(QLatin1String("->"))) {
+                    const QTextBlock head = statementHead(document(), prev);
+                    const QString ht = head.text().trimmed();
+                    const QString target = leadingSpace(head.text()) +
+                                           (ht.startsWith(QLatin1Char('.')) || ht.startsWith(QLatin1String("?.")) ? QString() : indentUnit());
+                    if (line != target) {
+                        c.movePosition(QTextCursor::StartOfBlock, QTextCursor::KeepAnchor);
+                        c.insertText(target);
+                        setTextCursor(c);
+                    }
+                }
+            }
+        }
+        break;
     case Qt::Key_ParenRight:
     case Qt::Key_BracketRight:
     case Qt::Key_BraceRight:
         if (mods == Qt::NoModifier || mods == Qt::ShiftModifier) {
-            // Typing a closing bracket on a whitespace-only line dedents one level.
+            // A closing bracket typed on a whitespace-only line lines up with the line of its opener (`)` under `Box(`
+            // even after a modifier chain indented further); with no opener found it dedents one level.
             QTextCursor c = textCursor();
             const QString line = c.block().text();
-            if (!c.hasSelection() && !line.isEmpty() && line.trimmed().isEmpty() && c.positionInBlock() == line.size()) {
+            const int open = !c.hasSelection() && line.trimmed().isEmpty() && c.positionInBlock() == line.size() &&
+                                     !isMarkupLanguage(m_language)
+                                 ? enclosingOpener(document(), c.position())
+                                 : -1;
+            if (open >= 0 && document()->characterAt(open) == partnerOf(QChar(event->key()))) {
+                const QString target = leadingSpace(document()->findBlock(open).text());
+                if (line != target) {
+                    c.movePosition(QTextCursor::StartOfBlock, QTextCursor::KeepAnchor);
+                    c.insertText(target);
+                    setTextCursor(c);
+                }
+            } else if (!c.hasSelection() && !line.isEmpty() && line.trimmed().isEmpty() && c.positionInBlock() == line.size()) {
                 const QString unit = indentUnit();
                 if (line.endsWith(unit)) {
                     c.movePosition(QTextCursor::PreviousCharacter, QTextCursor::KeepAnchor, unit.size());

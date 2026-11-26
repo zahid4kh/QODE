@@ -426,6 +426,12 @@ private:
     QList<QPair<QString, std::function<void()>>> androidLintActions(Document *doc, CodeEditor *editor);
     void createAndroidLintBaseline();
     QObject *androidLintSource() const; // the findings' key in Tasks > Problems
+    // The permission helper (MainWindowAndroidPermissions.cpp): calls needing a permission the manifest lacks are
+    // warnings; Alt+Enter adds the uses-permission lines and the run-time request.
+    void setupAndroidPermissions();
+    QString androidManifestFor(const QString &path, QSet<QString> *declared) const;
+    QVector<LspDiagnostic> androidPermissionDiagnostics(const QString &path);
+    QList<QPair<QString, std::function<void()>>> androidPermissionActions(Document *doc, CodeEditor *editor);
     AndroidLintState *m_lint = nullptr;
     QAction *m_androidLintAct = nullptr;
     QAction *m_androidLintBaselineAct = nullptr;

@@ -54,6 +54,17 @@ QStringList keptPatterns(const QString &ruleLine);
 // ProGuard's class name wildcards: ** any characters, * any but '.', ? one character but '.'.
 bool matches(const QString &pattern, const QString &qualified);
 
+// Rules in a rule file (.keep / .pro) that switch R8 off for far more than needed: a -keep* rule whose class pattern has
+// a wildcard and keeps classes whole ({ *; } or no member list) over many of the app's classes (`appClasses`, qualified)
+// or over a whole library ("com.google.**"), and the global options -dontshrink / -dontobfuscate / -dontoptimize /
+// -ignorewarnings. Comments are skipped; -keepnames / allowobfuscation / allowshrinking rules are not reported.
+struct BroadRule {
+    int start = 0, length = 0; // the line's text (without indentation)
+    QString message;
+    int kept = 0;              // app classes it keeps
+};
+QList<BroadRule> broadRules(const QString &rulesText, const QStringList &appClasses);
+
 // Whether the declaration of class `simpleName` in `text` carries an annotation that makes a rule unneeded: @Keep, and
 // for Moshi @JsonClass(generateAdapter = true). False when the text does not declare it.
 bool keptByAnnotation(const QString &text, const QString &simpleName, const QString &library);

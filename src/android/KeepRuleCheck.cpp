@@ -226,6 +226,79 @@ bool covered(const QString &rulesText, const QString &qualified)
     return false;
 }
 
+QList<BroadRule> broadRules(const QString &t, const QStringList &appClasses)
+{
+    QList<BroadRule> out;
+    int pos = 0;
+    for (const QString &raw : t.split(QLatin1Char('\n'))) {
+        const int lineStart = pos;
+        pos += int(raw.size()) + 1;
+        QString line = raw;
+        const int hash = int(line.indexOf(QLatin1Char('#')));
+        if (hash >= 0)
+            line = line.left(hash);
+        const QString s = line.trimmed();
+        if (s.isEmpty())
+            continue;
+        BroadRule b;
+        b.start = lineStart + int(raw.indexOf(s.at(0)));
+        b.length = int(s.size());
+        const QString option = s.section(QLatin1Char(' '), 0, 0);
+        if (option == QLatin1String("-dontshrink"))
+            b.message = QObject::tr("-dontshrink keeps every unused class and member of the app and its libraries in the release build");
+        else if (option == QLatin1String("-dontobfuscate"))
+            b.message = QObject::tr("-dontobfuscate turns renaming off for the whole app: a bigger release build, with readable code");
+        else if (option == QLatin1String("-dontoptimize"))
+            b.message = QObject::tr("-dontoptimize turns R8's optimizations off for the whole app (AGP 9 already drops it from libraries' rules)");
+        else if (option == QLatin1String("-ignorewarnings"))
+            b.message = QObject::tr("-ignorewarnings lets R8 build with missing classes: the app then fails at run time instead. Add the "
+                                    "-dontwarn lines R8 suggests (missing_rules.txt) for the classes you know are not needed");
+        if (!b.message.isEmpty()) {
+            out << b;
+            continue;
+        }
+        if (!s.startsWith(QLatin1String("-keep")) || s.startsWith(QLatin1String("-keepnames")) || s.startsWith(QLatin1String("-keepclassmembernames"))
+            || s.startsWith(QLatin1String("-keepclasseswithmembernames")) || s.contains(QLatin1String("allowobfuscation"))
+            || s.contains(QLatin1String("allowshrinking")))
+            continue;
+        // Whole classes: every member ({ *; }) or only the class (no member list keeps the class and its name).
+        const int brace = int(s.indexOf(QLatin1Char('{')));
+        const QString members = brace >= 0 ? s.mid(brace) : QString();
+        const bool whole = brace < 0 || QRegularExpression(QStringLiteral(R"(^\{\s*\*\s*;\s*\}?)")).match(members).hasMatch();
+        // Class specs that name a supertype or an annotation ("class * extends Fragment", "@Keep class *") are targeted.
+        if (!whole || s.contains(QLatin1String(" extends ")) || s.contains(QLatin1String(" implements ")) || s.contains(QLatin1Char('@')))
+            continue;
+        for (const QString &p : keptPatterns(s)) {
+            if (!p.contains(QLatin1Char('*')))
+                continue;
+            int kept = 0;
+            for (const QString &c : appClasses)
+                if (matches(p, c))
+                    ++kept;
+            const QString prefix = p.section(QLatin1Char('*'), 0, 0);
+            const int segments = int(prefix.count(QLatin1Char('.')));
+            if (p == QLatin1String("*") || p == QLatin1String("**")) {
+                b.message = QObject::tr("Keeps every class of the app and its libraries whole: R8 can remove and rename nothing");
+            } else if (kept >= 5) {
+                b.message = QObject::tr("Keeps %1 of the app's classes whole (%2): R8 cannot remove or rename them. Keep only the classes "
+                                        "found by name: QODE marks Gson, Moshi and Firebase models in the code")
+                                .arg(kept)
+                                .arg(p);
+            } else if (kept == 0 && segments <= 2) {
+                b.message = QObject::tr("Keeps every class under %1 whole, so R8 cannot shrink that library. Libraries ship the rules they "
+                                        "need: this is rarely necessary")
+                                .arg(prefix.endsWith(QLatin1Char('.')) ? prefix.chopped(1) : prefix);
+            } else {
+                continue;
+            }
+            b.kept = kept;
+            out << b;
+            break;
+        }
+    }
+    return out;
+}
+
 bool keptByAnnotation(const QString &text, const QString &simpleName, const QString &library)
 {
     const QRegularExpression decl(QStringLiteral(R"(\b(?:class|object|interface|record)\s+%1\b)").arg(QRegularExpression::escape(simpleName)));

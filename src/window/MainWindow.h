@@ -453,6 +453,8 @@ private:
         QString library, qualified, member, rule, message, module;
     };
     QList<KeepRuleFinding> androidKeepRuleFindings(const QString &path, const QString &text) const;
+    // A rule file (.keep / .pro) of an Android module: rules that keep far more than needed (KeepRuleCheck::broadRules).
+    QVector<LspDiagnostic> androidRuleFileDiagnostics(const QString &path);
     // A crash of a release build in the source names: decoded with the app module's newest mapping.txt (Retrace);
     // {decoded, note} or empty when the trace has no renamed class.
     QStringList androidRetrace(const QString &trace) const;

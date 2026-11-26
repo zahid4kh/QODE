@@ -16,12 +16,14 @@
 #include "gradle/GradleBuildView.h"
 #include "gradle/GradlePanel.h"
 #include "jvm/JvmTools.h"
+#include "platform/Platform.h"
 #include "project/ProjectManager.h"
 #include "tasks/TasksPanel.h"
 #include "terminal/ProblemScanner.h"
 
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QDirIterator>
 #include <QPointer>
 #include <QTextCursor>
@@ -96,14 +98,61 @@ QString keepMessage(const KeepRuleCheck::Use &u, const QString &simple)
 
 } // namespace
 
+// The qualified names of the classes in a module's Kotlin / Java sources (main and the other non-test sets), top-level
+// declarations only; listed again at most every 10 s.
+QStringList appClasses(const AndroidProject::Module &m)
+{
+    struct Entry {
+        QElapsedTimer listed;
+        QStringList classes;
+    };
+    static QHash<QString, Entry> cache;
+    Entry &e = cache[m.dir];
+    if (e.listed.isValid() && e.listed.elapsed() < 10000)
+        return e.classes;
+    e.listed.start();
+    e.classes.clear();
+    static const QRegularExpression pkg(QStringLiteral(R"(^\s*package\s+([\w.]+))"), QRegularExpression::MultilineOption);
+    static const QRegularExpression decl(QStringLiteral(
+        R"(^(?:public |internal |private |protected |final |abstract |open |sealed |data |enum |annotation |value |inline |static )*(?:class|object|interface|record)\s+(\w+))"),
+        QRegularExpression::MultilineOption);
+    QDirIterator it(m.dir + QStringLiteral("/src"), {QStringLiteral("*.kt"), QStringLiteral("*.java")}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString f = it.next();
+        if (isTestPath(f))
+            continue;
+        QFile file(f);
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        const QString t = QString::fromUtf8(file.readAll());
+        const auto pm = pkg.match(t);
+        const QString p = pm.hasMatch() ? pm.captured(1) + QLatin1Char('.') : QString();
+        auto di = decl.globalMatch(t);
+        while (di.hasNext())
+            e.classes << p + di.next().captured(1);
+    }
+    return e.classes;
+}
+
+bool isRuleFile(const QString &path)
+{
+    return path.endsWith(QLatin1String(".keep")) || path.endsWith(QLatin1String(".pro"));
+}
+
 void MainWindow::setupAndroidKeepRules()
 {
+    // A rule file opened or saved: its over-broad rules.
+    connect(m_editors, &EditorManager::documentAdded, this, [this](Document *doc) {
+        if (isRuleFile(doc->filePath()))
+            QTimer::singleShot(0, this, [this, path = doc->filePath()] { applyDiagnostics(path); });
+    });
     // A rule file or a build file saved: what is kept or shrunk changed for every open source file.
     connect(m_editors, &EditorManager::documentSaved, this, [this](Document *doc) {
         const QString path = doc->filePath();
-        if (path.endsWith(QLatin1String(".keep")) || path.endsWith(QLatin1String(".pro")) || path.endsWith(QLatin1String(".gradle.kts"))
-            || path.endsWith(QLatin1String(".gradle")))
+        if (isRuleFile(path) || path.endsWith(QLatin1String(".gradle.kts")) || path.endsWith(QLatin1String(".gradle")))
             reapplyAndroidDiagnostics();
+        if (isRuleFile(path))
+            applyDiagnostics(path);
     });
 }
 
@@ -162,6 +211,35 @@ QList<MainWindow::KeepRuleFinding> MainWindow::androidKeepRuleFindings(const QSt
         f.message = keepMessage(u, simple);
         f.module = ruleModule->path;
         out << f;
+    }
+    return out;
+}
+
+QVector<LspDiagnostic> MainWindow::androidRuleFileDiagnostics(const QString &path)
+{
+    QVector<LspDiagnostic> out;
+    if (!isRuleFile(path) || !m_projects->hasProject() || !Platform::isUnder(path, m_projects->root()))
+        return out;
+    Document *doc = m_editors->documentForPath(path);
+    if (!doc)
+        return out;
+    const AndroidProject p = AndroidProject::detect(m_projects->root());
+    const AndroidProject::Module *m = p.moduleOf(path);
+    if (!m)
+        return out;
+    const QString text = doc->text();
+    for (const KeepRuleCheck::BroadRule &b : KeepRuleCheck::broadRules(text, appClasses(*m))) {
+        LspDiagnostic d;
+        const int line = int(QStringView(text).left(b.start).count(QLatin1Char('\n')));
+        const int column = b.start - (int(text.lastIndexOf(QLatin1Char('\n'), qMax(0, b.start - 1))) + 1);
+        d.startLine = d.endLine = line;
+        d.startColumn = column;
+        d.endColumn = column + b.length;
+        d.severity = LspDiagnostic::Warning;
+        d.source = QStringLiteral("QODE");
+        d.code = QStringLiteral("BroadKeepRule");
+        d.message = b.message;
+        out << d;
     }
     return out;
 }

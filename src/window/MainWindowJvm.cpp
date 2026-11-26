@@ -236,6 +236,7 @@ void MainWindow::applyDiagnostics(const QString &path)
     list += androidLintDiagnostics(path);
     list += androidPermissionDiagnostics(path);
     list += androidKeepRuleDiagnostics(path);
+    list += androidRuleFileDiagnostics(path);
     ed->setDiagnostics(list);
 }
 

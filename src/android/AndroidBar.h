@@ -28,6 +28,7 @@ public:
 
     void setTargets(const QStringList &modules, const QString &module, const QStringList &variants, const QString &variant);
     void setDevice(const QString &serial); // the chosen one ("" = none chosen)
+    void setSdkFound(bool found);          // false: the device button says "No SDK" and its menu offers to set one up
     QString device() const { return m_serial; }
     void showDeviceMenu();
     // The files the outputs menu lists (newest first), asked each time it opens.
@@ -71,6 +72,7 @@ private:
     QStringList m_modules, m_variants;
     std::function<QStringList()> m_outputs;
     bool m_appRunning = false, m_runActive = false;
+    bool m_sdkFound = true;
     QToolButton *m_moduleBtn, *m_variantBtn, *m_deviceBtn, *m_run, *m_debug, *m_live, *m_stop, *m_restart, *m_logcat, *m_lint, *m_outputsBtn;
     QLabel *m_state;
     QMenu *m_moduleMenu, *m_variantMenu, *m_deviceMenu, *m_outputsMenu, *m_emulatorMenu;

@@ -516,6 +516,11 @@ void MainWindow::setupAndroidBar(QToolBar *tb)
     m_androidAppPoll = new QTimer(this);
     m_androidAppPoll->setInterval(2000);
     connect(m_androidAppPoll, &QTimer::timeout, this, &MainWindow::pollAndroidApp);
+    // An SDK or Platform-Tools installed while the project is open (sdkmanager in the terminal, Android Studio) is found
+    // without a restart: looked for again every few seconds while there is no adb, and when QODE comes to the front.
+    m_androidSdkPoll = new QTimer(this);
+    m_androidSdkPoll->setInterval(5000);
+    connect(m_androidSdkPoll, &QTimer::timeout, this, &MainWindow::recheckAndroidSdk);
     m_logcat = new Logcat(this);
     connect(m_logcat, &Logcat::entries, this, [this](const QList<Logcat::Entry> &batch) { logcatPanel()->logcat()->append(batch); });
     connect(m_logcat, &Logcat::processesListed, this, [this](const QHash<int, QString> &processes) { logcatPanel()->logcat()->addProcesses(processes); });
@@ -524,6 +529,8 @@ void MainWindow::setupAndroidBar(QToolBar *tb)
     // Devices are listed while the bar shows and QODE is in front.
     auto activity = [this] {
         const bool on = m_androidBarAct->isVisible() && QGuiApplication::applicationState() == Qt::ApplicationActive;
+        if (on)
+            recheckAndroidSdk();
         m_androidDevices->setActive(on);
         if (on && !m_androidAppPoll->isActive()) {
             m_androidAppPoll->start();
@@ -601,13 +608,12 @@ void MainWindow::updateAndroidBar(const QString &root)
         m_androidBar->setTargets(modules, m->path, p.variants(), variant);
         m_androidBar->setDevice(SettingsManager::instance().androidDevice());
         m_androidBar->setLive(SettingsManager::instance().androidLive());
-        const QString sdk = AndroidSdk::root(root);
-        m_androidDevices->setAdb(AndroidSdk::tool(sdk, QStringLiteral("adb")));
-        m_androidEmulators->setEmulator(AndroidSdk::tool(sdk, QStringLiteral("emulator")));
+        updateAndroidSdkTools(root);
         m_androidAppId = m->applicationIdOf(variant);
         if (m_logcatPanel)
             m_logcatPanel->logcat()->setApp(m_androidAppId);
     } else {
+        m_androidSdkPoll->stop();
         m_androidDevices->setAdb(QString());
         m_androidEmulators->setEmulator(QString());
         m_androidAppId.clear();
@@ -719,7 +725,9 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
         return;
     }
     if (t.adb.isEmpty()) {
-        fail(tr("adb not found in the Android SDK: install Platform-Tools (Project > Android SDK…)"), 8000);
+        fail(AndroidSdk::root(root).isEmpty() ? tr("No Android SDK found: Project > Android SDK… sets one up")
+                                              : tr("adb not found in the Android SDK: install Platform-Tools (Project > Android SDK…)"),
+             8000);
         return;
     }
     m_androidDevices->setAdb(t.adb);
@@ -1041,6 +1049,32 @@ void MainWindow::refreshAndroidAppUid(int pid)
                         });
 }
 
+void MainWindow::updateAndroidSdkTools(const QString &root)
+{
+    const QString sdk = AndroidSdk::root(root);
+    const QString adb = AndroidSdk::tool(sdk, QStringLiteral("adb"));
+    const bool changed = adb != m_androidDevices->adb();
+    m_androidSdkTools = sdk + QLatin1Char('|') + adb;
+    m_androidBar->setSdkFound(!sdk.isEmpty());
+    m_androidDevices->setAdb(adb);
+    m_androidEmulators->setEmulator(AndroidSdk::tool(sdk, QStringLiteral("emulator")));
+    if (adb.isEmpty())
+        m_androidSdkPoll->start();
+    else
+        m_androidSdkPoll->stop();
+    if (changed)
+        updateAndroidLogcat();
+}
+
+void MainWindow::recheckAndroidSdk()
+{
+    if (!androidAvailable() || !m_projects->hasProject())
+        return;
+    const QString sdk = AndroidSdk::root(m_projects->root());
+    if (sdk + QLatin1Char('|') + AndroidSdk::tool(sdk, QStringLiteral("adb")) != m_androidSdkTools)
+        updateJvmStatus();
+}
+
 void MainWindow::updateAndroidLogcat()
 {
     if (!m_logcat)
@@ -1052,11 +1086,22 @@ void MainWindow::updateAndroidLogcat()
     if (!m_androidUidFor.startsWith(QStringLiteral("%1|%2|").arg(serial, m_androidAppId)))
         refreshAndroidAppUid(0); // another device or app
     const AndroidDevices::Device *d = serial.isEmpty() ? nullptr : m_androidDevices->find(serial);
-    if (!d)
+    if (m_androidDevices->adb().isEmpty() && androidAvailable()) {
+        const bool noSdk = AndroidSdk::root(m_projects->project().root).isEmpty();
+        m_logcatPanel->setStatus(noSdk ? tr("No Android SDK") : tr("adb not found"),
+                                 noSdk ? tr("No Android SDK found: Project > Android SDK… sets one up") : AndroidDevices::notFound());
+        m_logcatPanel->setNotice(noSdk ? tr("No Android SDK found.<br>The log is read from a device with adb, which comes with the "
+                                            "SDK.<br><br><a href=\"sdk\">Set Up the Android SDK…</a>")
+                                       : tr("adb was not found in the Android SDK.<br><br><a href=\"sdk\">Install Platform-Tools…</a>"));
+    } else if (!d) {
         m_logcatPanel->setStatus(tr("No device"), tr("Connect a device or start an emulator; the log follows the device the Android bar uses"));
-    else
+        m_logcatPanel->setNotice(tr("No device or emulator connected.<br>Plug in a phone with USB debugging on, or start an "
+                                    "emulator.<br><br><a href=\"devices\">Choose a Device…</a>"));
+    } else {
+        m_logcatPanel->setNotice(QString());
         m_logcatPanel->setStatus(QStringLiteral("%1 · %2").arg(d->label(), m_androidAppId),
                                  m_logcat->isRunning() ? tr("Reading the log of %1 (%2)").arg(d->label(), d->serial) : tr("adb logcat is not running"));
+    }
 }
 
 LogcatPanel *MainWindow::logcatPanel()
@@ -1071,6 +1116,12 @@ LogcatPanel *MainWindow::logcatPanel()
     m_logcatPanel->logcat()->setApp(m_androidAppId);
     connect(m_logcatPanel, &LogcatPanel::closeRequested, this, &MainWindow::hideMedia);
     connect(m_logcatPanel, &LogcatPanel::clearDeviceRequested, m_logcat, &Logcat::clearOnDevice);
+    connect(m_logcatPanel, &LogcatPanel::noticeLinkActivated, this, [this](const QString &target) {
+        if (target == QLatin1String("sdk"))
+            m_androidSdkAct->trigger();
+        else if (m_androidBar && androidAvailable())
+            m_androidBar->showDeviceMenu();
+    });
     auto open = [this](const QString &path, int line, int column) {
         m_editorHiddenByUser = false;
         if (m_editors->openFileAt(path, line, column))

@@ -26,6 +26,7 @@ public:
     bool listed() const { return m_listed; }
     const QStringList &avds() const { return m_avds; }
     QString error() const { return m_error; } // why there is no list; "" when fine
+    static QString notInstalled();            // error() while there is no emulator
 
     void start(const QString &avd);
     bool isStarting(const QString &avd) const { return m_starting.contains(avd); }

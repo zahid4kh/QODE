@@ -12,7 +12,9 @@
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QGuiApplication>
+#include <QEvent>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QRegularExpression>
@@ -637,6 +639,16 @@ LogcatPanel::LogcatPanel(QWidget *parent)
     m_pages->addWidget(m_run);
     v->addWidget(m_pages, 1);
 
+    m_notice = new QLabel(m_view->viewport());
+    m_notice->setAlignment(Qt::AlignCenter);
+    m_notice->setWordWrap(true);
+    m_notice->setTextFormat(Qt::RichText);
+    m_notice->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+    m_notice->hide();
+    m_view->viewport()->installEventFilter(this);
+    connect(m_notice, &QLabel::linkActivated, this, &LogcatPanel::noticeLinkActivated);
+    connect(m_view, &QPlainTextEdit::textChanged, this, &LogcatPanel::updateNotice);
+
     connect(group, &QButtonGroup::idClicked, this, &LogcatPanel::selectPage);
     connect(m_close, &QToolButton::clicked, this, &LogcatPanel::closeRequested);
     connect(m_onlyApp, &QToolButton::toggled, m_view, &LogcatView::setOnlyApp);
@@ -662,6 +674,33 @@ void LogcatPanel::updateColors()
 {
     const Theme t = Theme::byName(SettingsManager::instance().theme());
     m_status->setStyleSheet(QStringLiteral("color: %1;").arg(t.textMuted.name()));
+    m_notice->setStyleSheet(QStringLiteral("QLabel { color: %1; padding: 24px; }").arg(t.textMuted.name()));
+    setNotice(m_notice->property("html").toString()); // links take the theme's accent
+}
+
+void LogcatPanel::setNotice(const QString &html)
+{
+    m_notice->setProperty("html", html);
+    const Theme t = Theme::byName(SettingsManager::instance().theme());
+    QString text = html;
+    text.replace(QLatin1String("<a href="), QStringLiteral("<a style=\"color: %1;\" href=").arg(t.accent.name()));
+    m_notice->setText(text);
+    updateNotice();
+}
+
+void LogcatPanel::updateNotice()
+{
+    const bool show = !m_notice->property("html").toString().isEmpty() && m_view->document()->isEmpty();
+    if (show)
+        m_notice->setGeometry(m_view->viewport()->rect());
+    m_notice->setVisible(show);
+}
+
+bool LogcatPanel::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_view->viewport() && event->type() == QEvent::Resize && m_notice->isVisible())
+        m_notice->setGeometry(m_view->viewport()->rect());
+    return QWidget::eventFilter(watched, event);
 }
 
 void LogcatPanel::selectPage(int page)

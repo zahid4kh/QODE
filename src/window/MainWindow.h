@@ -387,6 +387,8 @@ private:
     void setupAndroidRunner();
     void pollAndroidApp();     // pidof the app on the device: Stop / Restart, the log's pids
     void updateAndroidLogcat(); // the log follows the device
+    void updateAndroidSdkTools(const QString &root); // the bar's SDK state, adb and the emulator from the project's SDK
+    void recheckAndroidSdk(); // updateJvmStatus when the SDK or its adb appeared / went since (ANDROID_HOME, bar, status)
     void refreshAndroidAppUid(int pid); // the app's uid for the log's "This app" (asked again for each new process)
     void fixAndroidCrash(const QString &trace); // "Fix with QODE" on a crash in the log (MainWindowFix.cpp)
     // The Android build check after a save, the Kotlin server's false errors in Android code, and AGP's Compose Preview
@@ -497,6 +499,8 @@ private:
     LogcatPanel *m_logcatPanel = nullptr;
     QAction *m_logcatAct = nullptr;
     QTimer *m_androidAppPoll = nullptr;
+    QTimer *m_androidSdkPoll = nullptr; // while adb is missing: notices an SDK / Platform-Tools installed meanwhile
+    QString m_androidSdkTools;          // "<sdk>|<adb>" as updateAndroidSdkTools last found them
     bool m_androidPolling = false;
     QSet<QString> m_androidPsSerials; // devices without pidof (Android 6 and older): pollAndroidApp asks ps
     QString m_androidUidFor;          // serial, app id and pid the log's uid was asked for

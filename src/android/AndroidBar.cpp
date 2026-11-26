@@ -143,6 +143,14 @@ void AndroidBar::setDevice(const QString &serial)
     refresh();
 }
 
+void AndroidBar::setSdkFound(bool found)
+{
+    if (found == m_sdkFound)
+        return;
+    m_sdkFound = found;
+    refresh();
+}
+
 void AndroidBar::showDeviceMenu()
 {
     m_deviceBtn->showMenu();
@@ -232,6 +240,10 @@ void AndroidBar::refresh()
             text += tr(" (starting)");
         }
         tip = tr("%1\nSerial: %2\nState: %3").arg(d->label(), d->serial, d->booting ? tr("starting Android") : d->detail);
+    } else if (!m_sdkFound) {
+        text = tr("No SDK");
+        tip = tr("No Android SDK found: building, devices and emulators need one. Click to set it up (Project > Android SDK…).");
+        warn = true;
     } else if (!m_serial.isEmpty()) {
         text = tr("%1 (not connected)").arg(m_serial);
         tip = tr("The chosen device %1 is not connected.").arg(m_serial);
@@ -291,6 +303,14 @@ void AndroidBar::fillDeviceMenu()
             a->setToolTip(d.emulator ? tr("Emulator") : tr("Connected device"));
         const QString serial = d.serial;
         connect(a, &QAction::triggered, this, [this, serial] { emit deviceChosen(serial); });
+    }
+    if (!m_sdkFound) {
+        m_deviceMenu->addAction(tr("No Android SDK found"))->setEnabled(false);
+        QAction *setUp = m_deviceMenu->addAction(tr("Set Up the Android SDK…"));
+        setUp->setToolTip(tr("Download Google's Command-line Tools and install adb, a platform and the build tools, or choose an SDK "
+                             "that is already on this computer"));
+        connect(setUp, &QAction::triggered, this, &AndroidBar::sdkRequested);
+        return;
     }
     if (m_devices->devices().isEmpty()) {
         QAction *none = m_deviceMenu->addAction(!m_devices->error().isEmpty() ? m_devices->error()

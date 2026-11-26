@@ -26,6 +26,12 @@ AndroidDevices::AndroidDevices(QObject *parent)
 {
     m_timer->setInterval(3000);
     connect(m_timer, &QTimer::timeout, this, &AndroidDevices::refresh);
+    m_error = notFound(); // no adb until setAdb names one (setAdb("") then changes nothing)
+}
+
+QString AndroidDevices::notFound()
+{
+    return tr("adb not found: install Platform-Tools in Project > Android SDK…");
 }
 
 AndroidDevices::~AndroidDevices()
@@ -99,7 +105,7 @@ void AndroidDevices::setAdb(const QString &adb)
     m_listed = false;
     m_devices.clear();
     m_boot.clear();
-    m_error = adb.isEmpty() ? tr("adb not found: install Platform-Tools in Project > Android SDK…") : QString();
+    m_error = adb.isEmpty() ? notFound() : QString();
     if (adb.isEmpty()) {
         const QList<std::function<void()>> waiting = std::exchange(m_waiting, {});
         for (const auto &f : waiting)
@@ -280,8 +286,9 @@ void AndroidDevices::onListed(int code, const QString &out)
             else
                 ++it;
         }
+    // The first listing is news even when it found nothing: the bar stops saying it asks adb.
+    bool same = m_listed && before.size() == m_devices.size() && errorBefore == m_error;
     m_listed = true;
-    bool same = before.size() == m_devices.size() && errorBefore == m_error;
     for (int i = 0; same && i < before.size(); ++i)
         same = before[i].serial == m_devices[i].serial && before[i].state == m_devices[i].state && before[i].avd == m_devices[i].avd &&
                before[i].booting == m_devices[i].booting;

@@ -16,6 +16,12 @@ AndroidEmulators::AndroidEmulators(QObject *parent)
 {
     m_watch->setInterval(1000);
     connect(m_watch, &QTimer::timeout, this, &AndroidEmulators::watch);
+    m_error = notInstalled(); // until setEmulator names one
+}
+
+QString AndroidEmulators::notInstalled()
+{
+    return tr("The Android Emulator is not installed: install it in Project > Android SDK…");
 }
 
 void AndroidEmulators::setEmulator(const QString &file)
@@ -27,7 +33,7 @@ void AndroidEmulators::setEmulator(const QString &file)
     m_running = false;
     m_listed = false;
     m_avds.clear();
-    m_error = file.isEmpty() ? tr("The Android Emulator is not installed: install it in Project > Android SDK…") : QString();
+    m_error = file.isEmpty() ? notInstalled() : QString();
     emit changed();
     // Listed now, not only when the device menu opens: the chat's android_status / android_run name AVDs too.
     refresh();

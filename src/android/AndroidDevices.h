@@ -50,6 +50,7 @@ public:
     const Device *find(const QString &serial) const;
     QList<Device> online() const;
     QString error() const { return m_error; } // why there is no list ("adb not found", adb's message); "" when fine
+    static QString notFound();                // error() while there is no adb
 
     // `adb devices -l` output → devices (the "List of devices attached" header and daemon messages skipped).
     static QList<Device> parse(const QString &output);

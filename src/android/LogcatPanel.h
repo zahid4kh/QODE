@@ -13,6 +13,7 @@
 
 class ElidedLabel;
 class QComboBox;
+class QLabel;
 class QLineEdit;
 class QStackedWidget;
 class QTextCursor;
@@ -117,14 +118,20 @@ public:
     void showRun();
     bool showsRun() const;
     void setStatus(const QString &text, const QString &tip = QString());
+    // Why there is no log (no SDK, no adb, no device), shown in the middle of the empty log; "" hides it. Rich text:
+    // its links' targets are given to noticeLinkActivated ("sdk", "devices").
+    void setNotice(const QString &html);
 
 signals:
     void closeRequested();
+    void noticeLinkActivated(const QString &target);
     void clearDeviceRequested(); // `adb logcat -c` along with the view
 
 private:
     void selectPage(int page);
     void updateColors();
+    void updateNotice();
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
     QStackedWidget *m_pages;
     LogcatView *m_view;
@@ -133,5 +140,6 @@ private:
     QComboBox *m_level;
     QLineEdit *m_filter;
     ElidedLabel *m_status;
+    QLabel *m_notice;
     QWidget *m_logBar;
 };

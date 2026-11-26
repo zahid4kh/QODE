@@ -467,6 +467,7 @@ void MainWindow::setupAndroidBar(QToolBar *tb)
     connect(m_androidBar, &AndroidBar::deviceActionRequested, this,
             [this](AndroidBar::DeviceAction action, const QString &serial) { androidDeviceAction(int(action), serial); });
     connect(m_androidBar, &AndroidBar::emulatorRequested, this, &MainWindow::startAndroidEmulator);
+    connect(m_androidBar, &AndroidBar::wirelessRequested, this, &MainWindow::pairAndroidWireless);
     connect(m_androidEmulators, &AndroidEmulators::failed, this, [this](const QString &avd, const QString &message) {
         if (m_androidPendingAvd == avd)
             m_androidPendingAvd.clear();

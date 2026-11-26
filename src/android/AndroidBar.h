@@ -22,12 +22,13 @@ class AndroidBar : public QWidget
 {
     Q_OBJECT
 public:
-    enum class DeviceAction { InstallApk, Uninstall, ClearData, Screenshot, Shell, Reboot, StopEmulator };
+    enum class DeviceAction { InstallApk, Uninstall, ClearData, Screenshot, Shell, Reboot, StopEmulator, Disconnect };
 
     AndroidBar(AndroidDevices *devices, AndroidEmulators *emulators, QWidget *parent = nullptr);
 
     void setTargets(const QStringList &modules, const QString &module, const QStringList &variants, const QString &variant);
     void setDevice(const QString &serial); // the chosen one ("" = none chosen)
+    void chooseDevice(const QString &serial) { emit deviceChosen(serial); } // as if picked in the menu
     void setSdkFound(bool found);          // false: the device button says "No SDK" and its menu offers to set one up
     QString device() const { return m_serial; }
     void showDeviceMenu();
@@ -56,6 +57,7 @@ signals:
     void emulatorRequested(const QString &avd);
     void logcatRequested();
     void lintRequested();
+    void wirelessRequested(); // Pair Devices Using Wi-Fi…
 
 private:
     void refresh();

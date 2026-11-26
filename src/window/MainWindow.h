@@ -489,6 +489,7 @@ private:
     // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.
     void androidDeviceAction(int action, const QString &serial);
     void startAndroidEmulator(const QString &avd);
+    void pairAndroidWireless(); // the device menu's Pair Devices Using Wi-Fi…
     void takeAndroidScreenshot(const QString &serial, const QString &label);
     QString androidScreenshotFile(const QString &label) const;
     void pruneAndroidScreenshots();

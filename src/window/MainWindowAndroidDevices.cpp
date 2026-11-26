@@ -5,6 +5,7 @@
 #include "android/AndroidDevices.h"
 #include "android/AndroidEmulators.h"
 #include "android/AndroidRunner.h"
+#include "android/WirelessDebugDialog.h"
 #include "dialogs/FileDialogs.h"
 #include "jvm/JvmTools.h"
 #include "platform/AppPaths.h"
@@ -147,6 +148,12 @@ void MainWindow::androidDeviceAction(int actionValue, const QString &serial)
             statusBar()->showMessage(code == 0 ? tr("%1 is restarting").arg(label) : tr("Could not restart %1: %2").arg(label, lastLine(out)), 8000);
         });
         return;
+    case AndroidBar::DeviceAction::Disconnect:
+        AndroidDevices::run(this, adb, {QStringLiteral("disconnect"), serial}, [this, label](int code, const QString &out) {
+            statusBar()->showMessage(code == 0 ? tr("Disconnected from %1").arg(label) : tr("Could not disconnect %1: %2").arg(label, lastLine(out)), 6000);
+            m_androidDevices->refresh();
+        });
+        return;
     case AndroidBar::DeviceAction::StopEmulator:
         AndroidDevices::run(this, adb, {QStringLiteral("-s"), serial, QStringLiteral("emu"), QStringLiteral("kill")}, [this, label](int code, const QString &out) {
             statusBar()->showMessage(code == 0 ? tr("Stopping the %1 emulator").arg(label) : tr("Could not stop %1: %2").arg(label, lastLine(out)), 6000);
@@ -154,6 +161,21 @@ void MainWindow::androidDeviceAction(int actionValue, const QString &serial)
         });
         return;
     }
+}
+
+void MainWindow::pairAndroidWireless()
+{
+    const QString adb = m_androidDevices->adb();
+    if (adb.isEmpty())
+        return;
+    auto *dialog = new WirelessDebugDialog(adb, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &WirelessDebugDialog::connected, this, [this](const QString &serial) {
+        m_androidDevices->refresh();
+        m_androidBar->chooseDevice(serial);
+        statusBar()->showMessage(tr("Connected over Wi-Fi: Run uses this device now"), 8000);
+    });
+    dialog->open();
 }
 
 void MainWindow::startAndroidEmulator(const QString &avd)

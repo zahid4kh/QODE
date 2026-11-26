@@ -327,6 +327,10 @@ void AndroidBar::fillDeviceMenu()
     if (!m_devices->adb().isEmpty()) {
         m_deviceMenu->addMenu(m_emulatorMenu);
         m_emulators->refresh(); // listed by the time the submenu opens
+        QAction *wifi = m_deviceMenu->addAction(tr("Pair Devices Using Wi-Fi…"));
+        Icons::bind(wifi, QStringLiteral(":/new-icons/wifi.svg"));
+        wifi->setToolTip(tr("Wireless debugging (Android 11 and newer): pair a phone with a QR code or a pairing code, or connect to one"));
+        connect(wifi, &QAction::triggered, this, &AndroidBar::wirelessRequested);
     }
     if (!m_serial.isEmpty() && !m_devices->find(m_serial)) {
         QAction *forget = m_deviceMenu->addAction(tr("Forget %1").arg(m_serial));
@@ -335,7 +339,7 @@ void AndroidBar::fillDeviceMenu()
     if (m_devices->adb().isEmpty()) {
         connect(m_deviceMenu->addAction(tr("Android SDK…")), &QAction::triggered, this, &AndroidBar::sdkRequested);
     } else {
-        QAction *hint = m_deviceMenu->addAction(tr("Phone: turn on Developer options > USB debugging, then plug it in"));
+        QAction *hint = m_deviceMenu->addAction(tr("Phone: turn on Developer options > USB debugging, then plug it in or pair it over Wi-Fi"));
         hint->setEnabled(false);
     }
 }
@@ -362,6 +366,10 @@ void AndroidBar::fillDeviceActions(const QString &serial)
     add(QStringLiteral(":/new-icons/refresh-cw.svg"), tr("Reboot"), tr("Restart %1").arg(name), DeviceAction::Reboot);
     if (d->emulator)
         add(QStringLiteral(":/new-icons/square.svg"), tr("Stop Emulator"), tr("Close the %1 emulator").arg(name), DeviceAction::StopEmulator);
+    // Connected over Wi-Fi: "192.168.1.20:5555" (adb connect) or "adb-…._adb-tls-connect._tcp" (paired, found by mDNS).
+    if (!d->emulator && (serial.contains(QLatin1Char(':')) || serial.contains(QLatin1String("._adb-tls-connect."))))
+        add(QStringLiteral(":/new-icons/unplug.svg"), tr("Disconnect"), tr("End the Wi-Fi connection to %1 (it stays paired)").arg(name),
+            DeviceAction::Disconnect);
 }
 
 void AndroidBar::fillEmulatorMenu()

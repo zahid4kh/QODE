@@ -231,6 +231,8 @@ SOURCES += \
     src/android/AndroidSdkDialog.cpp \
     src/android/AndroidSdkInstaller.cpp \
     src/android/LogCalls.cpp \
+    src/android/QrCode.cpp \
+    src/android/WirelessDebugDialog.cpp \
     src/android/Logcat.cpp \
     src/android/LogcatQuery.cpp \
     src/android/LogcatPanel.cpp \
@@ -528,6 +530,8 @@ HEADERS += \
     src/android/AndroidSdkDialog.h \
     src/android/AndroidSdkInstaller.h \
     src/android/LogCalls.h \
+    src/android/QrCode.h \
+    src/android/WirelessDebugDialog.h \
     src/android/Logcat.h \
     src/android/LogcatQuery.h \
     src/android/LogcatPanel.h \

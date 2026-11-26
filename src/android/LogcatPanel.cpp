@@ -1,5 +1,7 @@
 #include "android/LogcatPanel.h"
 
+#include "android/Retrace.h"
+
 #include "dialogs/FileDialogs.h"
 #include "settings/Icons.h"
 #include "settings/SettingsManager.h"
@@ -354,7 +356,9 @@ void LogcatView::render(const Logcat::Entry &e, QTextCursor &c)
     QTextCharFormat msg;
     msg.setForeground(color);
     const bool crash = isCrash(e) && isApp(e);
-    const QStringList lines = e.message.split(QLatin1Char('\n'));
+    // A release build's crash in the source names (mapping.txt), with the keep rule that prevents the typical ones.
+    const QStringList dec = crash ? decoded(e) : QStringList();
+    const QStringList lines = (dec.isEmpty() ? e.message : dec.first()).split(QLatin1Char('\n'));
     QTextCharFormat first = msg;
     if (crash || isAnr(e))
         first.setFontWeight(QFont::Bold);
@@ -368,6 +372,18 @@ void LogcatView::render(const Logcat::Entry &e, QTextCursor &c)
         fix.setToolTip(tr("Ask QODE to find and fix the cause of this crash"));
         c.insertText(QStringLiteral("  "), msg);
         c.insertText(tr("Fix with QODE"), fix);
+        if (!dec.isEmpty() && !Retrace::suggestedRule(dec.first()).isEmpty()) {
+            QTextCharFormat keep = fix;
+            keep.setAnchorHref(QStringLiteral("qode-keep:%1").arg(e.seq));
+            keep.setToolTip(tr("Add the keep rule that stops R8 from renaming or removing what this crash looked for:\n%1")
+                                .arg(Retrace::suggestedRule(dec.first())));
+            c.insertText(QStringLiteral("  "), msg);
+            c.insertText(tr("Add Keep Rule"), keep);
+        }
+        if (dec.size() > 1) {
+            c.insertBlock();
+            c.insertText(QStringLiteral("    ") + dec.at(1), muted);
+        }
     }
     for (int i = 1; i < lines.size(); ++i)
         renderLine(e, lines.at(i), c);
@@ -494,8 +510,28 @@ void LogcatView::refreshLinks()
 void LogcatView::requestFix(qint64 seq)
 {
     const int i = indexOf(seq);
-    if (i >= 0)
-        emit fixRequested(m_all.at(i).message);
+    if (i < 0)
+        return;
+    const QStringList dec = decoded(m_all.at(i));
+    emit fixRequested(dec.isEmpty() ? m_all.at(i).message : dec.first());
+}
+
+void LogcatView::setRetracer(const Retracer &r)
+{
+    m_retracer = r;
+    m_decoded.clear();
+    if (!m_all.isEmpty())
+        rebuild();
+}
+
+QStringList LogcatView::decoded(const Logcat::Entry &e) const
+{
+    if (!m_retracer)
+        return {};
+    auto it = m_decoded.constFind(e.seq);
+    if (it == m_decoded.constEnd() || it->first != e.message.size())
+        it = m_decoded.insert(e.seq, qMakePair(int(e.message.size()), m_retracer(e.message)));
+    return it->second;
 }
 
 void LogcatView::rebuild()
@@ -571,8 +607,14 @@ void LogcatView::mouseReleaseEvent(QMouseEvent *event)
     if (event->button() != Qt::LeftButton || textCursor().hasSelection())
         return;
     const QString href = anchorAt(event->pos());
-    if (href.startsWith(QLatin1String("qode-fix:")))
+    if (href.startsWith(QLatin1String("qode-fix:"))) {
         requestFix(href.mid(9).toLongLong());
+    } else if (href.startsWith(QLatin1String("qode-keep:"))) {
+        const int i = indexOf(href.mid(10).toLongLong());
+        const QStringList dec = i >= 0 ? decoded(m_all.at(i)) : QStringList();
+        if (!dec.isEmpty())
+            emit keepRuleRequested(Retrace::suggestedRule(dec.first()), crashSummary(dec.first()));
+    }
     else if (!href.isEmpty())
         openLocation(href);
 }

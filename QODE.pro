@@ -238,6 +238,7 @@ SOURCES += \
     src/android/Keystore.cpp \
     src/android/KeystoreDialog.cpp \
     src/android/ReleaseConfig.cpp \
+    src/android/Retrace.cpp \
     src/android/SignedBuild.cpp \
     src/android/SignedBuildDialog.cpp \
     src/android/QrCode.cpp \
@@ -547,6 +548,7 @@ HEADERS += \
     src/android/Keystore.h \
     src/android/KeystoreDialog.h \
     src/android/ReleaseConfig.h \
+    src/android/Retrace.h \
     src/android/SignedBuild.h \
     src/android/SignedBuildDialog.h \
     src/android/QrCode.h \

@@ -12,8 +12,10 @@
 //   Moshi     adapter(User::class.java) / adapter<User>() (com.squareup.moshi; classes with
 //             @JsonClass(generateAdapter = true) are skipped by the caller: codegen ships its rules)
 //   Firebase  getValue(User::class.java) / getValue<User>() / toObject(…) / toObjects(…) (a file mentioning firebase)
-//   Reflection Class.forName("com.app.Plugin"), User::class.java.getMethod("name") / getDeclaredMethod / getField /
-//             getDeclaredField (Java: User.class.getMethod)
+// Reflection with constant names is not reported: R8 rewrites Class.forName("com.app.Plugin") and
+// X::class.java.getDeclaredField("level") / getMethod("bump") to the new names itself (tried with AGP 9.5.1: the classes
+// were renamed and the calls worked). Names built at run time cannot be checked here; a crash they cause is decoded in
+// Logcat with the rule to add (Retrace::suggestedRule).
 // kotlinx.serialization, Room, Retrofit's interfaces and Hilt ship their own rules and are not reported.
 namespace KeepRuleCheck {
 
@@ -27,7 +29,7 @@ enum class Kind {
 
 struct Use {
     int start = 0, length = 0; // the class name (or the string) in the text
-    QString library;           // "Gson", "Moshi", "Firebase", "Reflection"
+    QString library;           // "Gson", "Moshi", "Firebase"
     QString className;         // as written: "User", "Outer.Inner", "com.app.User"
     QString member;            // Method / Field: its name
     Kind kind = Kind::Fields;

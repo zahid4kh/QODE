@@ -4,6 +4,9 @@
 #include "android/KeepRuleCheck.h"
 #include "android/KeystoreDialog.h"
 #include "android/ReleaseConfig.h"
+#include "android/Retrace.h"
+#include "android/LogcatPanel.h"
+#include "settings/SettingsManager.h"
 #include "android/SignedBuild.h"
 #include "android/SignedBuildDialog.h"
 #include "editor/CodeEditor.h"
@@ -17,6 +20,7 @@
 #include "tasks/TasksPanel.h"
 #include "terminal/ProblemScanner.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QPointer>
@@ -81,15 +85,6 @@ QString declarationText(const AndroidProject &p, const QString &qualified, const
 
 QString keepMessage(const KeepRuleCheck::Use &u, const QString &simple)
 {
-    if (u.library == QLatin1String("Reflection")) {
-        if (u.kind == KeepRuleCheck::Kind::Class)
-            return QObject::tr("R8 renames or removes %1 in release builds, and Class.forName finds it by name: the release app fails with "
-                               "ClassNotFoundException (Alt+Enter adds a keep rule)")
-                .arg(simple);
-        return QObject::tr("R8 renames or removes %1.%2 in release builds, and reflection finds it by name: the release app fails with "
-                           "NoSuchMethodException / NoSuchFieldException (Alt+Enter adds a keep rule)")
-            .arg(simple, u.member);
-    }
     if (u.library == QLatin1String("Firebase"))
         return QObject::tr("R8 renames %1's fields and getters in release builds, and Firebase maps them by name: the release app reads "
                            "empty objects (Alt+Enter adds a keep rule)")
@@ -233,6 +228,35 @@ QList<QPair<QString, std::function<void()>>> MainWindow::androidKeepRuleActions(
     return out;
 }
 
+QStringList MainWindow::androidRetrace(const QString &trace) const
+{
+    if (!m_projects->hasProject())
+        return {};
+    const AndroidProject p = AndroidProject::detect(m_projects->root());
+    const AndroidProject::Module *m = p.appModule(SettingsManager::instance().androidModule());
+    if (!m)
+        return {};
+    // The newest mapping of any variant: the one of the release build installed last, most likely.
+    QString newest;
+    QDateTime newestTime;
+    const QFileInfoList dirs = QDir(m->dir + QStringLiteral("/build/outputs/mapping")).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QFileInfo &d : dirs) {
+        const QFileInfo f(d.absoluteFilePath() + QStringLiteral("/mapping.txt"));
+        if (f.isFile() && (newest.isEmpty() || f.lastModified() > newestTime)) {
+            newest = f.absoluteFilePath();
+            newestTime = f.lastModified();
+        }
+    }
+    const auto r = newest.isEmpty() ? nullptr : Retrace::load(newest);
+    if (!r)
+        return {};
+    bool changed = false;
+    const QString decoded = r->decode(trace, &changed);
+    if (!changed)
+        return {};
+    return {decoded, tr("Release build: names decoded with %1").arg(QDir(m_projects->root()).relativeFilePath(newest))};
+}
+
 void MainWindow::newAndroidKeystore()
 {
     const QString root = m_projects->hasProject() ? m_projects->root() : QString();
@@ -273,6 +297,8 @@ void MainWindow::generateSignedBuild()
             statusBar()->showMessage(ok ? tr("Signed build done") : tr("Signed build failed: Tasks > Problems and the dialog's output show why"), 8000);
             if (m_androidCheckDue && m_androidCheckTimer)
                 m_androidCheckTimer->start(); // a save during the build
+            if (ok && m_logcatPanel) // a new mapping.txt: crashes are decoded with it
+                m_logcatPanel->logcat()->setRetracer([this](const QString &message) { return androidRetrace(message); });
         });
     }
     const QString root = m_projects->root();

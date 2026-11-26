@@ -36,11 +36,15 @@ public:
     using Resolver = std::function<QString(const QString &pkgPath, const QString &fileName)>;
     // The Log call that printed a line of the app: "path\nline", "" when not known.
     using CallFinder = std::function<QString(const QString &tag, const QString &message)>;
+    // A crash of a release build in the source names (Retrace): {decoded trace, a note naming the mapping file}; empty
+    // when the trace needs no decoding.
+    using Retracer = std::function<QStringList(const QString &message)>;
 
     explicit LogcatView(QWidget *parent = nullptr);
 
     void setResolver(const Resolver &r) { m_resolver = r; }
     void setCallFinder(const CallFinder &f) { m_callFinder = f; }
+    void setRetracer(const Retracer &r); // also when the mapping changed: crashes are decoded again
     void refreshLinks(); // the project's Log calls changed
     void setApp(const QString &appId);    // forgets the pids and the uid of another app
     void addAppPid(int pid);
@@ -72,6 +76,7 @@ signals:
     void crashed(const QString &summary);   // a FATAL EXCEPTION of the app, once its stack trace is in
     void anrNoticed(const QString &reason); // the app does not respond
     void fixRequested(const QString &trace); // "Fix with QODE" on a crash
+    void keepRuleRequested(const QString &rule, const QString &summary); // "Add Keep Rule" on a decoded release crash
     void processesWanted();                  // the query names a package: the device's process list helps
 
 protected:
@@ -94,6 +99,7 @@ private:
     void announce();               // crashes and ANRs whose lines are all in
     int indexOf(qint64 seq) const;
     void requestFix(qint64 seq);
+    QStringList decoded(const Logcat::Entry &e) const; // the Retracer's answer, cached per entry
     QString callOf(const Logcat::Entry &e) const; // "path\nline" of the Log call that printed it
     const Logcat::Entry *entryAt(const QPoint &pos) const;
     void openLocation(const QString &href);
@@ -110,6 +116,9 @@ private:
     bool m_onlyApp = true, m_paused = false, m_tailShown = false;
     Resolver m_resolver;
     CallFinder m_callFinder;
+    Retracer m_retracer;
+    // seq → {message length it was decoded from, the Retracer's answer}: a crash's lines arrive after its first one.
+    mutable QHash<qint64, QPair<int, QStringList>> m_decoded;
     QHash<QString, QString> m_resolved;
 };
 

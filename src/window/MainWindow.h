@@ -453,6 +453,9 @@ private:
         QString library, qualified, member, rule, message, module;
     };
     QList<KeepRuleFinding> androidKeepRuleFindings(const QString &path, const QString &text) const;
+    // A crash of a release build in the source names: decoded with the app module's newest mapping.txt (Retrace);
+    // {decoded, note} or empty when the trace has no renamed class.
+    QStringList androidRetrace(const QString &trace) const;
     // Save Signing in Build…: keystore.properties (git-ignored, owner-only) and a signingConfigs block that reads it.
     bool saveAndroidSigning(const QString &module, const QString &buildType, const QString &storeFile, const QString &storePassword,
                             const QString &keyAlias, const QString &keyPassword);

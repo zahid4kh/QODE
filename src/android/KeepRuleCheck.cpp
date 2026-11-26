@@ -122,46 +122,6 @@ QList<Use> find(const QString &text, bool kotlin)
         base.kind = Kind::Members;
         calls(m, QStringLiteral("getValue|toObject|toObjects"), base, &out);
     }
-    // Reflection by name. The string's contents come from the original text (the masked one blanks them).
-    static const QRegularExpression forName(QStringLiteral(R"(\bClass\s*\.\s*forName\s*\(\s*")"));
-    auto fit = forName.globalMatch(m);
-    while (fit.hasNext()) {
-        const auto x = fit.next();
-        const int from = int(x.capturedEnd());
-        const int end = int(text.indexOf(QLatin1Char('"'), from));
-        if (end < 0)
-            continue;
-        const QString name = text.mid(from, end - from);
-        static const QRegularExpression qualified(QStringLiteral(R"(^[A-Za-z_][\w]*(?:\.[\w$]+)+$)"));
-        if (!qualified.match(name).hasMatch() || name.startsWith(QLatin1String("java.")) || name.startsWith(QLatin1String("android.")))
-            continue;
-        Use u;
-        u.library = QStringLiteral("Reflection");
-        u.kind = Kind::Class;
-        u.start = from;
-        u.length = int(name.size());
-        u.className = name;
-        out << u;
-    }
-    static const QRegularExpression member(QStringLiteral(
-        R"(([A-Z][\w.]*)\s*(?:::\s*class\s*\.\s*java|\.\s*class)\s*\.\s*(getMethod|getDeclaredMethod|getField|getDeclaredField)\s*\(\s*")"));
-    auto mit = member.globalMatch(m);
-    while (mit.hasNext()) {
-        const auto x = mit.next();
-        const int from = int(x.capturedEnd());
-        const int end = int(text.indexOf(QLatin1Char('"'), from));
-        if (end < 0)
-            continue;
-        Use u;
-        u.library = QStringLiteral("Reflection");
-        u.kind = x.captured(2).endsWith(QLatin1String("Method")) ? Kind::Method : Kind::Field;
-        u.start = int(x.capturedStart(1));
-        u.length = int(x.capturedLength(1));
-        u.className = x.captured(1);
-        u.member = text.mid(from, end - from);
-        if (!u.member.isEmpty())
-            out << u;
-    }
     std::sort(out.begin(), out.end(), [](const Use &a, const Use &b) { return a.start < b.start; });
     return out;
 }

@@ -1180,6 +1180,13 @@ LogcatPanel *MainWindow::logcatPanel()
         reveal();
     });
     connect(m_logcatPanel->logcat(), &LogcatView::fixRequested, this, &MainWindow::fixAndroidCrash);
+    m_logcatPanel->logcat()->setRetracer([this](const QString &message) { return androidRetrace(message); });
+    connect(m_logcatPanel->logcat(), &LogcatView::keepRuleRequested, this, [this](const QString &rule, const QString &summary) {
+        const AndroidProject p = AndroidProject::detect(m_projects->root());
+        if (const AndroidProject::Module *m = p.appModule(SettingsManager::instance().androidModule()))
+            addAndroidKeepRules(m->path, {rule},
+                                tr("A release build crashed: %1").arg(summary.size() > 100 ? summary.left(99) + QChar(0x2026) : summary));
+    });
     connect(m_logcatPanel->logcat(), &LogcatView::processesWanted, m_logcat, &Logcat::listProcesses);
     updateAndroidLogcat();
     return m_logcatPanel;

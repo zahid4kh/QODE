@@ -236,6 +236,9 @@ SOURCES += \
     src/android/PermissionCheck.cpp \
     src/android/Keystore.cpp \
     src/android/KeystoreDialog.cpp \
+    src/android/ReleaseConfig.cpp \
+    src/android/SignedBuild.cpp \
+    src/android/SignedBuildDialog.cpp \
     src/android/QrCode.cpp \
     src/android/ScreenRecorder.cpp \
     src/android/WirelessDebugDialog.cpp \
@@ -541,6 +544,9 @@ HEADERS += \
     src/android/PermissionCheck.h \
     src/android/Keystore.h \
     src/android/KeystoreDialog.h \
+    src/android/ReleaseConfig.h \
+    src/android/SignedBuild.h \
+    src/android/SignedBuildDialog.h \
     src/android/QrCode.h \
     src/android/ScreenRecorder.h \
     src/android/WirelessDebugDialog.h \

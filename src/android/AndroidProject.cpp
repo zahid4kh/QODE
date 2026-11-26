@@ -722,6 +722,10 @@ void AndroidProjectReader::readVariants(AndroidProject::Module &m)
     release.name = QStringLiteral("release");
     m.buildTypes = {debug, release};
     static const QRegularExpression debuggable(QStringLiteral(R"(\b(?:isDebuggable\s*=\s*|debuggable\s*(?:=\s*)?\(?\s*)(true|false)\b)"));
+    static const QRegularExpression minify(QStringLiteral(R"(\b(?:isMinifyEnabled\s*=\s*|minifyEnabled\s*(?:=\s*)?\(?\s*)(true|false)\b)"));
+    static const QRegularExpression enable(QStringLiteral(R"(\b(?:enable|isEnable|enabled)\s*(?:=\s*|\s+)(true|false)\b)"));
+    static const QRegularExpression scope(QStringLiteral(R"(\bpackageScope\s*(?:=|\+=)?\s*(?:setOf|listOf|mutableSetOf)?\s*[\(\[]([^\)\]]*)[\)\]])"));
+    static const QRegularExpression quoted(QStringLiteral(R"(["']([^"']+)["'])"));
     for (qsizetype open : blocksNamed(t, QStringLiteral("buildTypes"))) {
         for (const Entry &e : blockEntries(t, open)) {
             AndroidProject::BuildType *bt = nullptr;
@@ -740,9 +744,30 @@ void AndroidProjectReader::readVariants(AndroidProject::Module &m)
                 const JvmTools::Found suffix = assignment(f, e.bodyFrom, e.bodyTo, {QStringLiteral("applicationIdSuffix")});
                 if (!suffix.isEmpty())
                     bt->applicationIdSuffix = suffix;
-                const auto d = debuggable.match(t.mid(e.bodyFrom, e.bodyTo - e.bodyFrom));
+                const QString body = t.mid(e.bodyFrom, e.bodyTo - e.bodyFrom);
+                const auto d = debuggable.match(body);
                 if (d.hasMatch())
                     bt->debuggable = d.captured(1) == QLatin1String("true");
+                bt->bodyFrom = e.bodyFrom;
+                bt->bodyTo = e.bodyTo;
+                const auto mi = minify.match(body);
+                if (mi.hasMatch())
+                    bt->minify = mi.captured(1) == QLatin1String("true");
+                for (qsizetype o : blocksNamed(t, QStringLiteral("optimization"))) {
+                    if (o <= e.bodyFrom || o >= e.bodyTo)
+                        continue;
+                    bt->optimizationBlock = true;
+                    const QString ob = t.mid(o, matching(t, o) - o);
+                    const auto en = enable.match(ob);
+                    if (en.hasMatch() && en.captured(1) == QLatin1String("true"))
+                        bt->minify = true;
+                    const auto sc = scope.match(ob);
+                    if (sc.hasMatch()) {
+                        auto it = quoted.globalMatch(sc.captured(1));
+                        while (it.hasNext())
+                            bt->packageScope << it.next().captured(1);
+                    }
+                }
             }
         }
     }
@@ -1113,6 +1138,78 @@ const AndroidProject::Activity *AndroidProject::Manifest::launcher() const
 QString AndroidProject::Module::effectiveNamespace() const
 {
     return namespace_.isEmpty() ? manifest.package : namespace_.value;
+}
+
+bool AndroidProject::BuildType::shrinks(const QString &qualifiedName) const
+{
+    if (!minify)
+        return false;
+    if (packageScope.isEmpty())
+        return true;
+    const QString pkg = qualifiedName.section(QLatin1Char('.'), 0, -2);
+    for (const QString &raw : packageScope) {
+        const QString p = raw.trimmed();
+        if (p.endsWith(QLatin1String(".**"))) {
+            const QString base = p.chopped(3);
+            if (pkg == base || pkg.startsWith(base + QLatin1Char('.')))
+                return true;
+        } else if (p.endsWith(QLatin1String(".*"))) {
+            if (pkg == p.chopped(2))
+                return true;
+        } else if (pkg == p || qualifiedName == p) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QList<const AndroidProject::BuildType *> AndroidProject::Module::shrinkingBuildTypes() const
+{
+    QList<const BuildType *> out;
+    for (const BuildType &b : buildTypes)
+        if (b.minify)
+            out << &b;
+    return out;
+}
+
+QStringList AndroidProject::Module::ruleFiles() const
+{
+    QStringList out;
+    QDirIterator sets(dir + QStringLiteral("/src"), QDir::Dirs | QDir::NoDotAndDotDot);
+    while (sets.hasNext()) {
+        QDirIterator keep(sets.next() + QStringLiteral("/keepRules"), {QStringLiteral("*.keep")}, QDir::Files);
+        while (keep.hasNext())
+            out << keep.next();
+    }
+    QDirIterator pro(dir, {QStringLiteral("*.pro"), QStringLiteral("*.txt")}, QDir::Files);
+    while (pro.hasNext()) {
+        const QString f = pro.next();
+        const QString name = QFileInfo(f).fileName();
+        if (name.endsWith(QLatin1String(".pro")) || name.startsWith(QLatin1String("proguard")))
+            out << f;
+    }
+    out.sort();
+    return out;
+}
+
+QString AndroidProject::Module::keepRulesFile() const
+{
+    const QString keepDir = dir + QStringLiteral("/src/main/keepRules");
+    QStringList keeps = QDir(keepDir).entryList({QStringLiteral("*.keep")}, QDir::Files, QDir::Name);
+    if (!keeps.isEmpty())
+        return keepDir + QLatin1Char('/') + keeps.first();
+    QFile f(buildFile);
+    bool legacy = false;
+    bool newDsl = false;
+    for (const BuildType &b : buildTypes)
+        newDsl = newDsl || b.optimizationBlock;
+    if (!newDsl && f.open(QIODevice::ReadOnly)) {
+        const QString t = QString::fromUtf8(f.readAll());
+        legacy = t.contains(QLatin1String("proguard-rules.pro"));
+    }
+    if (legacy)
+        return dir + QStringLiteral("/proguard-rules.pro");
+    return keepDir + QStringLiteral("/rules.keep");
 }
 
 QStringList AndroidProject::Module::variants() const

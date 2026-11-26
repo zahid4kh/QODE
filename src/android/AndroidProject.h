@@ -38,6 +38,13 @@ public:
         JvmTools::Found where;               // the declaration (value: the name); empty for an implicit debug / release
         JvmTools::Found applicationIdSuffix; // ".debug"
         bool debuggable = false;             // debug by default, else isDebuggable = true / debuggable true
+        // R8: isMinifyEnabled = true / minifyEnabled true, or AGP 9.3's optimization { enable = true }.
+        bool minify = false;
+        bool optimizationBlock = false;      // an optimization { } block (the new DSL) in the build type
+        QStringList packageScope;            // optimization { packageScope = setOf("androidx.**") }: R8 touches only these
+        qsizetype bodyFrom = -1, bodyTo = -1; // offsets of its '{' and '}' in the module's build file; -1: implicit
+        // Whether R8 renames / removes the class `qualifiedName` ("com.app.User") in this build type.
+        bool shrinks(const QString &qualifiedName) const;
     };
     struct Flavor {
         QString name, dimension;
@@ -94,6 +101,14 @@ public:
         QString variantLike(const QString &wanted) const;
         // The namespace for names in the manifest: namespace, else the manifest's package.
         QString effectiveNamespace() const;
+        // The build types that run R8 (release builds with minify / optimization on).
+        QList<const BuildType *> shrinkingBuildTypes() const;
+        // Where QODE writes keep rules: an existing src/main/keepRules/*.keep file, else proguard-rules.pro when the
+        // build file names it (the legacy DSL), else src/main/keepRules/rules.keep (AGP 9.3 reads that folder with either
+        // DSL). The file may not exist yet.
+        QString keepRulesFile() const;
+        // Every rule file of the module that exists: src/<set>/keepRules/*.keep and the module's *.pro files.
+        QStringList ruleFiles() const;
     };
 
     // A Gradle module of the build without an Android plugin (a plain Kotlin / Java library next to the app).

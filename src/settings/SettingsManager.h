@@ -96,6 +96,10 @@ public:
     // The Android build variant the project's Run / Build commands use ("freeDebug"); "" = the default (debug). Per project.
     QString androidVariant() const;
     void setAndroidVariant(const QString &variant);
+    // Generate Signed Bundle / APK…'s last choices (module, variant, format, keystore file, key alias); never a password.
+    // Per project.
+    QJsonObject androidSigning() const;
+    void setAndroidSigning(const QJsonObject &choices);
     // The Explorer's view of an Android project: the Android view (true, the default) or the folders as they are. Per project.
     bool explorerAndroidView() const;
     void setExplorerAndroidView(bool on);

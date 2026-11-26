@@ -90,6 +90,10 @@ void MainWindow::createAndroidActions()
     m_androidLintBaselineAct = new QAction(tr("Create Android Lint Baseline…"), this);
     m_androidLintBaselineAct->setEnabled(false);
     m_androidLintBaselineAct->setToolTip(tr("Record today's lint findings in lint-baseline.xml so lint reports only new ones"));
+    m_androidSignedAct = new QAction(tr("Generate Signed Bundle / APK…"), this);
+    m_androidSignedAct->setEnabled(false);
+    m_androidSignedAct->setToolTip(tr("Build the app's release bundle (AAB) or APK signed with your key, without writing the key into the build"));
+    connect(m_androidSignedAct, &QAction::triggered, this, &MainWindow::generateSignedBuild);
     m_androidKeystoreAct = new QAction(tr("New Keystore…"), this);
     m_androidKeystoreAct->setToolTip(tr("Create the key that signs the app's release builds"));
     connect(m_androidKeystoreAct, &QAction::triggered, this, &MainWindow::newAndroidKeystore);
@@ -638,6 +642,7 @@ void MainWindow::updateAndroidBar(const QString &root)
     if (m_androidLintAct) {
         m_androidLintAct->setEnabled(show);
         m_androidLintBaselineAct->setEnabled(show);
+        m_androidSignedAct->setEnabled(show);
     }
     if (!show && m_logcatPanel && rightPanelShows(m_logcatPanel))
         hideMedia();

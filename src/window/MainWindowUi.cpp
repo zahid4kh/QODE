@@ -620,6 +620,7 @@ void MainWindow::createMenus()
     project->addAction(m_androidCheckAct);
     project->addAction(m_androidLintAct);
     project->addAction(m_androidLintBaselineAct);
+    project->addAction(m_androidSignedAct);
     project->addAction(m_androidKeystoreAct);
     project->addSeparator();
     project->addAction(m_openProjectFolderAct);

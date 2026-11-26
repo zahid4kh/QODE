@@ -1,10 +1,16 @@
 #include "android/Keystore.h"
 
 #include "jvm/JdkScanner.h"
+#include "platform/AppPaths.h"
 #include "platform/Platform.h"
 #include "settings/SettingsManager.h"
 
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
@@ -155,6 +161,74 @@ QStringList parseAliases(const QString &output)
     while (it.hasNext())
         out << it.next().captured(1);
     return out;
+}
+
+QString rememberedFile()
+{
+    return AppPaths::config(QStringLiteral("android-signing.json"));
+}
+
+namespace {
+QJsonObject readRemembered()
+{
+    QFile f(rememberedFile());
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+
+bool writeRemembered(const QJsonObject &all)
+{
+    const QString path = rememberedFile();
+    if (all.isEmpty())
+        return !QFileInfo::exists(path) || QFile::remove(path);
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile f(path);
+    f.setDirectWriteFallback(false);
+    if (!f.open(QIODevice::WriteOnly))
+        return false;
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    f.write(QJsonDocument(all).toJson(QJsonDocument::Indented));
+    if (!f.commit())
+        return false;
+    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    return true;
+}
+
+QString keyOf(const QString &keystore)
+{
+    return QDir::cleanPath(QFileInfo(keystore).absoluteFilePath());
+}
+} // namespace
+
+Remembered remembered(const QString &keystore, const QString &alias)
+{
+    const QJsonObject e = readRemembered().value(keyOf(keystore)).toObject();
+    Remembered r;
+    r.storePassword = e.value(QStringLiteral("store")).toString();
+    r.keyPassword = e.value(QStringLiteral("keys")).toObject().value(alias).toString();
+    return r;
+}
+
+bool remember(const QString &keystore, const QString &alias, const QString &storePassword, const QString &keyPassword)
+{
+    QJsonObject all = readRemembered();
+    QJsonObject e = all.value(keyOf(keystore)).toObject();
+    e.insert(QStringLiteral("store"), storePassword);
+    QJsonObject keys = e.value(QStringLiteral("keys")).toObject();
+    keys.insert(alias, keyPassword);
+    e.insert(QStringLiteral("keys"), keys);
+    all.insert(keyOf(keystore), e);
+    return writeRemembered(all);
+}
+
+void forget(const QString &keystore)
+{
+    QJsonObject all = readRemembered();
+    if (all.contains(keyOf(keystore))) {
+        all.remove(keyOf(keystore));
+        writeRemembered(all);
+    }
 }
 
 } // namespace Keystore

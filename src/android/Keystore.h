@@ -43,4 +43,16 @@ void aliases(QObject *context, const QString &keytoolPath, const QString &path, 
 // keytool -list -v's "Alias name: x" lines (the tool runs with English messages).
 QStringList parseAliases(const QString &output);
 
+// Passwords the user chose to remember ("Remember passwords" in the signed build dialog), per keystore file, in
+// AppPaths::config("android-signing.json") (mode 0600, like the API keys). Nothing is stored unless asked.
+struct Remembered {
+    QString storePassword;
+    QString keyPassword; // of `alias`
+    bool isEmpty() const { return storePassword.isEmpty(); }
+};
+Remembered remembered(const QString &keystore, const QString &alias);
+bool remember(const QString &keystore, const QString &alias, const QString &storePassword, const QString &keyPassword);
+void forget(const QString &keystore);
+QString rememberedFile();
+
 } // namespace Keystore

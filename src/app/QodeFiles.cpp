@@ -119,9 +119,9 @@ QList<Item> created(bool sizes)
 
     add({QStringLiteral("config"), AppPaths::config(),
          onUnix ? tr("Settings, API keys (claude.key, gemini.key), MCP servers (mcp.json), per-project state (projects/), game scores (games/), "
-                   "Qt's file dialog state (QtProject.conf)")
+                   "keystore passwords you chose to remember (android-signing.json), Qt's file dialog state (QtProject.conf)")
               : tr("Settings, API keys (claude.key, gemini.key), MCP servers (mcp.json), per-project state (projects\\), "
-                   "game scores (games\\)"),
+                   "game scores (games\\), keystore passwords you chose to remember (android-signing.json)"),
          true, true});
     add({QStringLiteral("data"), data,
          onUnix ? tr("Language servers QODE downloaded (lsp/), local history, scratch files, web preview storage, QODE's skills for Claude Code (claude-code/)")

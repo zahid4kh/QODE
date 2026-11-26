@@ -62,6 +62,7 @@ class LogcatPanel;
 class LogCalls;
 class ScreenRecorder;
 class ProblemScanner;
+class SignedBuild;
 class KtorPanel;
 class HttpPanel;
 struct HttpResult;
@@ -432,9 +433,21 @@ private:
     QString androidManifestFor(const QString &path, QSet<QString> *declared) const;
     QVector<LspDiagnostic> androidPermissionDiagnostics(const QString &path);
     QList<QPair<QString, std::function<void()>>> androidPermissionActions(Document *doc, CodeEditor *editor);
-    // Release builds (MainWindowAndroidRelease.cpp): New Keystore….
+    // Release builds (MainWindowAndroidRelease.cpp): New Keystore…, Generate Signed Bundle / APK… (the key handed to
+    // Gradle as AGP's injected signing properties, R8 turned on at the user's click, R8's report and missing rules).
     void newAndroidKeystore();
+    void generateSignedBuild();
+    // Turns R8 on for `buildType` of the module (Gradle path) after a confirmation; true when the build file changed.
+    bool enableAndroidShrinking(const QString &module, const QString &buildType);
+    // Appends `rules` the module's rule file lacks (AndroidProject::Module::keepRulesFile; created when missing). True
+    // when the file has them afterwards.
+    bool addAndroidKeepRules(const QString &module, const QStringList &rules, const QString &comment);
+    void reapplyAndroidDiagnostics(); // open Kotlin / Java files: their QODE hints again
     QAction *m_androidKeystoreAct = nullptr;
+    QAction *m_androidSignedAct = nullptr;
+    QPointer<QDialog> m_signedBuildDialog;
+    SignedBuild *m_signedBuild = nullptr;
+    ProblemScanner *m_signedProblems = nullptr;
     AndroidLintState *m_lint = nullptr;
     QAction *m_androidLintAct = nullptr;
     QAction *m_androidLintBaselineAct = nullptr;

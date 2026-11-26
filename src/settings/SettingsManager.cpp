@@ -357,6 +357,17 @@ void SettingsManager::setAndroidVariant(const QString &variant)
     saveProject();
 }
 
+QJsonObject SettingsManager::androidSigning() const
+{
+    return m_data.value(QStringLiteral("androidSigning")).toObject();
+}
+
+void SettingsManager::setAndroidSigning(const QJsonObject &choices)
+{
+    m_data.insert(QStringLiteral("androidSigning"), choices);
+    saveProject();
+}
+
 bool SettingsManager::explorerAndroidView() const
 {
     return m_data.value(QStringLiteral("explorerView")).toString() != QLatin1String("project");

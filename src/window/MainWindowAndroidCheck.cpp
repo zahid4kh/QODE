@@ -2,6 +2,7 @@
 // modules, and AGP's Compose Preview task that breaks the server's import. See dev-docs/android.md, "Diagnostics".
 #include "MainWindow.h"
 #include "android/AndroidCheck.h"
+#include "android/SignedBuild.h"
 #include "android/AndroidProject.h"
 #include "android/AndroidRunner.h"
 #include "editor/CodeEditor.h"
@@ -171,6 +172,8 @@ bool MainWindow::androidBuildBusy() const
 {
     if (m_androidRunner && m_androidRunner->isRunning())
         return true; // live reload compiles on every save anyway
+    if (m_signedBuild && m_signedBuild->isRunning())
+        return true;
     if (!m_projects->hasProject())
         return false;
     // A Gradle build QODE started in the terminal (the events file of the init script) that has not ended.

@@ -40,55 +40,6 @@ const Rule kRules[] = {
     {"biometric", "USE_BIOMETRIC", false, 0, R"re(\b(BiometricPrompt)\b)re", nullptr},
 };
 
-// The text with comments and string contents blanked (same offsets, line breaks kept).
-QString masked(const QString &text, bool kotlin)
-{
-    QString out = text;
-    const int n = int(text.size());
-    auto blank = [&out](int from, int to) {
-        for (int i = from; i < to; ++i)
-            if (out.at(i) != QLatin1Char('\n'))
-                out[i] = QLatin1Char(' ');
-    };
-    for (int i = 0; i < n; ++i) {
-        const QChar c = text.at(i);
-        const QChar next = i + 1 < n ? text.at(i + 1) : QChar();
-        if (c == QLatin1Char('/') && next == QLatin1Char('/')) {
-            int e = int(text.indexOf(QLatin1Char('\n'), i));
-            e = e < 0 ? n : e;
-            blank(i, e);
-            i = e;
-        } else if (c == QLatin1Char('/') && next == QLatin1Char('*')) {
-            int e = int(text.indexOf(QLatin1String("*/"), i + 2));
-            e = e < 0 ? n : e + 2;
-            blank(i, e);
-            i = e - 1;
-        } else if (c == QLatin1Char('"')) {
-            if (kotlin && QStringView(text).mid(i, 3) == QLatin1String("\"\"\"")) {
-                int e = int(text.indexOf(QLatin1String("\"\"\""), i + 3));
-                e = e < 0 ? n : e;
-                blank(i + 3, e);
-                i = e + 2;
-                continue;
-            }
-            int j = i + 1;
-            for (; j < n && text.at(j) != QLatin1Char('"') && text.at(j) != QLatin1Char('\n'); ++j)
-                if (text.at(j) == QLatin1Char('\\'))
-                    ++j;
-            blank(i + 1, qMin(j, n));
-            i = j;
-        } else if (c == QLatin1Char('\'')) {
-            int j = i + 1;
-            for (; j < n && text.at(j) != QLatin1Char('\'') && text.at(j) != QLatin1Char('\n'); ++j)
-                if (text.at(j) == QLatin1Char('\\'))
-                    ++j;
-            blank(i + 1, qMin(j, n));
-            i = j;
-        }
-    }
-    return out;
-}
-
 QString capitalized(const QString &s)
 {
     return s.isEmpty() ? s : s.at(0).toUpper() + s.mid(1);
@@ -197,6 +148,55 @@ QString indented(const QStringList &lines, const QString &indent)
 }
 
 } // namespace
+
+// The text with comments and string contents blanked (same offsets, line breaks kept).
+QString masked(const QString &text, bool kotlin)
+{
+    QString out = text;
+    const int n = int(text.size());
+    auto blank = [&out](int from, int to) {
+        for (int i = from; i < to; ++i)
+            if (out.at(i) != QLatin1Char('\n'))
+                out[i] = QLatin1Char(' ');
+    };
+    for (int i = 0; i < n; ++i) {
+        const QChar c = text.at(i);
+        const QChar next = i + 1 < n ? text.at(i + 1) : QChar();
+        if (c == QLatin1Char('/') && next == QLatin1Char('/')) {
+            int e = int(text.indexOf(QLatin1Char('\n'), i));
+            e = e < 0 ? n : e;
+            blank(i, e);
+            i = e;
+        } else if (c == QLatin1Char('/') && next == QLatin1Char('*')) {
+            int e = int(text.indexOf(QLatin1String("*/"), i + 2));
+            e = e < 0 ? n : e + 2;
+            blank(i, e);
+            i = e - 1;
+        } else if (c == QLatin1Char('"')) {
+            if (kotlin && QStringView(text).mid(i, 3) == QLatin1String("\"\"\"")) {
+                int e = int(text.indexOf(QLatin1String("\"\"\""), i + 3));
+                e = e < 0 ? n : e;
+                blank(i + 3, e);
+                i = e + 2;
+                continue;
+            }
+            int j = i + 1;
+            for (; j < n && text.at(j) != QLatin1Char('"') && text.at(j) != QLatin1Char('\n'); ++j)
+                if (text.at(j) == QLatin1Char('\\'))
+                    ++j;
+            blank(i + 1, qMin(j, n));
+            i = j;
+        } else if (c == QLatin1Char('\'')) {
+            int j = i + 1;
+            for (; j < n && text.at(j) != QLatin1Char('\'') && text.at(j) != QLatin1Char('\n'); ++j)
+                if (text.at(j) == QLatin1Char('\\'))
+                    ++j;
+            blank(i + 1, qMin(j, n));
+            i = j;
+        }
+    }
+    return out;
+}
 
 QList<Use> find(const QString &text, bool kotlin)
 {

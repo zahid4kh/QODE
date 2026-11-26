@@ -234,6 +234,7 @@ SOURCES += \
     src/android/AndroidSdkInstaller.cpp \
     src/android/LogCalls.cpp \
     src/android/PermissionCheck.cpp \
+    src/android/KeepRuleCheck.cpp \
     src/android/Keystore.cpp \
     src/android/KeystoreDialog.cpp \
     src/android/ReleaseConfig.cpp \
@@ -542,6 +543,7 @@ HEADERS += \
     src/android/AndroidSdkInstaller.h \
     src/android/LogCalls.h \
     src/android/PermissionCheck.h \
+    src/android/KeepRuleCheck.h \
     src/android/Keystore.h \
     src/android/KeystoreDialog.h \
     src/android/ReleaseConfig.h \

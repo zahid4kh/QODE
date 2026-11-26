@@ -28,6 +28,8 @@ struct Insert {
     QString text;
 };
 
+// The text with comments and string contents blanked (same offsets, line breaks and quotes kept).
+QString masked(const QString &text, bool kotlin);
 // Every use of a known API in the text (`kotlin` false: Java).
 QList<Use> find(const QString &text, bool kotlin);
 // The permissions a manifest declares (short names; uses-permission and uses-permission-sdk-23, also tools:node="remove").

@@ -515,6 +515,7 @@ void MainWindow::setupAndroidBar(QToolBar *tb)
     setupAndroidCheck();
     setupAndroidLint();
     setupAndroidPermissions();
+    setupAndroidKeepRules();
     // The project's own choices load after the bar first shows (the device, live reload).
     connect(&SettingsManager::instance(), &SettingsManager::projectSettingsChanged, this, [this] {
         m_androidBar->setDevice(SettingsManager::instance().androidDevice());

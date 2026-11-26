@@ -235,6 +235,7 @@ void MainWindow::applyDiagnostics(const QString &path)
     list += androidCheckDiagnostics(path, list); // the Android build check's errors the server does not report
     list += androidLintDiagnostics(path);
     list += androidPermissionDiagnostics(path);
+    list += androidKeepRuleDiagnostics(path);
     ed->setDiagnostics(list);
 }
 
@@ -448,6 +449,7 @@ QList<QPair<QString, std::function<void()>>> MainWindow::localCodeActions(Docume
     out += androidResourceActions(doc, editor);
     out += androidLintActions(doc, editor);
     out += androidPermissionActions(doc, editor);
+    out += androidKeepRuleActions(doc, editor);
     return out;
 }
 

@@ -443,6 +443,16 @@ private:
     // when the file has them afterwards.
     bool addAndroidKeepRules(const QString &module, const QStringList &rules, const QString &comment);
     void reapplyAndroidDiagnostics(); // open Kotlin / Java files: their QODE hints again
+    // Keep rules (MainWindowAndroidRelease.cpp, android/KeepRuleCheck): calls that find classes by name (Gson, Moshi,
+    // Firebase, Class.forName, getMethod) where R8 renames the class are warnings; Alt+Enter adds the keep rule.
+    void setupAndroidKeepRules();
+    QVector<LspDiagnostic> androidKeepRuleDiagnostics(const QString &path);
+    QList<QPair<QString, std::function<void()>>> androidKeepRuleActions(Document *doc, CodeEditor *editor);
+    struct KeepRuleFinding {
+        int start = 0, length = 0;
+        QString library, qualified, member, rule, message, module;
+    };
+    QList<KeepRuleFinding> androidKeepRuleFindings(const QString &path, const QString &text) const;
     // Save Signing in Build…: keystore.properties (git-ignored, owner-only) and a signingConfigs block that reads it.
     bool saveAndroidSigning(const QString &module, const QString &buildType, const QString &storeFile, const QString &storePassword,
                             const QString &keyAlias, const QString &keyPassword);

@@ -1,10 +1,12 @@
 #include "window/MainWindow.h"
 
 #include "android/AndroidProject.h"
+#include "android/KeepRuleCheck.h"
 #include "android/KeystoreDialog.h"
 #include "android/ReleaseConfig.h"
 #include "android/SignedBuild.h"
 #include "android/SignedBuildDialog.h"
+#include "editor/CodeEditor.h"
 #include "editor/Document.h"
 #include "editor/EditorManager.h"
 #include "filesystem/FileManager.h"
@@ -16,6 +18,9 @@
 #include "terminal/ProblemScanner.h"
 
 #include <QDir>
+#include <QDirIterator>
+#include <QPointer>
+#include <QTextCursor>
 #include <QFile>
 #include <QSaveFile>
 #include <QFileInfo>
@@ -34,7 +39,199 @@ const AndroidProject::Module *moduleNamed(const AndroidProject &p, const QString
             return &m;
     return nullptr;
 }
+bool isTestPath(const QString &path)
+{
+    return path.contains(QLatin1String("/src/test")) || path.contains(QLatin1String("/src/androidTest"));
+}
+
+// The text declaring `qualified` ("com.app.User", "com.app.Outer$Inner") in the build's sources: <set>/(java|kotlin)/
+// com/app/User.kt or .java, else any file of that package folder declaring the class. "" when no module has it (a
+// library's class).
+QString declarationText(const AndroidProject &p, const QString &qualified, const std::function<QString(const QString &)> &read)
+{
+    const QString outer = qualified.section(QLatin1Char('$'), 0, 0);
+    const QString pkgPath = outer.section(QLatin1Char('.'), 0, -2).replace(QLatin1Char('.'), QLatin1Char('/'));
+    const QString simple = outer.section(QLatin1Char('.'), -1);
+    const QRegularExpression decl(QStringLiteral(R"(\b(?:class|object|interface|record)\s+%1\b)").arg(QRegularExpression::escape(simple)));
+    QStringList dirs;
+    for (const AndroidProject::Module &m : p.modules()) {
+        QDirIterator sets(m.dir + QStringLiteral("/src"), QDir::Dirs | QDir::NoDotAndDotDot);
+        while (sets.hasNext()) {
+            const QString set = sets.next();
+            for (const char *lang : {"java", "kotlin"})
+                dirs << set + QLatin1Char('/') + QLatin1String(lang) + QLatin1Char('/') + pkgPath;
+        }
+    }
+    for (const QString &d : std::as_const(dirs))
+        for (const char *ext : {".kt", ".java"}) {
+            const QString f = d + QLatin1Char('/') + simple + QLatin1String(ext);
+            if (QFileInfo(f).isFile())
+                return read(f);
+        }
+    for (const QString &d : std::as_const(dirs)) {
+        const QFileInfoList files = QDir(d).entryInfoList({QStringLiteral("*.kt"), QStringLiteral("*.java")}, QDir::Files);
+        for (const QFileInfo &fi : files) {
+            const QString t = read(fi.absoluteFilePath());
+            if (decl.match(t).hasMatch())
+                return t;
+        }
+    }
+    return QString();
+}
+
+QString keepMessage(const KeepRuleCheck::Use &u, const QString &simple)
+{
+    if (u.library == QLatin1String("Reflection")) {
+        if (u.kind == KeepRuleCheck::Kind::Class)
+            return QObject::tr("R8 renames or removes %1 in release builds, and Class.forName finds it by name: the release app fails with "
+                               "ClassNotFoundException (Alt+Enter adds a keep rule)")
+                .arg(simple);
+        return QObject::tr("R8 renames or removes %1.%2 in release builds, and reflection finds it by name: the release app fails with "
+                           "NoSuchMethodException / NoSuchFieldException (Alt+Enter adds a keep rule)")
+            .arg(simple, u.member);
+    }
+    if (u.library == QLatin1String("Firebase"))
+        return QObject::tr("R8 renames %1's fields and getters in release builds, and Firebase maps them by name: the release app reads "
+                           "empty objects (Alt+Enter adds a keep rule)")
+            .arg(simple);
+    return QObject::tr("R8 renames %1's fields in release builds, and %2 reads and writes them by name: the release app gets null values "
+                       "(Alt+Enter adds a keep rule)")
+        .arg(simple, u.library);
+}
+
 } // namespace
+
+void MainWindow::setupAndroidKeepRules()
+{
+    // A rule file or a build file saved: what is kept or shrunk changed for every open source file.
+    connect(m_editors, &EditorManager::documentSaved, this, [this](Document *doc) {
+        const QString path = doc->filePath();
+        if (path.endsWith(QLatin1String(".keep")) || path.endsWith(QLatin1String(".pro")) || path.endsWith(QLatin1String(".gradle.kts"))
+            || path.endsWith(QLatin1String(".gradle")))
+            reapplyAndroidDiagnostics();
+    });
+}
+
+QList<MainWindow::KeepRuleFinding> MainWindow::androidKeepRuleFindings(const QString &path, const QString &text) const
+{
+    QList<KeepRuleFinding> out;
+    const bool kotlin = path.endsWith(QLatin1String(".kt"));
+    if ((!kotlin && !path.endsWith(QLatin1String(".java"))) || isTestPath(path) || !m_projects->hasProject() || !inAndroidModule(path))
+        return out;
+    const AndroidProject p = AndroidProject::detect(m_projects->root());
+    const AndroidProject::Module *m = p.moduleOf(path);
+    if (!m)
+        return out;
+    // Rules of an application module apply to its libraries too: the module whose build shrinks is the app.
+    QList<const AndroidProject::BuildType *> shrinking = m->shrinkingBuildTypes();
+    const AndroidProject::Module *ruleModule = m;
+    if (!m->isApp())
+        if (const AndroidProject::Module *app = p.appModule(QString())) {
+            shrinking = app->shrinkingBuildTypes();
+            ruleModule = app;
+        }
+    if (shrinking.isEmpty())
+        return out;
+    const QList<KeepRuleCheck::Use> uses = KeepRuleCheck::find(text, kotlin);
+    if (uses.isEmpty())
+        return out;
+    QString rules;
+    for (const QString &f : ruleModule->ruleFiles())
+        rules += resourceText(f) + QLatin1Char('\n');
+    if (ruleModule != m)
+        for (const QString &f : m->ruleFiles())
+            rules += resourceText(f) + QLatin1Char('\n');
+    auto read = [this](const QString &f) { return resourceText(f); };
+    QHash<QString, QString> declarations;
+    for (const KeepRuleCheck::Use &u : uses) {
+        const QString q = KeepRuleCheck::qualify(text, u.className);
+        if (!std::any_of(shrinking.cbegin(), shrinking.cend(), [&](const AndroidProject::BuildType *b) { return b->shrinks(q.section(QLatin1Char('$'), 0, 0)); }))
+            continue;
+        if (KeepRuleCheck::covered(rules, q))
+            continue;
+        if (!declarations.contains(q))
+            declarations.insert(q, declarationText(p, q, read));
+        const QString decl = declarations.value(q);
+        if (decl.isEmpty())
+            continue; // not the project's class
+        const QString simple = q.section(QLatin1Char('.'), -1).section(QLatin1Char('$'), -1);
+        if (KeepRuleCheck::keptByAnnotation(decl, simple, u.library))
+            continue;
+        KeepRuleFinding f;
+        f.start = u.start;
+        f.length = u.length;
+        f.library = u.library;
+        f.qualified = q;
+        f.member = u.member;
+        f.rule = KeepRuleCheck::rule(u, q);
+        f.message = keepMessage(u, simple);
+        f.module = ruleModule->path;
+        out << f;
+    }
+    return out;
+}
+
+QVector<LspDiagnostic> MainWindow::androidKeepRuleDiagnostics(const QString &path)
+{
+    QVector<LspDiagnostic> out;
+    Document *doc = m_editors->documentForPath(path);
+    if (!doc)
+        return out;
+    const QString text = doc->text();
+    for (const KeepRuleFinding &f : androidKeepRuleFindings(path, text)) {
+        LspDiagnostic d;
+        const int line = int(QStringView(text).left(f.start).count(QLatin1Char('\n')));
+        const int column = f.start - (int(text.lastIndexOf(QLatin1Char('\n'), qMax(0, f.start - 1))) + 1);
+        d.startLine = d.endLine = line;
+        d.startColumn = column;
+        d.endColumn = column + f.length;
+        d.severity = LspDiagnostic::Warning;
+        d.source = QStringLiteral("QODE");
+        d.code = QStringLiteral("KeepRule");
+        d.message = f.message;
+        out << d;
+    }
+    return out;
+}
+
+QList<QPair<QString, std::function<void()>>> MainWindow::androidKeepRuleActions(Document *doc, CodeEditor *editor)
+{
+    QList<QPair<QString, std::function<void()>>> out;
+    const QString path = doc->filePath();
+    const QString text = doc->text();
+    const QList<KeepRuleFinding> all = androidKeepRuleFindings(path, text);
+    if (all.isEmpty())
+        return out;
+    const int line = editor->textCursor().blockNumber();
+    const AndroidProject p = AndroidProject::detect(m_projects->root());
+    const AndroidProject::Module *rm = moduleNamed(p, all.first().module);
+    const QString file = rm ? QFileInfo(rm->keepRulesFile()).fileName() : QStringLiteral("the rule file");
+    const QString source = QFileInfo(path).fileName();
+    QStringList offered;
+    for (const KeepRuleFinding &f : all) {
+        if (int(QStringView(text).left(f.start).count(QLatin1Char('\n'))) != line || offered.contains(f.rule))
+            continue;
+        offered << f.rule;
+        const QString simple = f.qualified.section(QLatin1Char('.'), -1).replace(QLatin1Char('$'), QLatin1Char('.'));
+        const QString label = f.member.isEmpty() ? tr("Add a Keep Rule for %1 to %2").arg(simple, file)
+                                                 : tr("Add a Keep Rule for %1.%2 to %3").arg(simple, f.member, file);
+        out << qMakePair(label, std::function<void()>([this, f, source] {
+                             addAndroidKeepRules(f.module, {f.rule}, tr("%1 finds %2 by name (%3)").arg(f.library, f.qualified, source));
+                         }));
+    }
+    QStringList rules;
+    for (const KeepRuleFinding &f : all)
+        if (!rules.contains(f.rule))
+            rules << f.rule;
+    if (!offered.isEmpty() && rules.size() > 1) {
+        const QString module = all.first().module;
+        out << qMakePair(tr("Add All %1 Keep Rules for This File").arg(rules.size()),
+                         std::function<void()>([this, module, rules, source] {
+                             addAndroidKeepRules(module, rules, tr("Classes %1 finds by name").arg(source));
+                         }));
+    }
+    return out;
+}
 
 void MainWindow::newAndroidKeystore()
 {
@@ -127,7 +324,7 @@ bool MainWindow::enableAndroidShrinking(const QString &module, const QString &bu
     QMessageBox box(QMessageBox::Question, tr("Turn On R8"),
                     tr("Add %1 to the %2 build type in %3?").arg(what, buildType, rel), QMessageBox::NoButton, this);
     box.setInformativeText(tr("R8 then removes unused code and resources and renames classes in %1 builds. Code that finds "
-                              "classes by name (Gson, reflection) needs keep rules.")
+                              "classes by name (Gson, reflection) needs keep rules: QODE marks such calls in the editor.")
                                .arg(buildType));
     box.addButton(tr("Turn On"), QMessageBox::AcceptRole);
     box.addButton(QMessageBox::Cancel);

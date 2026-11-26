@@ -327,6 +327,7 @@ void LogcatView::render(const Logcat::Entry &e, QTextCursor &c)
         c.insertText(e.message, muted);
         return;
     }
+    c.block().setUserState(int(e.seq % 0x7fffffff));
     const QColor color = levelColor(t, e.level);
     c.insertText(e.time.mid(0, 12) + QLatin1Char(' '), muted);
     if (!m_onlyApp || m_query.hasPackage())
@@ -337,7 +338,19 @@ void LogcatView::render(const Logcat::Entry &e, QTextCursor &c)
     c.insertText(QString(e.level) + QLatin1Char(' '), level);
     QTextCharFormat tag;
     tag.setForeground(t.type);
-    c.insertText(e.tag + QStringLiteral(": "), tag);
+    if (const QString call = callOf(e); !call.isEmpty()) {
+        QTextCharFormat link = tag;
+        link.setAnchor(true);
+        link.setAnchorHref(call);
+        link.setUnderlineStyle(QTextCharFormat::DotLine);
+        link.setUnderlineColor(t.type);
+        link.setToolTip(tr("Open the Log call that printed this (%1:%2)")
+                            .arg(call.section(QLatin1Char('\n'), 0, 0).section(QLatin1Char('/'), -1), call.section(QLatin1Char('\n'), 1)));
+        c.insertText(e.tag, link);
+        c.insertText(QStringLiteral(": "), tag);
+    } else {
+        c.insertText(e.tag + QStringLiteral(": "), tag);
+    }
     QTextCharFormat msg;
     msg.setForeground(color);
     const bool crash = isCrash(e) && isApp(e);
@@ -365,6 +378,7 @@ void LogcatView::renderLine(const Logcat::Entry &e, const QString &line, QTextCu
     // The further lines of a message under its first one, slightly indented (a stack trace keeps the panel's width).
     const Theme t = Theme::byName(SettingsManager::instance().theme());
     c.insertBlock();
+    c.block().setUserState(int(e.seq % 0x7fffffff));
     c.insertText(QStringLiteral("  "), QTextCharFormat());
     QTextCharFormat msg;
     msg.setForeground(levelColor(t, e.level));
@@ -444,6 +458,37 @@ void LogcatView::announce()
         else
             emit anrNoticed(anrReason(e.message));
     }
+}
+
+QString LogcatView::callOf(const Logcat::Entry &e) const
+{
+    if (!m_callFinder || e.level == QLatin1Char(' ') || !isApp(e) || isCrash(e))
+        return QString();
+    return m_callFinder(e.tag, e.message);
+}
+
+const Logcat::Entry *LogcatView::entryAt(const QPoint &pos) const
+{
+    const QTextBlock block = cursorForPosition(pos).block();
+    if (!block.isValid() || block.userState() <= 0)
+        return nullptr;
+    // userState holds the entry's seq (modulo 2^31 - 1: the newest entry with that remainder).
+    const qint64 state = block.userState();
+    for (int i = int(m_all.size()) - 1; i >= 0; --i)
+        if (m_all.at(i).seq % 0x7fffffff == state)
+            return &m_all.at(i);
+    return nullptr;
+}
+
+void LogcatView::openLocation(const QString &href)
+{
+    emit locationRequested(href.section(QLatin1Char('\n'), 0, 0), href.section(QLatin1Char('\n'), 1).toInt());
+}
+
+void LogcatView::refreshLinks()
+{
+    if (!m_paused)
+        rebuild();
 }
 
 void LogcatView::requestFix(qint64 seq)
@@ -529,13 +574,32 @@ void LogcatView::mouseReleaseEvent(QMouseEvent *event)
     if (href.startsWith(QLatin1String("qode-fix:")))
         requestFix(href.mid(9).toLongLong());
     else if (!href.isEmpty())
-        emit locationRequested(href.section(QLatin1Char('\n'), 0, 0), href.section(QLatin1Char('\n'), 1).toInt());
+        openLocation(href);
+}
+
+void LogcatView::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    QPlainTextEdit::mouseDoubleClickEvent(event);
+    if (event->button() != Qt::LeftButton || !anchorAt(event->pos()).isEmpty())
+        return;
+    if (const Logcat::Entry *e = entryAt(event->pos()))
+        if (const QString call = callOf(*e); !call.isEmpty()) {
+            QTextCursor c = textCursor();
+            c.clearSelection();
+            setTextCursor(c);
+            openLocation(call);
+        }
 }
 
 void LogcatView::contextMenuEvent(QContextMenuEvent *event)
 {
     QMenu *menu = createStandardContextMenu();
     menu->addSeparator();
+    if (const Logcat::Entry *e = entryAt(event->pos()))
+        if (const QString call = callOf(*e); !call.isEmpty())
+            connect(menu->addAction(tr("Go to the Log Call (%1:%2)").arg(call.section(QLatin1Char('\n'), 0, 0).section(QLatin1Char('/'), -1),
+                                                                          call.section(QLatin1Char('\n'), 1))),
+                    &QAction::triggered, this, [this, call] { openLocation(call); });
     if (hasCrash()) {
         const qint64 seq = m_lastCrash;
         connect(menu->addAction(tr("Fix the Last Crash with QODE")), &QAction::triggered, this, [this, seq] { requestFix(seq); });

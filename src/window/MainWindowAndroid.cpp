@@ -6,6 +6,7 @@
 #include "android/AndroidEmulators.h"
 #include "android/AndroidProject.h"
 #include "android/AndroidRunner.h"
+#include "android/LogCalls.h"
 #include "android/Logcat.h"
 #include "android/LogcatPanel.h"
 #include "android/AndroidSdk.h"
@@ -1114,6 +1115,26 @@ LogcatPanel *MainWindow::logcatPanel()
     m_logcatPanel->logcat()->setResolver(resolver);
     m_logcatPanel->runLog()->setResolver(resolver);
     m_logcatPanel->logcat()->setApp(m_androidAppId);
+    // Lines of the app link to the Log call that printed them: the project's calls, read again when files change.
+    m_logCalls = new LogCalls(this);
+    m_logcatPanel->logcat()->setCallFinder([this](const QString &tag, const QString &message) {
+        QString path;
+        int line = 0;
+        return m_logCalls->find(tag, message, &path, &line) ? path + QLatin1Char('\n') + QString::number(line) : QString();
+    });
+    connect(m_logCalls, &LogCalls::updated, m_logcatPanel->logcat(), &LogcatView::refreshLinks);
+    auto readCalls = [this] {
+        if (androidAvailable())
+            m_logCalls->rebuild(m_projectFiles->files());
+        else
+            m_logCalls->clear();
+    };
+    connect(m_projectFiles, &ProjectFiles::updated, m_logCalls, readCalls);
+    connect(m_editors, &EditorManager::documentSaved, m_logCalls, [this](Document *doc) {
+        if (androidAvailable())
+            m_logCalls->updateFile(doc->filePath(), doc->text());
+    });
+    readCalls();
     connect(m_logcatPanel, &LogcatPanel::closeRequested, this, &MainWindow::hideMedia);
     connect(m_logcatPanel, &LogcatPanel::clearDeviceRequested, m_logcat, &Logcat::clearOnDevice);
     connect(m_logcatPanel, &LogcatPanel::noticeLinkActivated, this, [this](const QString &target) {

@@ -59,6 +59,7 @@ class Logcat;
 class ComposePreviewPanel;
 class LayoutlibSetup;
 class LogcatPanel;
+class LogCalls;
 class ProblemScanner;
 class KtorPanel;
 class HttpPanel;
@@ -497,6 +498,7 @@ private:
     ProblemScanner *m_androidProblems = nullptr;
     Logcat *m_logcat = nullptr;
     LogcatPanel *m_logcatPanel = nullptr;
+    LogCalls *m_logCalls = nullptr; // the project's Log calls, for Logcat's links to them
     QAction *m_logcatAct = nullptr;
     QTimer *m_androidAppPoll = nullptr;
     QTimer *m_androidSdkPoll = nullptr; // while adb is missing: notices an SDK / Platform-Tools installed meanwhile

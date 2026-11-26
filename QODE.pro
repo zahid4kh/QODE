@@ -230,6 +230,7 @@ SOURCES += \
     src/android/AndroidEmulators.cpp \
     src/android/AndroidSdkDialog.cpp \
     src/android/AndroidSdkInstaller.cpp \
+    src/android/LogCalls.cpp \
     src/android/Logcat.cpp \
     src/android/LogcatQuery.cpp \
     src/android/LogcatPanel.cpp \
@@ -526,6 +527,7 @@ HEADERS += \
     src/android/AndroidEmulators.h \
     src/android/AndroidSdkDialog.h \
     src/android/AndroidSdkInstaller.h \
+    src/android/LogCalls.h \
     src/android/Logcat.h \
     src/android/LogcatQuery.h \
     src/android/LogcatPanel.h \

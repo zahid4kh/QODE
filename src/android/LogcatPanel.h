@@ -25,7 +25,8 @@ class SpringLogView;
 // and newer, and by their pids: from ActivityManager's "Start proc <pid>:<appId>" lines and from what MainWindow finds
 // with pidof), a minimum level and a query (LogcatQuery: words, tag:, message:, level:, package:, is:crash …). The
 // lines of one message (a stack trace) are one entry. Lines are coloured by level; a crash of the app (AndroidRuntime's
-// FATAL EXCEPTION) is bold with a "Fix with QODE" link, its stack frames in project code link to the source line, and
+// FATAL EXCEPTION) is bold with a "Fix with QODE" link, its stack frames in project code link to the source line, the
+// tag of an app line links to the project's Log call that printed it (also a double-click on the line), and
 // the app's ANR (ActivityManager's "ANR in <appId>") is shown with the app's lines. Keeps the last 50 000 entries;
 // paused, it keeps collecting without showing.
 class LogcatView : public QPlainTextEdit
@@ -33,10 +34,14 @@ class LogcatView : public QPlainTextEdit
     Q_OBJECT
 public:
     using Resolver = std::function<QString(const QString &pkgPath, const QString &fileName)>;
+    // The Log call that printed a line of the app: "path\nline", "" when not known.
+    using CallFinder = std::function<QString(const QString &tag, const QString &message)>;
 
     explicit LogcatView(QWidget *parent = nullptr);
 
     void setResolver(const Resolver &r) { m_resolver = r; }
+    void setCallFinder(const CallFinder &f) { m_callFinder = f; }
+    void refreshLinks(); // the project's Log calls changed
     void setApp(const QString &appId);    // forgets the pids and the uid of another app
     void addAppPid(int pid);
     void setAppUid(qint64 uid);           // -1: not known (an older device, the app not installed)
@@ -72,6 +77,7 @@ signals:
 protected:
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
 
 private:
@@ -88,6 +94,9 @@ private:
     void announce();               // crashes and ANRs whose lines are all in
     int indexOf(qint64 seq) const;
     void requestFix(qint64 seq);
+    QString callOf(const Logcat::Entry &e) const; // "path\nline" of the Log call that printed it
+    const Logcat::Entry *entryAt(const QPoint &pos) const;
+    void openLocation(const QString &href);
 
     QList<Logcat::Entry> m_all;
     QSet<int> m_pids;
@@ -100,6 +109,7 @@ private:
     int m_minLevel = 0;
     bool m_onlyApp = true, m_paused = false, m_tailShown = false;
     Resolver m_resolver;
+    CallFinder m_callFinder;
     QHash<QString, QString> m_resolved;
 };
 

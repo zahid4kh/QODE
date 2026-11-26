@@ -432,6 +432,9 @@ private:
     QString androidManifestFor(const QString &path, QSet<QString> *declared) const;
     QVector<LspDiagnostic> androidPermissionDiagnostics(const QString &path);
     QList<QPair<QString, std::function<void()>>> androidPermissionActions(Document *doc, CodeEditor *editor);
+    // Release builds (MainWindowAndroidRelease.cpp): New Keystore….
+    void newAndroidKeystore();
+    QAction *m_androidKeystoreAct = nullptr;
     AndroidLintState *m_lint = nullptr;
     QAction *m_androidLintAct = nullptr;
     QAction *m_androidLintBaselineAct = nullptr;

@@ -90,6 +90,9 @@ void MainWindow::createAndroidActions()
     m_androidLintBaselineAct = new QAction(tr("Create Android Lint Baseline…"), this);
     m_androidLintBaselineAct->setEnabled(false);
     m_androidLintBaselineAct->setToolTip(tr("Record today's lint findings in lint-baseline.xml so lint reports only new ones"));
+    m_androidKeystoreAct = new QAction(tr("New Keystore…"), this);
+    m_androidKeystoreAct->setToolTip(tr("Create the key that signs the app's release builds"));
+    connect(m_androidKeystoreAct, &QAction::triggered, this, &MainWindow::newAndroidKeystore);
 }
 
 void MainWindow::showAndroidSdk()

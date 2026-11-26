@@ -181,6 +181,7 @@ SOURCES += \
     src/window/MainWindowAndroidCheck.cpp \
     src/window/MainWindowAndroidLint.cpp \
     src/window/MainWindowAndroidPermissions.cpp \
+    src/window/MainWindowAndroidRelease.cpp \
     src/window/MainWindowAndroidRes.cpp \
     src/window/MainWindowResources.cpp \
     src/window/MainWindowResActions.cpp \
@@ -233,6 +234,8 @@ SOURCES += \
     src/android/AndroidSdkInstaller.cpp \
     src/android/LogCalls.cpp \
     src/android/PermissionCheck.cpp \
+    src/android/Keystore.cpp \
+    src/android/KeystoreDialog.cpp \
     src/android/QrCode.cpp \
     src/android/ScreenRecorder.cpp \
     src/android/WirelessDebugDialog.cpp \
@@ -536,6 +539,8 @@ HEADERS += \
     src/android/AndroidSdkInstaller.h \
     src/android/LogCalls.h \
     src/android/PermissionCheck.h \
+    src/android/Keystore.h \
+    src/android/KeystoreDialog.h \
     src/android/QrCode.h \
     src/android/ScreenRecorder.h \
     src/android/WirelessDebugDialog.h \

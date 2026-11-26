@@ -20,6 +20,18 @@ namespace ReleaseConfig {
 QList<ResourceXml::Edit> enableShrinking(const QString &text, bool kotlinDsl, const AndroidProject::BuildType *buildType,
                                          const QString &buildTypeName, bool newDsl, QString *error);
 
+// Signing kept in the build ("Save Signing in Build…"): the edits to the module's build file that add a "release"
+// signing config read from the project's keystore.properties (git-ignored), and that make `buildType` use it when that
+// file exists (a checkout without it, CI, still builds, unsigned). Empty with `error` set when the build file already
+// declares signingConfigs or has no android { } block.
+QList<ResourceXml::Edit> signingEdits(const QString &text, bool kotlinDsl, const AndroidProject::BuildType *buildType,
+                                      const QString &buildTypeName, QString *error);
+// keystore.properties' text: storeFile (with '/' separators), storePassword, keyAlias, keyPassword, escaped for
+// java.util.Properties (ISO-8859-1 with \uXXXX escapes).
+QString keystoreProperties(const QString &storeFile, const QString &storePassword, const QString &keyAlias, const QString &keyPassword);
+// What to append to .gitignore (`existing`, "" when there is none) so it ignores keystore.properties; "" when it does.
+QString gitignoreAddition(const QString &existing);
+
 // The offset of the '}' matching the '{' at `open` (strings and comments skipped); -1 when unbalanced.
 int closingBrace(const QString &text, int open);
 

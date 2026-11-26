@@ -35,6 +35,8 @@ public:
 signals:
     void enableShrinkingRequested(const QString &module, const QString &buildType);
     void addRulesRequested(const QString &module, const QStringList &rules, const QString &comment);
+    void saveSigningRequested(const QString &module, const QString &buildType, const QString &storeFile, const QString &storePassword,
+                              const QString &keyAlias, const QString &keyPassword);
     void openFileRequested(const QString &path);
     void showInFolderRequested(const QString &path);
 
@@ -60,7 +62,7 @@ private:
     QLabel *m_shrinkLabel, *m_status, *m_result;
     QPushButton *m_shrinkBtn, *m_buildBtn, *m_stopBtn, *m_logBtn;
     QWidget *m_resultBox;
-    QPushButton *m_openBtn, *m_folderBtn, *m_copyBtn, *m_rulesBtn, *m_usageBtn;
+    QPushButton *m_openBtn, *m_folderBtn, *m_copyBtn, *m_rulesBtn, *m_usageBtn, *m_saveSigningBtn;
     QPlainTextEdit *m_log;
     QTimer *m_aliasTimer;
     QStringList m_outputs, m_missingRules;

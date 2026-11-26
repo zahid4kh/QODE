@@ -443,6 +443,9 @@ private:
     // when the file has them afterwards.
     bool addAndroidKeepRules(const QString &module, const QStringList &rules, const QString &comment);
     void reapplyAndroidDiagnostics(); // open Kotlin / Java files: their QODE hints again
+    // Save Signing in Build…: keystore.properties (git-ignored, owner-only) and a signingConfigs block that reads it.
+    bool saveAndroidSigning(const QString &module, const QString &buildType, const QString &storeFile, const QString &storePassword,
+                            const QString &keyAlias, const QString &keyPassword);
     QAction *m_androidKeystoreAct = nullptr;
     QAction *m_androidSignedAct = nullptr;
     QPointer<QDialog> m_signedBuildDialog;

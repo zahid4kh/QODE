@@ -126,12 +126,21 @@ SignedBuildDialog::SignedBuildDialog(const QString &root, SignedBuild *build,
     m_usageBtn->setToolTip(tr("usage.txt: every class and member R8 removed"));
     m_openBtn = new QPushButton(tr("Open Mapping File"), m_resultBox);
     m_openBtn->setToolTip(tr("mapping.txt: the renamed names; keep it with the release to read its crash reports"));
+    m_saveSigningBtn = new QPushButton(tr("Save Signing in Build…"), m_resultBox);
+    m_saveSigningBtn->setToolTip(tr("Let every build of this build type sign with this key (the terminal, CI): keystore.properties "
+                                    "(git-ignored) and a signingConfigs block reading it"));
     m_rulesBtn = new QPushButton(m_resultBox);
     m_rulesBtn->setObjectName(QStringLiteral("primaryBtn"));
-    for (QPushButton *b : {m_folderBtn, m_copyBtn, m_usageBtn, m_openBtn, m_rulesBtn})
+    // Two rows: the file, then R8's files and the fixes (one row does not fit the dialog's width).
+    for (QPushButton *b : {m_folderBtn, m_copyBtn, m_saveSigningBtn})
         resultButtons->addWidget(b);
     resultButtons->addStretch();
     resultLayout->addLayout(resultButtons);
+    auto *r8Buttons = new QHBoxLayout;
+    for (QPushButton *b : {m_usageBtn, m_openBtn, m_rulesBtn})
+        r8Buttons->addWidget(b);
+    r8Buttons->addStretch();
+    resultLayout->addLayout(r8Buttons);
     m_resultBox->hide();
     layout->addWidget(m_resultBox);
 
@@ -235,6 +244,10 @@ SignedBuildDialog::SignedBuildDialog(const QString &root, SignedBuild *build,
     connect(m_openBtn, &QPushButton::clicked, this, [this] {
         const QString mapping = QFileInfo(m_usage).absolutePath() + QStringLiteral("/mapping.txt");
         emit openFileRequested(mapping);
+    });
+    connect(m_saveSigningBtn, &QPushButton::clicked, this, [this] {
+        const SignedBuild::Options &o = m_build->options();
+        emit saveSigningRequested(o.module, o.buildType, o.storeFile, o.storePassword, o.keyAlias, o.keyPassword);
     });
     connect(m_rulesBtn, &QPushButton::clicked, this, [this] {
         emit addRulesRequested(m_module->currentData().toString(), m_missingRules,
@@ -481,13 +494,13 @@ void SignedBuildDialog::onFinished(bool ok)
         m_copyBtn->hide();
         m_usageBtn->hide();
         m_openBtn->hide();
+        m_saveSigningBtn->hide();
         m_resultBox->setVisible(missing);
         return;
     }
-    QStringList files;
-    for (const QString &f : ReleaseConfig::outputs(dir, o.variant, m_apkDir(dir, o.variant), o.bundle))
-        if (QFileInfo(f).lastModified().toMSecsSinceEpoch() >= m_build->startedAt() - 2000)
-            files << f;
+    // Also an up-to-date file older than the build: the signing config is an input of the packaging task, so a file
+    // signed with another key would have been written again.
+    const QStringList files = ReleaseConfig::outputs(dir, o.variant, m_apkDir(dir, o.variant), o.bundle);
     m_outputs = files;
     QString html;
     if (files.isEmpty()) {
@@ -505,6 +518,8 @@ void SignedBuildDialog::onFinished(bool ok)
     m_copyBtn->setVisible(!files.isEmpty());
     m_usageBtn->setVisible(!r8.usage.isEmpty());
     m_openBtn->setVisible(!r8.mapping.isEmpty());
+    m_saveSigningBtn->setVisible(!files.isEmpty());
     m_resultBox->show();
+    adjustSize();
     setStatus(tr("Signed with the key %1.").arg(o.keyAlias.toHtmlEscaped()), 2);
 }

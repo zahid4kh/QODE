@@ -199,6 +199,149 @@ QList<ResourceXml::Edit> enableShrinking(const QString &t, bool kotlinDsl, const
     return out;
 }
 
+QList<ResourceXml::Edit> signingEdits(const QString &t, bool kotlinDsl, const AndroidProject::BuildType *bt, const QString &name,
+                                      QString *error)
+{
+    QList<ResourceXml::Edit> out;
+    const int androidEnd = AndroidProject::androidBlockEnd(t);
+    if (androidEnd < 0) {
+        if (error)
+            *error = QObject::tr("no android { } block");
+        return out;
+    }
+    if (blockOpen(t, QStringLiteral("signingConfigs"), 0, androidEnd) >= 0) {
+        if (error)
+            *error = QObject::tr("it already has a signingConfigs block: change that one by hand");
+        return out;
+    }
+    QStringList signing;
+    QStringList use;
+    if (kotlinDsl) {
+        signing = {QStringLiteral("signingConfigs {"),
+                   kUnit + QStringLiteral("create(\"release\") {"),
+                   kUnit + kUnit + QStringLiteral("// The key and its passwords come from keystore.properties (git-ignored), never from this file."),
+                   kUnit + kUnit + QStringLiteral("val keystoreFile = rootProject.file(\"keystore.properties\")"),
+                   kUnit + kUnit + QStringLiteral("if (keystoreFile.isFile) {"),
+                   kUnit + kUnit + kUnit + QStringLiteral("val props = Properties()"),
+                   kUnit + kUnit + kUnit + QStringLiteral("keystoreFile.inputStream().use { props.load(it) }"),
+                   kUnit + kUnit + kUnit + QStringLiteral("storeFile = file(props.getProperty(\"storeFile\"))"),
+                   kUnit + kUnit + kUnit + QStringLiteral("storePassword = props.getProperty(\"storePassword\")"),
+                   kUnit + kUnit + kUnit + QStringLiteral("keyAlias = props.getProperty(\"keyAlias\")"),
+                   kUnit + kUnit + kUnit + QStringLiteral("keyPassword = props.getProperty(\"keyPassword\")"),
+                   kUnit + kUnit + QStringLiteral("}"),
+                   kUnit + QStringLiteral("}"),
+                   QStringLiteral("}")};
+        use = {QStringLiteral("if (rootProject.file(\"keystore.properties\").isFile) {"),
+               kUnit + QStringLiteral("signingConfig = signingConfigs.getByName(\"release\")"), QStringLiteral("}")};
+    } else {
+        signing = {QStringLiteral("signingConfigs {"),
+                   kUnit + QStringLiteral("release {"),
+                   kUnit + kUnit + QStringLiteral("// The key and its passwords come from keystore.properties (git-ignored), never from this file."),
+                   kUnit + kUnit + QStringLiteral("def keystoreFile = rootProject.file('keystore.properties')"),
+                   kUnit + kUnit + QStringLiteral("if (keystoreFile.isFile()) {"),
+                   kUnit + kUnit + kUnit + QStringLiteral("def props = new Properties()"),
+                   kUnit + kUnit + kUnit + QStringLiteral("keystoreFile.withInputStream { props.load(it) }"),
+                   kUnit + kUnit + kUnit + QStringLiteral("storeFile file(props.getProperty('storeFile'))"),
+                   kUnit + kUnit + kUnit + QStringLiteral("storePassword props.getProperty('storePassword')"),
+                   kUnit + kUnit + kUnit + QStringLiteral("keyAlias props.getProperty('keyAlias')"),
+                   kUnit + kUnit + kUnit + QStringLiteral("keyPassword props.getProperty('keyPassword')"),
+                   kUnit + kUnit + QStringLiteral("}"),
+                   kUnit + QStringLiteral("}"),
+                   QStringLiteral("}")};
+        use = {QStringLiteral("if (rootProject.file('keystore.properties').isFile()) {"),
+               kUnit + QStringLiteral("signingConfig signingConfigs.release"), QStringLiteral("}")};
+    }
+    // Inside android { }, `java` is the Java extension, so java.util.Properties does not resolve there: import it.
+    if (kotlinDsl && !QRegularExpression(QStringLiteral(R"(^\s*import\s+java\.util\.(?:Properties|\*)\s*$)"), QRegularExpression::MultilineOption)
+                          .match(t)
+                          .hasMatch()) {
+        static const QRegularExpression imports(QStringLiteral(R"(^\s*import\s+\S+.*$)"), QRegularExpression::MultilineOption);
+        int after = -1;
+        auto it = imports.globalMatch(t);
+        while (it.hasNext())
+            after = int(it.next().capturedEnd());
+        if (after >= 0)
+            out << ResourceXml::Edit{after, 0, QStringLiteral("\nimport java.util.Properties")};
+        else
+            out << ResourceXml::Edit{0, 0, QStringLiteral("import java.util.Properties\n\n")};
+    }
+    const int types = blockOpen(t, QStringLiteral("buildTypes"), 0, androidEnd);
+    if (types < 0) {
+        // Neither block yet: both before android's '}'.
+        QStringList all = signing;
+        all << QString() << QStringLiteral("buildTypes {") << kUnit + name + QStringLiteral(" {");
+        for (const QString &l : use)
+            all << kUnit + kUnit + l;
+        all << kUnit + QStringLiteral("}") << QStringLiteral("}");
+        out << insertBeforeClose(t, androidEnd, all);
+        return out;
+    }
+    // signingConfigs goes right before buildTypes (Kotlin's getByName needs it declared first).
+    const int typesLine = lineStart(t, types);
+    const QString indent = indentAt(t, types);
+    QString block;
+    for (const QString &l : signing)
+        block += indent + l + QLatin1Char('\n');
+    out << ResourceXml::Edit{typesLine, 0, block + QLatin1Char('\n')};
+    if (bt && bt->bodyFrom >= 0 && bt->bodyTo > bt->bodyFrom && bt->bodyTo < t.size() && t.at(bt->bodyTo) == QLatin1Char('}')) {
+        out << insertBeforeClose(t, int(bt->bodyTo), use);
+    } else {
+        const int close = closingBrace(t, types);
+        QStringList b{kotlinDsl && name != QLatin1String("release") && name != QLatin1String("debug") ? QStringLiteral("create(\"%1\") {").arg(name)
+                                                                                                       : name + QStringLiteral(" {")};
+        for (const QString &l : use)
+            b << kUnit + l;
+        b << QStringLiteral("}");
+        if (close > types)
+            out << insertBeforeClose(t, close, b);
+    }
+    return out;
+}
+
+QString keystoreProperties(const QString &storeFile, const QString &storePassword, const QString &keyAlias, const QString &keyPassword)
+{
+    auto esc = [](const QString &v) {
+        QString o;
+        for (int i = 0; i < v.size(); ++i) {
+            const QChar c = v.at(i);
+            if (c == QLatin1Char('\\'))
+                o += QStringLiteral("\\\\");
+            else if (c == QLatin1Char('\n'))
+                o += QStringLiteral("\\n");
+            else if (c == QLatin1Char('\r'))
+                o += QStringLiteral("\\r");
+            else if (c == QLatin1Char('\t'))
+                o += QStringLiteral("\\t");
+            else if (i == 0 && c == QLatin1Char(' '))
+                o += QStringLiteral("\\ ");
+            else if (c.unicode() > 0x7e || c.unicode() < 0x20)
+                o += QStringLiteral("\\u%1").arg(uint(c.unicode()), 4, 16, QLatin1Char('0'));
+            else
+                o += c;
+        }
+        return o;
+    };
+    return QStringLiteral("# The release signing key (QODE: Save Signing in Build). Keep this file out of version control.\n")
+           + QStringLiteral("storeFile=") + esc(QDir::fromNativeSeparators(storeFile)) + QLatin1Char('\n')
+           + QStringLiteral("storePassword=") + esc(storePassword) + QLatin1Char('\n')
+           + QStringLiteral("keyAlias=") + esc(keyAlias) + QLatin1Char('\n')
+           + QStringLiteral("keyPassword=") + esc(keyPassword) + QLatin1Char('\n');
+}
+
+QString gitignoreAddition(const QString &existing)
+{
+    for (const QString &l : existing.split(QLatin1Char('\n'))) {
+        const QString s = l.trimmed();
+        if (s == QLatin1String("keystore.properties") || s == QLatin1String("/keystore.properties") || s == QLatin1String("*.properties"))
+            return QString();
+    }
+    QString out;
+    if (!existing.isEmpty() && !existing.endsWith(QLatin1Char('\n')))
+        out += QLatin1Char('\n');
+    out += QStringLiteral("# The release signing key's passwords\nkeystore.properties\n");
+    return out;
+}
+
 QStringList outputs(const QString &moduleDir, const QString &variant, const QString &apkDir, bool bundle)
 {
     const QString dir = bundle ? moduleDir + QStringLiteral("/build/outputs/bundle/") + variant : apkDir;

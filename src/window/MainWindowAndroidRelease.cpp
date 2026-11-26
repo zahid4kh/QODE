@@ -16,6 +16,8 @@
 #include "terminal/ProblemScanner.h"
 
 #include <QDir>
+#include <QFile>
+#include <QSaveFile>
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QStatusBar>
@@ -85,6 +87,9 @@ void MainWindow::generateSignedBuild()
     });
     connect(dlg, &SignedBuildDialog::addRulesRequested, this,
             [this](const QString &module, const QStringList &rules, const QString &comment) { addAndroidKeepRules(module, rules, comment); });
+    connect(dlg, &SignedBuildDialog::saveSigningRequested, this,
+            [this](const QString &module, const QString &buildType, const QString &store, const QString &storePass, const QString &alias,
+                   const QString &keyPass) { saveAndroidSigning(module, buildType, store, storePass, alias, keyPass); });
     connect(dlg, &SignedBuildDialog::openFileRequested, this, [this](const QString &path) { m_editors->openFileAt(path, 1, 1); });
     connect(dlg, &SignedBuildDialog::showInFolderRequested, this, [](const QString &path) { FileManager::revealInFileManager(path); });
     m_signedBuildDialog = dlg;
@@ -172,5 +177,78 @@ bool MainWindow::addAndroidKeepRules(const QString &module, const QStringList &r
     }
     statusBar()->showMessage(tr("Added %n rule(s) to %1", nullptr, int(rules.size())).arg(rel), 8000);
     reapplyAndroidDiagnostics();
+    return true;
+}
+
+bool MainWindow::saveAndroidSigning(const QString &module, const QString &buildType, const QString &storeFile, const QString &storePassword,
+                                    const QString &keyAlias, const QString &keyPassword)
+{
+    const QString root = m_projects->root();
+    const AndroidProject p = AndroidProject::detect(root);
+    const AndroidProject::Module *m = moduleNamed(p, module);
+    if (!m)
+        return false;
+    const QString title = tr("Save Signing in Build");
+    const QString rel = QDir(root).relativeFilePath(m->buildFile);
+    if (Document *doc = m_editors->documentForPath(m->buildFile); doc && doc->isModified()) {
+        QMessageBox::warning(this, title, tr("%1 has unsaved changes. Save it first.").arg(rel));
+        return false;
+    }
+    const AndroidProject::BuildType *bt = nullptr;
+    for (const AndroidProject::BuildType &b : m->buildTypes)
+        if (b.name == buildType)
+            bt = &b;
+    QString error;
+    const QList<ResourceXml::Edit> edits =
+        ReleaseConfig::signingEdits(resourceText(m->buildFile), m->buildFile.endsWith(QLatin1String(".kts")), bt, buildType, &error);
+    if (edits.isEmpty()) {
+        QMessageBox::warning(this, title, tr("Could not change %1: %2").arg(rel, error));
+        return false;
+    }
+    const QString props = root + QStringLiteral("/keystore.properties");
+    const QString ignore = root + QStringLiteral("/.gitignore");
+    const QString ignoreText = QFileInfo::exists(ignore) ? resourceText(ignore) : QString();
+    const QString ignoreAdd = ReleaseConfig::gitignoreAddition(ignoreText);
+    QMessageBox box(QMessageBox::Question, title, tr("Sign every %1 build of %2 with the key %3?").arg(buildType, module, keyAlias),
+                    QMessageBox::NoButton, this);
+    QString info = tr("<ul><li><b>keystore.properties</b> in the project folder: the keystore's path, the alias and both passwords "
+                      "(readable only by you)%1.</li>"
+                      "<li><b>%2</b>: a signingConfigs block that reads that file, used by the %3 build type when the file is there "
+                      "(a checkout without it still builds, unsigned).</li>%4</ul>"
+                      "<p>Then <code>gradlew %5</code> in the terminal or on a build server signs the app too. Keep the keystore and "
+                      "this file out of version control.</p>")
+                       .arg(QFileInfo::exists(props) ? tr(", replacing the one there") : QString(), rel.toHtmlEscaped(), buildType.toHtmlEscaped(),
+                            ignoreAdd.isEmpty() ? QString() : tr("<li><b>.gitignore</b>: keystore.properties added.</li>"),
+                            AndroidProject::task(QStringLiteral("bundle"), buildType));
+    box.setTextFormat(Qt::RichText);
+    box.setInformativeText(info);
+    box.addButton(tr("Save"), QMessageBox::AcceptRole);
+    box.addButton(QMessageBox::Cancel);
+    if (box.exec() == QMessageBox::Cancel)
+        return false;
+    // The ignore line first, so the passwords are never in a folder git would pick up.
+    if (!ignoreAdd.isEmpty() && !applyResourceEdits(ignore, {ResourceXml::Edit{int(ignoreText.size()), 0, ignoreAdd}}, &error)) {
+        QMessageBox::warning(this, title, tr("Could not change .gitignore: %1").arg(error));
+        return false;
+    }
+    // Owner-only from the first byte: QSaveFile's temporary file gets the mode before anything is written.
+    QSaveFile out(props);
+    out.setDirectWriteFallback(false);
+    bool written = out.open(QIODevice::WriteOnly);
+    if (written) {
+        out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        out.write(ReleaseConfig::keystoreProperties(storeFile, storePassword, keyAlias, keyPassword).toLatin1());
+        written = out.commit();
+    }
+    if (!written) {
+        QMessageBox::warning(this, title, tr("Could not write keystore.properties: %1").arg(out.errorString()));
+        return false;
+    }
+    QFile::setPermissions(props, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    if (!applyResourceEdits(m->buildFile, edits, &error)) {
+        QMessageBox::warning(this, title, tr("Could not change %1: %2").arg(rel, error));
+        return false;
+    }
+    statusBar()->showMessage(tr("%1 builds now sign with %2 (keystore.properties)").arg(buildType, keyAlias), 10000);
     return true;
 }

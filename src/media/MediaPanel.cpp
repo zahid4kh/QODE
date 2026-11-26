@@ -1,4 +1,5 @@
 #include "MediaPanel.h"
+#include "media/GifExportDialog.h"
 #include "platform/Platform.h"
 
 #include "settings/Icons.h"
@@ -275,13 +276,33 @@ MediaPanel::MediaPanel(QWidget *parent)
     auto *copyBtn = new QPushButton(tr("Copy Path"), infoBody);
     auto *revealBtn = new QPushButton(tr("Show in Folder"), infoBody);
     auto *externalBtn = new QPushButton(tr("Open Externally"), infoBody);
+    m_gifBtn = new QPushButton(tr("Save as GIF…"), infoBody);
+    m_gifBtn->setToolTip(tr("Trim the video to an animated GIF"));
+    m_gifBtn->hide();
     auto *bl = new QHBoxLayout;
     bl->addWidget(copyBtn);
     bl->addWidget(revealBtn);
     bl->addWidget(externalBtn);
     bl->addStretch(1);
+#ifdef QODE_HAS_MULTIMEDIA
+    connect(m_gifBtn, &QPushButton::clicked, this, [this] {
+        if (!m_player || !isVideo(m_path))
+            return;
+        m_player->pause();
+        const QSize size = m_video->videoSink() ? m_video->videoSink()->videoSize() : QSize();
+        auto *dialog = new GifExportDialog(m_path, m_player->duration(), size, this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dialog, &GifExportDialog::saved, this, &MediaPanel::openMedia);
+        dialog->open();
+    });
+#endif
     il->addSpacing(6);
     il->addLayout(bl);
+    // Its own row: the panel is narrow and must not ask for width.
+    auto *gl = new QHBoxLayout;
+    gl->addWidget(m_gifBtn);
+    gl->addStretch(1);
+    il->addLayout(gl);
     il->addStretch(1);
     connect(&SettingsManager::instance(), &SettingsManager::themeChanged, this, &MediaPanel::refreshInfo);
     connect(copyBtn, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(m_path); });
@@ -360,6 +381,7 @@ void MediaPanel::clear()
     m_svgPreview = false;
     m_extra.clear();
     m_controls->hide();
+    m_gifBtn->hide();
     m_title->setText(tr("MEDIA"));
     refreshInfo();
 }
@@ -526,6 +548,7 @@ void MediaPanel::showVideo()
 #ifdef QODE_HAS_MULTIMEDIA
     ensurePlayer();
     m_controls->show();
+    m_gifBtn->show();
     m_seek->setRange(0, 0);
     m_seek->setValue(0);
     m_stack->setCurrentWidget(m_video);

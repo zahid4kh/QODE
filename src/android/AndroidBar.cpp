@@ -57,6 +57,10 @@ AndroidBar::AndroidBar(AndroidDevices *devices, AndroidEmulators *emulators, QWi
     m_live->setCheckable(true);
     m_stop = icon(QStringLiteral(":/new-icons/square.svg"), QString(), false);
     m_restart = icon(QStringLiteral(":/new-icons/rotate-ccw.svg"), tr("Restart the app on the device (the installed build, without building)"), false);
+    m_record = icon(QStringLiteral(":/new-icons/square.svg"), QString(), false);
+    m_record->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_record->hide();
+    connect(m_record, &QToolButton::clicked, this, &AndroidBar::recordStopRequested);
     m_state = new QLabel(this);
     m_state->setContentsMargins(4, 0, 4, 0);
     l->addWidget(m_state);
@@ -364,12 +368,37 @@ void AndroidBar::fillDeviceActions(const QString &serial)
     add(QStringLiteral(":/new-icons/terminal.svg"), tr("Open Shell in Terminal"), tr("adb shell on %1 in a new terminal tab").arg(name),
         DeviceAction::Shell);
     add(QStringLiteral(":/new-icons/refresh-cw.svg"), tr("Reboot"), tr("Restart %1").arg(name), DeviceAction::Reboot);
+    if (m_recordingSerial == serial) {
+        QAction *stop = m_deviceMenu->addAction(tr("Stop Recording"));
+        Icons::bind(stop, QStringLiteral(":/new-icons/square.svg"));
+        stop->setToolTip(tr("Finish the recording and open it in the media panel"));
+        connect(stop, &QAction::triggered, this, &AndroidBar::recordStopRequested);
+    } else {
+        QAction *rec = add(QStringLiteral(":/new-icons/video.svg"), tr("Record Screen"),
+                           tr("Record %1's screen (up to three minutes) and open the video in the media panel").arg(name), DeviceAction::RecordScreen);
+        rec->setEnabled(m_recordingSerial.isEmpty());
+    }
     if (d->emulator)
         add(QStringLiteral(":/new-icons/square.svg"), tr("Stop Emulator"), tr("Close the %1 emulator").arg(name), DeviceAction::StopEmulator);
     // Connected over Wi-Fi: "192.168.1.20:5555" (adb connect) or "adb-…._adb-tls-connect._tcp" (paired, found by mDNS).
     if (!d->emulator && (serial.contains(QLatin1Char(':')) || serial.contains(QLatin1String("._adb-tls-connect."))))
         add(QStringLiteral(":/new-icons/unplug.svg"), tr("Disconnect"), tr("End the Wi-Fi connection to %1 (it stays paired)").arg(name),
             DeviceAction::Disconnect);
+}
+
+void AndroidBar::setRecording(const QString &serial, const QString &elapsed, bool saving)
+{
+    m_recordingSerial = serial;
+    m_record->setVisible(!serial.isEmpty());
+    if (serial.isEmpty())
+        return;
+    const Theme t = Theme::byName(SettingsManager::instance().theme());
+    m_record->setIcon(Icons::tinted(QStringLiteral(":/new-icons/square.svg"), t.danger, t.textMuted));
+    m_record->setText(saving ? tr("Saving…") : elapsed);
+    m_record->setEnabled(!saving);
+    const AndroidDevices::Device *d = m_devices->find(serial);
+    m_record->setToolTip(saving ? tr("Copying the recording from the device")
+                                : tr("Recording the screen of %1: click to stop and open the video").arg(d ? d->label() : serial));
 }
 
 void AndroidBar::fillEmulatorMenu()

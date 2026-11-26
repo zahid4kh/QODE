@@ -22,13 +22,16 @@ class AndroidBar : public QWidget
 {
     Q_OBJECT
 public:
-    enum class DeviceAction { InstallApk, Uninstall, ClearData, Screenshot, Shell, Reboot, StopEmulator, Disconnect };
+    enum class DeviceAction { InstallApk, Uninstall, ClearData, Screenshot, Shell, Reboot, StopEmulator, Disconnect, RecordScreen };
 
     AndroidBar(AndroidDevices *devices, AndroidEmulators *emulators, QWidget *parent = nullptr);
 
     void setTargets(const QStringList &modules, const QString &module, const QStringList &variants, const QString &variant);
     void setDevice(const QString &serial); // the chosen one ("" = none chosen)
     void chooseDevice(const QString &serial) { emit deviceChosen(serial); } // as if picked in the menu
+    // A screen recording of `serial` runs ("" = none): the bar shows a stop button with `elapsed`; `saving` while the
+    // file is pulled.
+    void setRecording(const QString &serial, const QString &elapsed, bool saving);
     void setSdkFound(bool found);          // false: the device button says "No SDK" and its menu offers to set one up
     QString device() const { return m_serial; }
     void showDeviceMenu();
@@ -58,6 +61,7 @@ signals:
     void logcatRequested();
     void lintRequested();
     void wirelessRequested(); // Pair Devices Using Wi-Fi…
+    void recordStopRequested();
 
 private:
     void refresh();
@@ -71,11 +75,12 @@ private:
     AndroidDevices *m_devices;
     AndroidEmulators *m_emulators;
     QString m_serial, m_module, m_variant;
+    QString m_recordingSerial;
     QStringList m_modules, m_variants;
     std::function<QStringList()> m_outputs;
     bool m_appRunning = false, m_runActive = false;
     bool m_sdkFound = true;
-    QToolButton *m_moduleBtn, *m_variantBtn, *m_deviceBtn, *m_run, *m_debug, *m_live, *m_stop, *m_restart, *m_logcat, *m_lint, *m_outputsBtn;
+    QToolButton *m_moduleBtn, *m_variantBtn, *m_deviceBtn, *m_run, *m_debug, *m_live, *m_stop, *m_restart, *m_logcat, *m_lint, *m_outputsBtn, *m_record;
     QLabel *m_state;
     QMenu *m_moduleMenu, *m_variantMenu, *m_deviceMenu, *m_outputsMenu, *m_emulatorMenu;
 };

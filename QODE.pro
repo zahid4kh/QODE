@@ -232,6 +232,7 @@ SOURCES += \
     src/android/AndroidSdkInstaller.cpp \
     src/android/LogCalls.cpp \
     src/android/QrCode.cpp \
+    src/android/ScreenRecorder.cpp \
     src/android/WirelessDebugDialog.cpp \
     src/android/Logcat.cpp \
     src/android/LogcatQuery.cpp \
@@ -252,6 +253,8 @@ SOURCES += \
     src/debug/DebugWorker.cpp \
     src/debug/DebugSession.cpp \
     src/debug/DebugPanel.cpp \
+    src/media/GifExportDialog.cpp \
+    src/media/GifWriter.cpp \
     src/media/MediaPanel.cpp \
     src/explorer/ProjectExplorer.cpp \
     src/explorer/FileIcons.cpp \
@@ -531,6 +534,7 @@ HEADERS += \
     src/android/AndroidSdkInstaller.h \
     src/android/LogCalls.h \
     src/android/QrCode.h \
+    src/android/ScreenRecorder.h \
     src/android/WirelessDebugDialog.h \
     src/android/Logcat.h \
     src/android/LogcatQuery.h \
@@ -553,6 +557,8 @@ HEADERS += \
     src/debug/DebugWorker.h \
     src/debug/DebugSession.h \
     src/debug/DebugPanel.h \
+    src/media/GifExportDialog.h \
+    src/media/GifWriter.h \
     src/media/MediaPanel.h \
     src/explorer/ProjectExplorer.h \
     src/explorer/FileIcons.h \

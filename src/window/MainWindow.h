@@ -60,6 +60,7 @@ class ComposePreviewPanel;
 class LayoutlibSetup;
 class LogcatPanel;
 class LogCalls;
+class ScreenRecorder;
 class ProblemScanner;
 class KtorPanel;
 class HttpPanel;
@@ -490,6 +491,7 @@ private:
     void androidDeviceAction(int action, const QString &serial);
     void startAndroidEmulator(const QString &avd);
     void pairAndroidWireless(); // the device menu's Pair Devices Using Wi-Fi…
+    void recordAndroidScreen(const QString &serial, const QString &label);
     void takeAndroidScreenshot(const QString &serial, const QString &label);
     QString androidScreenshotFile(const QString &label) const;
     void pruneAndroidScreenshots();
@@ -500,6 +502,7 @@ private:
     Logcat *m_logcat = nullptr;
     LogcatPanel *m_logcatPanel = nullptr;
     LogCalls *m_logCalls = nullptr; // the project's Log calls, for Logcat's links to them
+    ScreenRecorder *m_screenRecorder = nullptr; // the device menu's Record Screen (created on first use)
     QAction *m_logcatAct = nullptr;
     QTimer *m_androidAppPoll = nullptr;
     QTimer *m_androidSdkPoll = nullptr; // while adb is missing: notices an SDK / Platform-Tools installed meanwhile

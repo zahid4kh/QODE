@@ -5,6 +5,7 @@
 #include "android/AndroidDevices.h"
 #include "android/AndroidEmulators.h"
 #include "android/AndroidRunner.h"
+#include "android/ScreenRecorder.h"
 #include "android/WirelessDebugDialog.h"
 #include "dialogs/FileDialogs.h"
 #include "jvm/JvmTools.h"
@@ -148,6 +149,9 @@ void MainWindow::androidDeviceAction(int actionValue, const QString &serial)
             statusBar()->showMessage(code == 0 ? tr("%1 is restarting").arg(label) : tr("Could not restart %1: %2").arg(label, lastLine(out)), 8000);
         });
         return;
+    case AndroidBar::DeviceAction::RecordScreen:
+        recordAndroidScreen(serial, label);
+        return;
     case AndroidBar::DeviceAction::Disconnect:
         AndroidDevices::run(this, adb, {QStringLiteral("disconnect"), serial}, [this, label](int code, const QString &out) {
             statusBar()->showMessage(code == 0 ? tr("Disconnected from %1").arg(label) : tr("Could not disconnect %1: %2").arg(label, lastLine(out)), 6000);
@@ -161,6 +165,46 @@ void MainWindow::androidDeviceAction(int actionValue, const QString &serial)
         });
         return;
     }
+}
+
+void MainWindow::recordAndroidScreen(const QString &serial, const QString &label)
+{
+    if (!m_screenRecorder) {
+        m_screenRecorder = new ScreenRecorder(this);
+        auto *tick = new QTimer(m_screenRecorder);
+        tick->setInterval(500);
+        auto show = [this, tick] {
+            ScreenRecorder *r = m_screenRecorder;
+            if (!r->isActive()) {
+                tick->stop();
+                m_androidBar->setRecording(QString(), QString(), false);
+                return;
+            }
+            const int secs = int(r->elapsedMs() / 1000);
+            m_androidBar->setRecording(r->serial(), QStringLiteral("%1:%2").arg(secs / 60).arg(secs % 60, 2, 10, QLatin1Char('0')), r->isStopping());
+        };
+        connect(tick, &QTimer::timeout, this, show);
+        connect(m_screenRecorder, &ScreenRecorder::stateChanged, this, [tick, show] {
+            if (!tick->isActive())
+                tick->start();
+            show();
+        });
+        connect(m_androidBar, &AndroidBar::recordStopRequested, m_screenRecorder, &ScreenRecorder::stop);
+        connect(m_screenRecorder, &ScreenRecorder::finished, this, [this](const QString &file, const QString &error) {
+            if (file.isEmpty()) {
+                statusBar()->showMessage(tr("No recording of %1: %2").arg(m_screenRecorder->label(), error), 10000);
+                return;
+            }
+            showMedia(file);
+            statusBar()->showMessage(tr("Screen recording of %1: Save as GIF… in the media panel trims it to an animated picture")
+                                         .arg(m_screenRecorder->label()),
+                                     10000);
+        });
+    }
+    if (m_screenRecorder->isActive())
+        return;
+    m_screenRecorder->start(m_androidDevices->adb(), serial, label);
+    statusBar()->showMessage(tr("Recording the screen of %1: the red button in the Android bar stops it (three minutes at most)").arg(label), 8000);
 }
 
 void MainWindow::pairAndroidWireless()

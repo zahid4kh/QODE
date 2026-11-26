@@ -5,6 +5,7 @@
 class QGridLayout;
 class QLabel;
 class QMovie;
+class QPushButton;
 class QSlider;
 class QSplitter;
 class QStackedWidget;
@@ -63,6 +64,7 @@ private:
     QLabel *m_message;
     QGridLayout *m_info;
     QWidget *m_controls;
+    QPushButton *m_gifBtn; // Save as GIF… (videos, with Qt Multimedia)
     QToolButton *m_playBtn;
     QToolButton *m_muteBtn;
     QSlider *m_seek;

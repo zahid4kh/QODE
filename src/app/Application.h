@@ -25,9 +25,10 @@ protected:
 private:
     void scaleWidget(QWidget *w, double fontRatio = 1.0);
     QString scaled(const QString &sheet) const;
-    static QString chevronFile(const QColor &color);
+    static QString chevronFile(const QColor &color, bool up = false);
     static QString fullStyleSheet(const Theme &t);
     static void fitWrappedText(QDialog *dialog);
+    static void roomyMargins(QDialog *dialog);
     static void roundComboPopup(QComboBox *box);
     double m_zoom = 1.0;
 };

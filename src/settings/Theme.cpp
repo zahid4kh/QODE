@@ -445,7 +445,7 @@ QColor Theme::gitColor(GitKind kind) const
     return editorFg;
 }
 
-QString Theme::dialogStyleSheet(const QString &chevronFile) const
+QString Theme::dialogStyleSheet(const QString &chevronFile, const QString &chevronUpFile) const
 {
     const QColor strong = dark ? accent.lighter(115) : accent.darker(110);
     const QString hover = QStringLiteral("rgba(%1, %2, %3, 30)").arg(accent.red()).arg(accent.green()).arg(accent.blue());
@@ -485,10 +485,17 @@ QDialog QHeaderView::section { background: transparent; color: %5; border: none;
 QDialog QHeaderView::section:vertical { border-bottom: none; border-right: 1px solid %2; padding: 0 6px; }
 QDialog QTableView QTableCornerButton::section { background: transparent; border: none; border-bottom: 1px solid %2; }
 QDialog QCheckBox, QDialog QRadioButton { spacing: 8px; }
+QDialogButtonBox { dialogbuttonbox-buttons-have-icons: 0; }
+QDialog QSpinBox, QDialog QDoubleSpinBox { padding-right: 26px; }
+QDialog QSpinBox::up-button, QDialog QDoubleSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 24px; border: none; border-top-right-radius: 8px; }
+QDialog QSpinBox::down-button, QDialog QDoubleSpinBox::down-button { subcontrol-origin: border; subcontrol-position: bottom right; width: 24px; border: none; border-bottom-right-radius: 8px; }
+QDialog QSpinBox::up-button:hover, QDialog QDoubleSpinBox::up-button:hover, QDialog QSpinBox::down-button:hover, QDialog QDoubleSpinBox::down-button:hover { background: %10; }
+QDialog QSpinBox::up-arrow, QDialog QDoubleSpinBox::up-arrow { image: url("%12"); width: 11px; height: 11px; }
+QDialog QSpinBox::down-arrow, QDialog QDoubleSpinBox::down-arrow { image: url("%9"); width: 11px; height: 11px; }
 )")
         .arg(panel.name(), border.name(), accent.name(), selection.name(), textMuted.name(), editorBg.name(), editorFg.name(), onAccent().name(),
              chevronFile)
-        .arg(hover, strong.name());
+        .arg(hover, strong.name(), chevronUpFile);
 }
 
 QString Theme::styleSheet() const

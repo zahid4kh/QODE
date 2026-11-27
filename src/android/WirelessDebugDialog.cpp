@@ -85,6 +85,7 @@ WirelessDebugDialog::WirelessDebugDialog(const QString &adb, QWidget *parent)
     setWindowTitle(tr("Pair Devices Using Wi-Fi"));
     const Theme t = Theme::byName(SettingsManager::instance().theme());
     const QString muted = QStringLiteral("color: %1;").arg(t.textMuted.name());
+    setMinimumWidth(660); // the instructions beside the QR code on lines of a readable length
     auto *layout = new QVBoxLayout(this);
     m_tabs = new QTabWidget(this);
     layout->addWidget(m_tabs);
@@ -92,10 +93,13 @@ WirelessDebugDialog::WirelessDebugDialog(const QString &adb, QWidget *parent)
     // QR code.
     auto *qrPage = new QWidget(m_tabs);
     auto *qrLayout = new QHBoxLayout(qrPage);
+    qrLayout->setContentsMargins(14, 14, 14, 14);
+    qrLayout->setSpacing(20); // the instructions away from the code
     m_qr = new QLabel(qrPage);
     m_qr->setFixedSize(220, 220);
     qrLayout->addWidget(m_qr, 0, Qt::AlignTop);
     auto *qrSide = new QVBoxLayout;
+    qrSide->setSpacing(10);
     qrSide->addWidget(note(tr("<p>On the phone (Android 11 or newer):</p>"
                               "<ol><li>Settings &gt; Developer options &gt; <b>Wireless debugging</b>: turn it on.</li>"
                               "<li>Tap <b>Pair device with QR code</b> and scan this code.</li></ol>"
@@ -116,6 +120,8 @@ WirelessDebugDialog::WirelessDebugDialog(const QString &adb, QWidget *parent)
     // Pairing code.
     auto *codePage = new QWidget(m_tabs);
     auto *codeLayout = new QVBoxLayout(codePage);
+    codeLayout->setContentsMargins(14, 14, 14, 14);
+    codeLayout->setSpacing(10);
     codeLayout->addWidget(note(tr("On the phone: Wireless debugging &gt; <b>Pair device with pairing code</b>. It shows an IP address "
                                   "and port and a six-digit code."),
                                codePage));
@@ -126,6 +132,8 @@ WirelessDebugDialog::WirelessDebugDialog(const QString &adb, QWidget *parent)
     m_pairingList->setMaximumHeight(90);
     codeLayout->addWidget(m_pairingList);
     auto *codeForm = new QFormLayout;
+    codeForm->setHorizontalSpacing(14);
+    codeForm->setVerticalSpacing(10);
     m_pairAddress = new QLineEdit(codePage);
     m_pairAddress->setPlaceholderText(QStringLiteral("192.168.1.20:37099"));
     m_pairCode = new QLineEdit(codePage);
@@ -156,6 +164,8 @@ WirelessDebugDialog::WirelessDebugDialog(const QString &adb, QWidget *parent)
     // Connect.
     auto *connectPage = new QWidget(m_tabs);
     auto *connectLayout = new QVBoxLayout(connectPage);
+    connectLayout->setContentsMargins(14, 14, 14, 14);
+    connectLayout->setSpacing(10);
     connectLayout->addWidget(note(tr("A phone paired before (the address under Wireless debugging &gt; IP address &amp; Port), or one "
                                      "switched to adb over the network with <code>adb tcpip 5555</code>."),
                                   connectPage));
@@ -166,6 +176,7 @@ WirelessDebugDialog::WirelessDebugDialog(const QString &adb, QWidget *parent)
     m_connectList->setMaximumHeight(90);
     connectLayout->addWidget(m_connectList);
     auto *connectForm = new QFormLayout;
+    connectForm->setHorizontalSpacing(14);
     m_connectAddress = new QLineEdit(connectPage);
     m_connectAddress->setPlaceholderText(QStringLiteral("192.168.1.20:5555"));
     connectForm->addRow(tr("IP address and port:"), m_connectAddress);
@@ -216,7 +227,7 @@ WirelessDebugDialog::WirelessDebugDialog(const QString &adb, QWidget *parent)
     connect(m_poll, &QTimer::timeout, this, &WirelessDebugDialog::poll);
     m_poll->start();
     poll();
-    resize(620, 380);
+    resize(700, 420);
 }
 
 void WirelessDebugDialog::newCode()

@@ -6,6 +6,9 @@
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
 
+#include <QPixmap>
+#include <QStyle>
+#include <QTransform>
 #include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QGridLayout>
@@ -203,8 +206,10 @@ bool Application::eventFilter(QObject *watched, QEvent *event)
         }
         if (auto *box = qobject_cast<QComboBox *>(w); box && qobject_cast<QDialog *>(w->window()))
             roundComboPopup(box);
-        if (qobject_cast<QDialog *>(w) && w->isWindow()) // before the layout sets its own minimum: see fitWrappedText
+        if (qobject_cast<QDialog *>(w) && w->isWindow()) { // before the layout sets its own minimum: see fitWrappedText
+            roomyMargins(static_cast<QDialog *>(w));
             w->setProperty("qodeMinHeight", w->minimumHeight());
+        }
         // A dialog's tree measures its rows when it is filled, in the constructor, before the dialog's rules
         // apply: its rows kept the old height (no min-height) until the next refill.
         if (auto *tree = qobject_cast<QTreeView *>(w); tree && qobject_cast<QDialog *>(w->window()))
@@ -217,14 +222,36 @@ bool Application::eventFilter(QObject *watched, QEvent *event)
     return QApplication::eventFilter(watched, event);
 }
 
+// A dialog whose layout kept the style's margins (about 9 px) had its buttons and text against the window's edges:
+// they get 18 / 16 px, and rows at least 10 px apart. Margins a dialog chose itself are kept.
+void Application::roomyMargins(QDialog *dialog)
+{
+    QLayout *l = dialog->layout();
+    if (!l || dialog->property("qodeRoomy").toBool())
+        return;
+    dialog->setProperty("qodeRoomy", true);
+    QStyle *style = dialog->style();
+    const QMargins m = l->contentsMargins();
+    if (m.left() != style->pixelMetric(QStyle::PM_LayoutLeftMargin, nullptr, dialog) ||
+        m.top() != style->pixelMetric(QStyle::PM_LayoutTopMargin, nullptr, dialog))
+        return;
+    l->setContentsMargins(18, 16, 18, 16);
+    if (l->spacing() >= 0 && l->spacing() < 10)
+        l->setSpacing(10);
+}
+
 // A style-sheet combo box loses its arrow: a recoloured chevron, as a file (a style sheet cannot recolour an SVG), in
 // QODE's cache.
-QString Application::chevronFile(const QColor &color)
+QString Application::chevronFile(const QColor &color, bool up)
 {
     const QString dir = AppPaths::cache(QStringLiteral("ui"));
-    const QString file = dir + QStringLiteral("/chevron-%1.png").arg(color.name().mid(1));
-    if (!QFileInfo::exists(file) && QDir().mkpath(dir))
-        Icons::pixmap(QStringLiteral(":/new-icons/chevron-down.svg"), color, 12, 2.0).save(file);
+    const QString file = dir + QStringLiteral("/chevron-%1%2.png").arg(up ? QStringLiteral("up-") : QString(), color.name().mid(1));
+    if (!QFileInfo::exists(file) && QDir().mkpath(dir)) {
+        QPixmap pm = Icons::pixmap(QStringLiteral(":/new-icons/chevron-down.svg"), color, 12, 2.0);
+        if (up)
+            pm = pm.transformed(QTransform().rotate(180));
+        pm.save(file);
+    }
     return file;
 }
 
@@ -271,7 +298,7 @@ void Application::fitWrappedText(QDialog *dialog)
 // The app-wide sheet plus the dialogs' rules; applyTheme and applyZoom must set the same one.
 QString Application::fullStyleSheet(const Theme &t)
 {
-    return t.styleSheet() + t.dialogStyleSheet(chevronFile(t.textMuted));
+    return t.styleSheet() + t.dialogStyleSheet(chevronFile(t.textMuted), chevronFile(t.textMuted, true));
 }
 
 void Application::applyTheme(const QString &name)

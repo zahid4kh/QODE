@@ -4,6 +4,8 @@
 #include "settings/Theme.h"
 
 #include <QDialog>
+#include <QFormLayout>
+#include <QLayout>
 
 namespace {
 
@@ -22,7 +24,7 @@ QPushButton#primaryBtn:hover { background: %6; border-color: %6; }
 QPushButton#primaryBtn:disabled { background: %1; color: %4; border-color: %2; font-weight: 400; }
 QListWidget { border-radius: 12px; padding: 6px; }
 QListWidget::item { border-radius: 8px; padding: 6px 8px; margin: 1px 0; }
-QSplitter::handle { background: transparent; }
+QSplitter, QSplitter::handle { background: transparent; }
 )")
                               .arg(t.panel.name(), t.border.name(), t.accent.name(), t.textMuted.name(), t.onAccent().name(), strong.name()));
 }
@@ -33,6 +35,18 @@ namespace ResourceDialogStyle {
 
 void apply(QDialog *dialog)
 {
+    // Room between the window's edges and its contents (the style's default, about 9 px, put buttons against the
+    // edge), and between the rows.
+    if (QLayout *l = dialog->layout()) {
+        l->setContentsMargins(18, 16, 18, 16);
+        if (l->spacing() < 12)
+            l->setSpacing(12);
+    }
+    // Labels a little away from their fields.
+    for (QFormLayout *form : dialog->findChildren<QFormLayout *>()) {
+        form->setHorizontalSpacing(qMax(form->horizontalSpacing(), 14));
+        form->setVerticalSpacing(qMax(form->verticalSpacing(), 10));
+    }
     applySheet(dialog);
     QObject::connect(&SettingsManager::instance(), &SettingsManager::themeChanged, dialog, [dialog] { applySheet(dialog); });
 }

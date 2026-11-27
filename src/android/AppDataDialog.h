@@ -6,6 +6,7 @@
 
 #include <memory>
 
+class ElidedLabel;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -45,6 +46,7 @@ private:
     void showDatabase(const QByteArray &db, const QByteArray &wal);
     void showTablePage();
     void showMessage(const QString &text);
+    void setFileHeader(const QString &path, qint64 size); // "" clears it
     void setStatus(const QString &text, int kind = 0); // 0 plain, 1 error, 2 success
     void setDirty(bool dirty);
     void prefCellChanged(int row, int column);
@@ -68,7 +70,8 @@ private:
     bool m_dirty = false, m_busy = false, m_filling = false;
     int m_generation = 0;
 
-    QLabel *m_subtitle, *m_fileLabel, *m_status;
+    QLabel *m_subtitle, *m_fileInfo, *m_status;
+    ElidedLabel *m_fileLabel;
     QPushButton *m_refreshBtn, *m_saveCopyBtn, *m_deleteBtn;
     QTreeWidget *m_tree;
     QStackedWidget *m_stack;

@@ -4,6 +4,7 @@
 #include "android/ResourceDialogStyle.h"
 #include "android/SqliteReader.h"
 #include "dialogs/FileDialogs.h"
+#include "window/ElidedLabel.h"
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
 
@@ -109,10 +110,12 @@ QString cellText(const QVariant &v, QString *tip)
 AppDataDialog::AppDataDialog(QWidget *parent) : QDialog(parent), m_followTimer(new QTimer(this))
 {
     setWindowTitle(tr("App Data"));
-    resize(1060, 680);
+    resize(1120, 720);
     auto *layout = new QVBoxLayout(this);
+    layout->setSpacing(14);
 
     auto *top = new QHBoxLayout;
+    top->setSpacing(12);
     auto *titles = new QVBoxLayout;
     auto *title = new QLabel(tr("App Data"), this);
     title->setObjectName(QStringLiteral("dialogTitle"));
@@ -134,22 +137,34 @@ AppDataDialog::AppDataDialog(QWidget *parent) : QDialog(parent), m_followTimer(n
     m_tree->header()->setStretchLastSection(false);
     m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    m_tree->setMinimumWidth(240);
+    m_tree->setMinimumWidth(260);
+    m_tree->setTextElideMode(Qt::ElideMiddle); // keeps the end of a long name (".xml", "-wal") visible
     split->addWidget(m_tree);
 
     auto *right = new QWidget(split);
     auto *rightLayout = new QVBoxLayout(right);
-    rightLayout->setContentsMargins(8, 0, 0, 0);
+    rightLayout->setContentsMargins(14, 6, 2, 2);
+    rightLayout->setSpacing(10);
+    // The file's path (elided, whole in the tooltip: a deep path must not widen the window) over its kind and size,
+    // beside the file's buttons.
     auto *fileBar = new QHBoxLayout;
-    m_fileLabel = new QLabel(right);
-    m_fileLabel->setTextFormat(Qt::RichText);
-    m_fileLabel->setWordWrap(true);
-    fileBar->addWidget(m_fileLabel, 1);
+    fileBar->setSpacing(8);
+    auto *fileText = new QVBoxLayout;
+    fileText->setSpacing(2);
+    m_fileLabel = new ElidedLabel(right);
+    QFont bold = m_fileLabel->font();
+    bold.setBold(true);
+    m_fileLabel->setFont(bold);
+    fileText->addWidget(m_fileLabel);
+    m_fileInfo = new QLabel(right);
+    m_fileInfo->setObjectName(QStringLiteral("mutedLabel"));
+    fileText->addWidget(m_fileInfo);
+    fileBar->addLayout(fileText, 1);
     m_saveCopyBtn = new QPushButton(tr("Save to Computer…"), right);
     m_deleteBtn = new QPushButton(tr("Delete…"), right);
     m_deleteBtn->setToolTip(tr("Delete the file on the device"));
-    fileBar->addWidget(m_saveCopyBtn);
-    fileBar->addWidget(m_deleteBtn);
+    fileBar->addWidget(m_saveCopyBtn, 0, Qt::AlignVCenter);
+    fileBar->addWidget(m_deleteBtn, 0, Qt::AlignVCenter);
     rightLayout->addLayout(fileBar);
 
     m_stack = new QStackedWidget(right);
@@ -163,6 +178,7 @@ AppDataDialog::AppDataDialog(QWidget *parent) : QDialog(parent), m_followTimer(n
     m_prefsPage = new QWidget(m_stack);
     auto *pl = new QVBoxLayout(m_prefsPage);
     pl->setContentsMargins(0, 0, 0, 0);
+    pl->setSpacing(10);
     m_prefsHint = new QLabel(m_prefsPage);
     m_prefsHint->setObjectName(QStringLiteral("mutedLabel"));
     m_prefsHint->setWordWrap(true);
@@ -177,6 +193,7 @@ AppDataDialog::AppDataDialog(QWidget *parent) : QDialog(parent), m_followTimer(n
     m_prefsTable->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::AnyKeyPressed);
     pl->addWidget(m_prefsTable, 1);
     auto *pb = new QHBoxLayout;
+    pb->setSpacing(8);
     m_addBtn = new QPushButton(tr("Add…"), m_prefsPage);
     m_removeBtn = new QPushButton(tr("Remove"), m_prefsPage);
     m_follow = new QCheckBox(tr("Follow the app's changes"), m_prefsPage);
@@ -199,7 +216,9 @@ AppDataDialog::AppDataDialog(QWidget *parent) : QDialog(parent), m_followTimer(n
     m_dbPage = new QWidget(m_stack);
     auto *dl = new QVBoxLayout(m_dbPage);
     dl->setContentsMargins(0, 0, 0, 0);
+    dl->setSpacing(10);
     auto *db = new QHBoxLayout;
+    db->setSpacing(8);
     m_tables = new QComboBox(m_dbPage);
     m_tables->setMinimumWidth(220);
     db->addWidget(new QLabel(tr("Table:"), m_dbPage));
@@ -241,10 +260,13 @@ AppDataDialog::AppDataDialog(QWidget *parent) : QDialog(parent), m_followTimer(n
     split->addWidget(right);
     split->setStretchFactor(0, 0);
     split->setStretchFactor(1, 1);
-    split->setSizes({300, 760});
+    split->setChildrenCollapsible(false);
+    split->setHandleWidth(6);
+    split->setSizes({370, 750});
     layout->addWidget(split, 1);
 
     auto *bottom = new QHBoxLayout;
+    bottom->setSpacing(12);
     m_status = new QLabel(this);
     m_status->setWordWrap(true);
     bottom->addWidget(m_status, 1);
@@ -362,7 +384,7 @@ void AppDataDialog::refresh()
             m_files.clear();
             m_tree->clear();
             m_current.clear();
-            m_fileLabel->clear();
+            setFileHeader(QString(), 0);
             m_saveCopyBtn->setEnabled(false);
             m_deleteBtn->setEnabled(false);
             showMessage(error);
@@ -413,14 +435,20 @@ void AppDataDialog::refresh()
                 openFile(m_current); // read again
         } else if (!m_current.isEmpty()) {
             m_current.clear();
-            m_fileLabel->clear();
+            setFileHeader(QString(), 0);
             showMessage(tr("The file is gone"));
         } else {
-            m_fileLabel->clear();
+            setFileHeader(QString(), 0);
             showMessage(tr("Pick a file: shared_prefs/ holds SharedPreferences, files/datastore/ DataStore files, databases/ the "
                            "SQLite and Room databases."));
         }
     });
+}
+
+void AppDataDialog::setFileHeader(const QString &path, qint64 size)
+{
+    m_fileLabel->setFullText(path);
+    m_fileInfo->setText(path.isEmpty() ? QString() : QStringLiteral("%1 · %2").arg(kindText(m_kind), BuildSize::sizeText(size)));
 }
 
 void AppDataDialog::openFile(const QString &path)
@@ -433,7 +461,7 @@ void AppDataDialog::openFile(const QString &path)
     m_kind = AppData::kindOf(path);
     m_saveCopyBtn->setEnabled(true);
     m_deleteBtn->setEnabled(true);
-    m_fileLabel->setText(QStringLiteral("<b>%1</b> · %2 · %3").arg(path.toHtmlEscaped(), kindText(m_kind), BuildSize::sizeText(f->size)));
+    setFileHeader(path, f->size);
     if (m_kind == AppData::Kind::DatabaseSidecar) {
         showMessage(tr("SQLite keeps the newest changes of a database in its -wal file until it copies them into the database: QODE reads "
                        "both together. Pick the database itself."));
@@ -712,7 +740,7 @@ void AppDataDialog::savePrefs()
             if ((*it)->data(0, kPathRole).toString() == path)
                 (*it)->setText(1, BuildSize::sizeText(data.size()));
         if (path == m_current)
-            m_fileLabel->setText(QStringLiteral("<b>%1</b> · %2 · %3").arg(path.toHtmlEscaped(), kindText(m_kind), BuildSize::sizeText(data.size())));
+            setFileHeader(path, data.size());
         setStatus(saved, 2);
     });
 }

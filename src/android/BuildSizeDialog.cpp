@@ -52,6 +52,7 @@ QTreeWidget *makeTree(QWidget *parent, const QString &first)
     t->setRootIsDecorated(false);
     t->setUniformRowHeights(true);
     t->setAlternatingRowColors(true);
+    t->setTextElideMode(Qt::ElideMiddle); // a cut library keeps its artifact's end: "com.google…mlkit-barcode-scanning"
     t->setHeaderLabels({first, QObject::tr("In file"), QObject::tr("Unpacked"), QObject::tr("Change"), QObject::tr("Details")});
     t->header()->setStretchLastSection(true);
     t->header()->setSectionResizeMode(Name, QHeaderView::Interactive);
@@ -327,6 +328,10 @@ void BuildSizeDialog::fill(QTreeWidget *tree, const QList<BuildSize::Row> &rows,
                 add(gone, -x.size, BuildSize::deltaText(-x.size), true);
             }
     tree->setSortingEnabled(true);
+    // The names as wide as they need (360 px at least), leaving the details 240 px.
+    const int others = tree->columnWidth(InFile) + tree->columnWidth(Unpacked) + (diff ? tree->columnWidth(Change) : 0);
+    const int room = tree->viewport()->width() - others - 240;
+    tree->setColumnWidth(Name, qMax(360, qMin(static_cast<QAbstractItemView *>(tree)->sizeHintForColumn(Name) + 16, room)));
 }
 
 void BuildSizeDialog::filterLibraries(const QString &text)

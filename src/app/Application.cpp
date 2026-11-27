@@ -211,10 +211,10 @@ bool Application::eventFilter(QObject *watched, QEvent *event)
             roomyMargins(static_cast<QDialog *>(w));
             w->setProperty("qodeMinHeight", w->minimumHeight());
         }
-        // A dialog's tree measures its rows when it is filled, in the constructor, before the dialog's rules
-        // apply: its rows kept the old height (no min-height) until the next refill.
-        if (auto *tree = qobject_cast<QTreeView *>(w); tree && qobject_cast<QDialog *>(w->window()))
-            QTimer::singleShot(0, tree, [tree] { tree->doItemsLayout(); });
+        // A dialog's tree or list measures its rows when it is filled, in the constructor, before the dialog's
+        // rules apply: its rows kept the old height (no min-height, no ::item padding) until the next refill.
+        if (auto *view = qobject_cast<QAbstractItemView *>(w); view && qobject_cast<QDialog *>(w->window()))
+            QTimer::singleShot(0, view, [view] { view->doItemsLayout(); });
         const bool clickable = qobject_cast<QAbstractButton *>(w) || qobject_cast<QTabBar *>(w) || qobject_cast<QComboBox *>(w) ||
                                qobject_cast<QMenuBar *>(w);
         if (clickable && !w->testAttribute(Qt::WA_SetCursor))

@@ -382,11 +382,22 @@ private:
             return ps ? QStringLiteral("$null = New-Item -ItemType Directory -Force -Path ") + dirs.join(QLatin1Char(','))
                       : dirs.join(QStringLiteral(" && "));
         }
+        // PowerShell runs a .bat / .cmd through cmd and quotes only arguments with spaces, so cmd splits
+        // platforms;android-37.0 at the ';' (also at ',' '=') and runs what follows a '&' or '|'. Double quotes
+        // inside the PowerShell string reach cmd (Windows PowerShell, and PowerShell 7's legacy rules for batch files).
+        const QString program = w.first().value.toLower();
+        const bool batch = ps && (program.endsWith(QLatin1String(".bat")) || program.endsWith(QLatin1String(".cmd")));
+        static const QString cmdSpecial = QStringLiteral(" \t;,=&|<>^()");
         QString out;
         for (int i = 0; i < w.size(); ++i) {
             QString word = w.at(i).value;
             if (i == 0 && !ps && word.contains(QLatin1Char('/')))
                 word = QDir::toNativeSeparators(word); // cmd: ./gradlew is the command '.' with a switch
+            bool cmdNeedsQuotes = false;
+            for (const QChar c : std::as_const(word))
+                cmdNeedsQuotes = cmdNeedsQuotes || cmdSpecial.contains(c);
+            if (batch && i > 0 && cmdNeedsQuotes && !word.contains(QLatin1Char('"')))
+                word = QLatin1Char('"') + word + QLatin1Char('"');
             const QString q = ps ? psQuote(word) : cmdQuote(word);
             if (i == 0 && ps && q.startsWith(QLatin1Char('\'')))
                 out += QStringLiteral("& "); // a quoted program is a string to PowerShell until it is called

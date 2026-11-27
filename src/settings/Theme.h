@@ -56,5 +56,7 @@ struct Theme {
     QString styleSheet() const;
     // Rules for widgets inside dialogs, added after styleSheet(): rounder, roomier fields, buttons and lists, a chevron
     // (`chevronFile`: a PNG, the style sheet cannot recolour an SVG) and a drop-down list that opens under the box.
-    QString dialogStyleSheet(const QString &chevronFile, const QString &chevronUpFile) const;
+    // Also QODE's own check box / radio button indicators, everywhere (`checkFile`: the tick, a PNG in onAccent()):
+    // the style's own were hard to see on dark backgrounds.
+    QString dialogStyleSheet(const QString &chevronFile, const QString &chevronUpFile, const QString &checkFile) const;
 };

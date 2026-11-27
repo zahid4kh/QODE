@@ -445,7 +445,7 @@ QColor Theme::gitColor(GitKind kind) const
     return editorFg;
 }
 
-QString Theme::dialogStyleSheet(const QString &chevronFile, const QString &chevronUpFile) const
+QString Theme::dialogStyleSheet(const QString &chevronFile, const QString &chevronUpFile, const QString &checkFile) const
 {
     const QColor strong = dark ? accent.lighter(115) : accent.darker(110);
     const QString hover = QStringLiteral("rgba(%1, %2, %3, 30)").arg(accent.red()).arg(accent.green()).arg(accent.blue());
@@ -492,10 +492,21 @@ QDialog QSpinBox::down-button, QDialog QDoubleSpinBox::down-button { subcontrol-
 QDialog QSpinBox::up-button:hover, QDialog QDoubleSpinBox::up-button:hover, QDialog QSpinBox::down-button:hover, QDialog QDoubleSpinBox::down-button:hover { background: %10; }
 QDialog QSpinBox::up-arrow, QDialog QDoubleSpinBox::up-arrow { image: url("%12"); width: 11px; height: 11px; }
 QDialog QSpinBox::down-arrow, QDialog QDoubleSpinBox::down-arrow { image: url("%9"); width: 11px; height: 11px; }
+QCheckBox::indicator, QRadioButton::indicator { width: 14px; height: 14px; border: 1px solid %5; background: %6; }
+QCheckBox::indicator { width: 12px; height: 12px; border-radius: 4px; padding: 1px; }
+QRadioButton::indicator { border-radius: 8px; }
+QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: %3; }
+QCheckBox::indicator:checked { background: %3; border-color: %3; image: url("%13"); }
+QCheckBox::indicator:checked:hover { background: %11; border-color: %11; }
+QCheckBox::indicator:indeterminate { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %6, stop:0.4 %6, stop:0.41 %3, stop:0.59 %3, stop:0.6 %6, stop:1 %6); }
+QRadioButton::indicator:checked { border-color: %3; background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 %3, stop:0.42 %3, stop:0.52 %6, stop:1 %6); }
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled { border-color: %2; background: %1; }
+QCheckBox::indicator:checked:disabled { background: %2; border-color: %2; }
+QRadioButton::indicator:checked:disabled { background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 %5, stop:0.42 %5, stop:0.52 %1, stop:1 %1); }
 )")
         .arg(panel.name(), border.name(), accent.name(), selection.name(), textMuted.name(), editorBg.name(), editorFg.name(), onAccent().name(),
              chevronFile)
-        .arg(hover, strong.name(), chevronUpFile);
+        .arg(hover, strong.name(), chevronUpFile, checkFile);
 }
 
 QString Theme::styleSheet() const

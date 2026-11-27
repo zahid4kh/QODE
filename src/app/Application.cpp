@@ -6,6 +6,7 @@
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
 
+#include <QPainter>
 #include <QPixmap>
 #include <QStyle>
 #include <QTransform>
@@ -255,6 +256,26 @@ QString Application::chevronFile(const QColor &color, bool up)
     return file;
 }
 
+// The tick of a checked check box, in the same cache.
+QString Application::checkFile(const QColor &color)
+{
+    const QString dir = AppPaths::cache(QStringLiteral("ui"));
+    const QString file = dir + QStringLiteral("/tick-%1.png").arg(color.name().mid(1));
+    if (!QFileInfo::exists(file) && QDir().mkpath(dir)) {
+        // Drawn rather than taken from check.svg: its 2 px stroke is a hairline at 12 px. Drawn at 24 px, the
+        // indicator scales it down by half.
+        QPixmap pm(24, 24);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(color, 3.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(QPolygonF({QPointF(5, 12.5), QPointF(10, 17.5), QPointF(19.5, 7)}));
+        p.end();
+        pm.save(file);
+    }
+    return file;
+}
+
 // A dialog's combo box: its drop-down list gets transparent window corners, so the style sheet's rounded border shows,
 // and a delegate that honours the ::item rules (the default one draws menu items and ignores them). A delegate the
 // code set itself is kept.
@@ -298,7 +319,7 @@ void Application::fitWrappedText(QDialog *dialog)
 // The app-wide sheet plus the dialogs' rules; applyTheme and applyZoom must set the same one.
 QString Application::fullStyleSheet(const Theme &t)
 {
-    return t.styleSheet() + t.dialogStyleSheet(chevronFile(t.textMuted), chevronFile(t.textMuted, true));
+    return t.styleSheet() + t.dialogStyleSheet(chevronFile(t.textMuted), chevronFile(t.textMuted, true), checkFile(t.onAccent()));
 }
 
 void Application::applyTheme(const QString &name)

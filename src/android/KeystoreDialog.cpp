@@ -184,7 +184,8 @@ void KeystoreDialog::create()
         setStatus(QString(), false);
         QMessageBox::information(
             this, tr("Keystore Created"),
-            tr("<p>Created <b>%1</b> with the key <b>%2</b>.</p>"
+            // The path on a line of its own: inside the sentence, Qt's line breaking split a Windows path after "C:".
+            tr("<p>Created the key <b>%2</b> in<br><b>%1</b></p>"
                "<p><b>Back up this file and its password now</b> (a password manager, a second drive). Without them you can "
                "never publish an update of the app, unless it uses Play App Signing, where this is only the upload key and "
                "Google can reset it.</p>")

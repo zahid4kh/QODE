@@ -1,6 +1,8 @@
 #include "window/MainWindow.h"
 
 #include "android/AndroidProject.h"
+#include "android/BuildSize.h"
+#include "android/BuildSizeDialog.h"
 #include "android/KeepRuleCheck.h"
 #include "android/KeystoreDialog.h"
 #include "android/ReleaseConfig.h"
@@ -12,6 +14,7 @@
 #include "editor/CodeEditor.h"
 #include "editor/Document.h"
 #include "editor/EditorManager.h"
+#include "dialogs/FileDialogs.h"
 #include "filesystem/FileManager.h"
 #include "gradle/GradleBuildView.h"
 #include "gradle/GradlePanel.h"
@@ -32,6 +35,8 @@
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QStatusBar>
+#include <QSet>
+#include <QThread>
 #include <QTimer>
 
 // Release builds of Android apps: the signing key (KeystoreDialog), the signed build (SignedBuildDialog, SignedBuild),
@@ -377,6 +382,8 @@ void MainWindow::generateSignedBuild()
                 m_androidCheckTimer->start(); // a save during the build
             if (ok && m_logcatPanel) // a new mapping.txt: crashes are decoded with it
                 m_logcatPanel->logcat()->setRetracer([this](const QString &message) { return androidRetrace(message); });
+            if (ok)
+                recordAndroidBuildSize();
         });
     }
     const QString root = m_projects->root();
@@ -393,6 +400,7 @@ void MainWindow::generateSignedBuild()
                    const QString &keyPass) { saveAndroidSigning(module, buildType, store, storePass, alias, keyPass); });
     connect(dlg, &SignedBuildDialog::openFileRequested, this, [this](const QString &path) { m_editors->openFileAt(path, 1, 1); });
     connect(dlg, &SignedBuildDialog::showInFolderRequested, this, [](const QString &path) { FileManager::revealInFileManager(path); });
+    connect(dlg, &SignedBuildDialog::sizeReportRequested, this, [this](const QString &path) { showAndroidBuildSize(path); });
     m_signedBuildDialog = dlg;
     dlg->show();
 }
@@ -552,4 +560,156 @@ bool MainWindow::saveAndroidSigning(const QString &module, const QString &buildT
     }
     statusBar()->showMessage(tr("%1 builds now sign with %2 (keystore.properties)").arg(buildType, keyAlias), 10000);
     return true;
+}
+
+// --- build size report ---------------------------------------------------------------------------------------------------
+
+BuildSize::Inputs MainWindow::androidSizeInputs(const QString &file) const
+{
+    BuildSize::Inputs in;
+    in.file = file;
+    in.gradleHome = qEnvironmentVariable("GRADLE_USER_HOME", QDir::homePath() + QStringLiteral("/.gradle"));
+    BuildSize::locate(file, &in.moduleDir, &in.variant);
+    if (m_projects->hasProject()) {
+        const AndroidProject p = AndroidProject::detect(m_projects->root());
+        for (const AndroidProject::Module &m : p.modules()) {
+            if (!m.namespace_.value.isEmpty())
+                in.ownPackages << m.namespace_.value;
+            if (!m.applicationId.value.isEmpty())
+                in.ownPackages << m.applicationId.value;
+        }
+        in.ownPackages.removeDuplicates();
+    }
+    return in;
+}
+
+QString MainWindow::androidSizeKey(const BuildSize::Inputs &in) const
+{
+    if (in.moduleDir.isEmpty() || in.variant.isEmpty())
+        return QString(); // a file from elsewhere: not compared with anything
+    const bool inProject = m_projects->hasProject() && (Platform::samePath(in.moduleDir, m_projects->root()) || Platform::isUnder(in.moduleDir, m_projects->root()));
+    const QString root = inProject ? m_projects->root() : in.moduleDir;
+    QString module = QDir(root).relativeFilePath(in.moduleDir);
+    if (module == QLatin1String("."))
+        module = QStringLiteral("root");
+    return BuildSize::storeKey(root, module, in.variant, in.file.endsWith(QLatin1String(".aab"), Qt::CaseInsensitive));
+}
+
+// The newest release APK / AAB of the app module (another build type when there is no release one).
+QString MainWindow::newestAndroidRelease() const
+{
+    if (!m_projects->hasProject())
+        return QString();
+    const AndroidProject p = AndroidProject::detect(m_projects->root());
+    QFileInfo best, bestRelease;
+    for (const AndroidProject::Module &m : p.modules()) {
+        if (!m.isApp())
+            continue;
+        QDirIterator it(m.dir + QStringLiteral("/build/outputs"), {QStringLiteral("*.apk"), QStringLiteral("*.aab")}, QDir::Files,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QFileInfo fi(it.next());
+            if (fi.absoluteFilePath().contains(QLatin1String("/baselineProfiles/")))
+                continue;
+            if (!best.exists() || fi.lastModified() > best.lastModified())
+                best = fi;
+            QString dir, variant;
+            if (BuildSize::locate(fi.absoluteFilePath(), &dir, &variant) && !variant.endsWith(QLatin1String("Debug"))
+                && variant != QLatin1String("debug") && (!bestRelease.exists() || fi.lastModified() > bestRelease.lastModified()))
+                bestRelease = fi;
+        }
+    }
+    return bestRelease.exists() ? bestRelease.absoluteFilePath() : best.exists() ? best.absoluteFilePath() : QString();
+}
+
+void MainWindow::showAndroidBuildSize(const QString &given)
+{
+    QString file = given.isEmpty() ? newestAndroidRelease() : given;
+    if (file.isEmpty()) {
+        file = FileDialogs::getOpenFileName(this, tr("Analyze APK / Bundle Size"), m_projects->hasProject() ? m_projects->root() : QDir::homePath(),
+                                            tr("Android packages (*.apk *.aab)"));
+        if (file.isEmpty())
+            return;
+    }
+    if (!m_buildSizeDialog) {
+        m_buildSizeDialog = new BuildSizeDialog([this](const QString &f) { return androidSizeInputs(f); },
+                                                [this](const BuildSize::Inputs &in) { return androidSizeKey(in); }, this);
+        m_buildSizeDialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(m_buildSizeDialog, &BuildSizeDialog::showInFolderRequested, this, [](const QString &path) { FileManager::revealInFileManager(path); });
+    }
+    m_buildSizeDialog->analyze(file);
+    m_buildSizeDialog->show();
+    m_buildSizeDialog->raise();
+    m_buildSizeDialog->activateWindow();
+}
+
+// After a signed build: its size is recorded (the next build is compared with it), and the signed build dialog says
+// how it changed.
+void MainWindow::recordAndroidBuildSize()
+{
+    if (!m_signedBuild)
+        return;
+    const SignedBuild::Options o = m_signedBuild->options();
+    const AndroidProject p = AndroidProject::detect(o.root);
+    const AndroidProject::Module *m = moduleNamed(p, o.module);
+    if (!m)
+        return;
+    const QStringList files = ReleaseConfig::outputs(m->dir, o.variant, androidApkDir(m->dir, o.variant), o.bundle);
+    if (files.isEmpty())
+        return;
+    const QString file = files.first();
+    const BuildSize::Inputs in = androidSizeInputs(file);
+    const QString key = androidSizeKey(in);
+    struct Result {
+        BuildSize::Report report, previous;
+    };
+    auto result = std::make_shared<Result>();
+    QThread *thread = QThread::create([result, in, key] {
+        result->report = BuildSize::analyze(in);
+        if (result->report.isValid() && !key.isEmpty())
+            result->previous = BuildSize::rememberAndPrevious(key, result->report);
+    });
+    connect(thread, &QThread::finished, this, [this, thread, result, file] {
+        thread->deleteLater();
+        const BuildSize::Report &r = result->report, &prev = result->previous;
+        auto *dlg = qobject_cast<SignedBuildDialog *>(m_signedBuildDialog.data());
+        if (!r.isValid() || !dlg)
+            return;
+        QString html;
+        if (prev.fileSize <= 0) {
+            html = tr("Size Report: the first build QODE measured of this variant; the next one is compared with it.");
+        } else {
+            const qint64 d = r.fileSize - prev.fileSize;
+            html = d == 0 ? tr("Same size as the previous build.") : tr("%1 since the previous build.").arg(BuildSize::deltaText(d));
+            // the library that moved most
+            QHash<QString, qint64> before;
+            for (const BuildSize::Row &x : prev.libraries)
+                before.insert(x.key, x.size);
+            // the library that moved most: grown, new or removed
+            QString topLabel, topNote;
+            qint64 topDelta = 0;
+            QSet<QString> now;
+            for (const BuildSize::Row &x : r.libraries) {
+                now.insert(x.key);
+                const qint64 dl = x.size - before.value(x.key);
+                if (qAbs(dl) > qAbs(topDelta)) {
+                    topLabel = x.label;
+                    topDelta = dl;
+                    topNote = before.contains(x.key) ? QString() : tr("new");
+                }
+            }
+            for (const BuildSize::Row &x : prev.libraries)
+                if (!now.contains(x.key) && x.size > qAbs(topDelta)) {
+                    topLabel = x.label;
+                    topDelta = -x.size;
+                    topNote = tr("removed");
+                }
+            if (!topLabel.isEmpty() && qAbs(topDelta) >= 10 * 1024)
+                html += QLatin1Char(' ') + tr("Most of it: %1 %2%3.")
+                                               .arg(topLabel.toHtmlEscaped(), BuildSize::deltaText(topDelta),
+                                                    topNote.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(topNote));
+        }
+        dlg->setSizeSummary(file, html);
+    });
+    thread->start();
 }

@@ -94,6 +94,11 @@ void MainWindow::createAndroidActions()
     m_androidSignedAct->setEnabled(false);
     m_androidSignedAct->setToolTip(tr("Build the app's release bundle (AAB) or APK signed with your key, without writing the key into the build"));
     connect(m_androidSignedAct, &QAction::triggered, this, &MainWindow::generateSignedBuild);
+    m_androidSizeAct = new QAction(tr("Analyze APK / Bundle Size…"), this);
+    m_androidSizeAct->setEnabled(false);
+    m_androidSizeAct->setToolTip(tr("What the app's newest release build is made of (code by library, resources, native libraries) and what "
+                                    "changed since the build before it"));
+    connect(m_androidSizeAct, &QAction::triggered, this, [this] { showAndroidBuildSize(); });
     m_androidKeystoreAct = new QAction(tr("New Keystore…"), this);
     m_androidKeystoreAct->setToolTip(tr("Create the key that signs the app's release builds"));
     connect(m_androidKeystoreAct, &QAction::triggered, this, &MainWindow::newAndroidKeystore);
@@ -470,6 +475,7 @@ void MainWindow::setupAndroidBar(QToolBar *tb)
         m_androidBar->setDevice(serial);
     });
     connect(m_androidBar, &AndroidBar::revealRequested, this, [](const QString &path) { FileManager::revealInFileManager(path); });
+    connect(m_androidBar, &AndroidBar::sizeReportRequested, this, [this](const QString &path) { showAndroidBuildSize(path); });
     connect(m_androidBar, &AndroidBar::sdkRequested, this, &MainWindow::showAndroidSdk);
     connect(m_androidBar, &AndroidBar::deviceActionRequested, this,
             [this](AndroidBar::DeviceAction action, const QString &serial) { androidDeviceAction(int(action), serial); });
@@ -644,6 +650,7 @@ void MainWindow::updateAndroidBar(const QString &root)
         m_androidLintAct->setEnabled(show);
         m_androidLintBaselineAct->setEnabled(show);
         m_androidSignedAct->setEnabled(show);
+        m_androidSizeAct->setEnabled(show);
     }
     if (!show && m_logcatPanel && rightPanelShows(m_logcatPanel))
         hideMedia();

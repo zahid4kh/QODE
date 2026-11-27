@@ -54,6 +54,7 @@ signals:
     void variantChosen(const QString &variant);
     void deviceChosen(const QString &serial);
     void revealRequested(const QString &path);
+    void sizeReportRequested(const QString &path); // an output's Size Report
     void sdkRequested();
     void liveToggled(bool on);
     void deviceActionRequested(AndroidBar::DeviceAction action, const QString &serial);

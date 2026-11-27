@@ -63,6 +63,10 @@ class LogCalls;
 class ScreenRecorder;
 class ProblemScanner;
 class SignedBuild;
+namespace BuildSize {
+struct Inputs;
+}
+class BuildSizeDialog;
 class KtorPanel;
 class HttpPanel;
 struct HttpResult;
@@ -463,6 +467,15 @@ private:
                             const QString &keyAlias, const QString &keyPassword);
     QAction *m_androidKeystoreAct = nullptr;
     QAction *m_androidSignedAct = nullptr;
+    // Build size report (MainWindowAndroidRelease.cpp, android/BuildSize): an APK / AAB by category and library, with
+    // the changes since the previous build; recorded after each signed build.
+    void showAndroidBuildSize(const QString &file = QString());
+    void recordAndroidBuildSize();
+    QString newestAndroidRelease() const;
+    BuildSize::Inputs androidSizeInputs(const QString &file) const;
+    QString androidSizeKey(const BuildSize::Inputs &inputs) const;
+    QAction *m_androidSizeAct = nullptr;
+    QPointer<BuildSizeDialog> m_buildSizeDialog;
     QPointer<QDialog> m_signedBuildDialog;
     SignedBuild *m_signedBuild = nullptr;
     ProblemScanner *m_signedProblems = nullptr;

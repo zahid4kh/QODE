@@ -1,4 +1,5 @@
 #include "JarSource.h"
+#include "filesystem/ZipReader.h"
 #include "platform/AppPaths.h"
 
 #include <QCryptographicHash>
@@ -24,9 +25,6 @@ QHash<QString, QString> &unpacked() // cached file -> jar URI
     return map;
 }
 
-quint16 u16(const QByteArray &b, int off) { return quint16(quint8(b[off])) | quint16(quint8(b[off + 1])) << 8; }
-quint32 u32(const QByteArray &b, int off) { return quint32(u16(b, off)) | quint32(u16(b, off + 2)) << 16; }
-
 // "jar:///a/b.jar!/p/X.kt" or "jar:file:///a/b.jar!/p/X.kt" -> jar file, entry name
 bool split(const QString &uri, QString *jar, QString *entry)
 {
@@ -49,120 +47,22 @@ bool split(const QString &uri, QString *jar, QString *entry)
     return !jar->isEmpty() && !entry->isEmpty();
 }
 
-// The central directory of an open zip/jar (no zip64, which source jars and AARs never need).
-bool centralDirectory(QFile &f, QByteArray *cd, QString *error)
-{
-    const QString jarPath = f.fileName();
-    const qint64 size = f.size();
-    const qint64 tail = qMin<qint64>(size, 22 + 65535);
-    f.seek(size - tail);
-    const QByteArray end = f.read(tail);
-    int eocd = -1;
-    for (int i = int(end.size()) - 22; i >= 0; --i)
-        if (u32(end, i) == 0x06054b50) {
-            eocd = i;
-            break;
-        }
-    if (eocd < 0) {
-        *error = QStringLiteral("Not a zip file: %1").arg(jarPath);
-        return false;
-    }
-    const quint32 cdSize = u32(end, eocd + 12), cdOffset = u32(end, eocd + 16);
-    if (cdOffset == 0xFFFFFFFFu || cdSize == 0xFFFFFFFFu) {
-        *error = QStringLiteral("zip64 archives are not supported");
-        return false;
-    }
-    f.seek(cdOffset);
-    *cd = f.read(cdSize);
-    return true;
-}
-
 // Name, CRC-32 and uncompressed size of every entry of a zip/jar.
-struct ZipEntry {
-    QString name;
-    quint32 crc = 0;
-    quint32 size = 0;
-};
+using ZipEntry = ZipReader::Entry;
 
 bool listEntries(const QString &jarPath, QVector<ZipEntry> *out)
 {
-    QFile f(jarPath);
-    QByteArray cd;
-    QString ignored;
-    if (!f.open(QIODevice::ReadOnly) || !centralDirectory(f, &cd, &ignored))
+    QList<ZipEntry> list;
+    if (!ZipReader::list(jarPath, &list))
         return false;
-    int p = 0;
-    while (p + 46 <= cd.size() && u32(cd, p) == 0x02014b50) {
-        const quint16 nameLen = u16(cd, p + 28), extraLen = u16(cd, p + 30), commentLen = u16(cd, p + 32);
-        if (p + 46 + nameLen > cd.size())
-            break;
-        out->append({QString::fromUtf8(cd.constData() + p + 46, nameLen), u32(cd, p + 16), u32(cd, p + 24)});
-        p += 46 + nameLen + extraLen + commentLen;
-    }
+    *out = list;
     return true;
 }
 
 // Reads one entry out of a zip/jar (stored or deflated).
 bool readEntry(const QString &jarPath, const QString &entry, QByteArray *out, QString *error)
 {
-    QFile f(jarPath);
-    if (!f.open(QIODevice::ReadOnly)) {
-        *error = QStringLiteral("Cannot open %1").arg(jarPath);
-        return false;
-    }
-    QByteArray cd;
-    if (!centralDirectory(f, &cd, error))
-        return false;
-    const QByteArray wanted = entry.toUtf8();
-    int p = 0;
-    while (p + 46 <= cd.size() && u32(cd, p) == 0x02014b50) {
-        const quint16 method = u16(cd, p + 10);
-        const quint32 compSize = u32(cd, p + 20), rawSize = u32(cd, p + 24);
-        const quint16 nameLen = u16(cd, p + 28), extraLen = u16(cd, p + 30), commentLen = u16(cd, p + 32);
-        const quint32 local = u32(cd, p + 42);
-        if (QByteArray::fromRawData(cd.constData() + p + 46, nameLen) == wanted) {
-            if (rawSize > 64u * 1024 * 1024) {
-                *error = QStringLiteral("Entry is too large");
-                return false;
-            }
-            f.seek(local);
-            const QByteArray lh = f.read(30);
-            if (lh.size() < 30 || u32(lh, 0) != 0x04034b50) {
-                *error = QStringLiteral("Corrupt zip entry");
-                return false;
-            }
-            f.seek(qint64(local) + 30 + u16(lh, 26) + u16(lh, 28));
-            const QByteArray data = f.read(compSize);
-            if (method == 0) {
-                *out = data;
-                return true;
-            }
-            if (method != 8) {
-                *error = QStringLiteral("Unsupported compression method");
-                return false;
-            }
-            out->resize(int(rawSize));
-            z_stream z{};
-            if (inflateInit2(&z, -MAX_WBITS) != Z_OK) {
-                *error = QStringLiteral("zlib failure");
-                return false;
-            }
-            z.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(data.constData()));
-            z.avail_in = uInt(data.size());
-            z.next_out = reinterpret_cast<Bytef *>(out->data());
-            z.avail_out = uInt(out->size());
-            const int rc = inflate(&z, Z_FINISH);
-            inflateEnd(&z);
-            if (rc != Z_STREAM_END) {
-                *error = QStringLiteral("Corrupt zip entry");
-                return false;
-            }
-            return true;
-        }
-        p += 46 + nameLen + extraLen + commentLen;
-    }
-    *error = QStringLiteral("%1 is not in %2").arg(entry, QFileInfo(jarPath).fileName());
-    return false;
+    return ZipReader::read(jarPath, entry, out, error, 64 * 1024 * 1024);
 }
 
 // Value of the SourceFile attribute of a class file (the .kt / .java it was compiled from), or "".

@@ -31,6 +31,8 @@ public:
 
     // The build files changed (R8 turned on): read the setup again.
     void refresh();
+    // The size of the signed `file` against the previous build (BuildSize), added to the result when it is shown.
+    void setSizeSummary(const QString &file, const QString &html);
 
 signals:
     void enableShrinkingRequested(const QString &module, const QString &buildType);
@@ -39,6 +41,7 @@ signals:
                               const QString &keyAlias, const QString &keyPassword);
     void openFileRequested(const QString &path);
     void showInFolderRequested(const QString &path);
+    void sizeReportRequested(const QString &path);
 
 private:
     void fillVariants();
@@ -62,7 +65,8 @@ private:
     QLabel *m_shrinkLabel, *m_status, *m_result;
     QPushButton *m_shrinkBtn, *m_buildBtn, *m_stopBtn, *m_logBtn;
     QWidget *m_resultBox;
-    QPushButton *m_openBtn, *m_folderBtn, *m_copyBtn, *m_rulesBtn, *m_usageBtn, *m_saveSigningBtn;
+    QPushButton *m_openBtn, *m_folderBtn, *m_copyBtn, *m_rulesBtn, *m_usageBtn, *m_saveSigningBtn, *m_sizeBtn;
+    QString m_resultHtml;
     QPlainTextEdit *m_log;
     QTimer *m_aliasTimer;
     QStringList m_outputs, m_missingRules;

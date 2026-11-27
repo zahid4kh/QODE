@@ -35,6 +35,10 @@ public:
     // can't be instantiated"; "" when the trace shows none of them. java.* / android.* / kotlin.* classes are skipped.
     static QString suggestedRule(const QString &decodedTrace);
 
+    // The source name of the class the build calls `obfuscated` ("a.b" → "com.app.data.User"); "" when the mapping does
+    // not list it (a class R8 kept under its name is listed with that name).
+    QString originalClass(const QString &obfuscated) const { return m_byObf.value(obfuscated).original; }
+
     QString path() const { return m_path; }
     // The mapping's id ("# pg_map_id: 4378b41"): R8 writes it into the frames of the build ("r8-map-id-4378b41…:18").
     QString mapId() const { return m_mapId; }

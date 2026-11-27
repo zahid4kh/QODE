@@ -461,6 +461,9 @@ void AndroidBar::fillOutputsMenu()
                                                      locale.toString(fi.lastModified(), QLocale::ShortFormat)));
         sub->setToolTipsVisible(true);
         sub->menuAction()->setToolTip(QDir::toNativeSeparators(f));
+        QAction *size = sub->addAction(tr("Size Report"));
+        size->setToolTip(tr("What the file is made of (code by library, resources, native libraries) and what changed since the previous build"));
+        connect(size, &QAction::triggered, this, [this, f] { emit sizeReportRequested(f); });
         connect(sub->addAction(tr("Show in File Manager")), &QAction::triggered, this, [this, f] { emit revealRequested(f); });
         connect(sub->addAction(tr("Copy Path")), &QAction::triggered, this, [f] { QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(f)); });
     }

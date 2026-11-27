@@ -131,13 +131,15 @@ SignedBuildDialog::SignedBuildDialog(const QString &root, SignedBuild *build,
                                     "(git-ignored) and a signingConfigs block reading it"));
     m_rulesBtn = new QPushButton(m_resultBox);
     m_rulesBtn->setObjectName(QStringLiteral("primaryBtn"));
+    m_sizeBtn = new QPushButton(tr("Size Report"), m_resultBox);
+    m_sizeBtn->setToolTip(tr("What the file is made of (code by library, resources, native libraries) and what changed since the previous build"));
     // Two rows: the file, then R8's files and the fixes (one row does not fit the dialog's width).
     for (QPushButton *b : {m_folderBtn, m_copyBtn, m_saveSigningBtn})
         resultButtons->addWidget(b);
     resultButtons->addStretch();
     resultLayout->addLayout(resultButtons);
     auto *r8Buttons = new QHBoxLayout;
-    for (QPushButton *b : {m_usageBtn, m_openBtn, m_rulesBtn})
+    for (QPushButton *b : {m_sizeBtn, m_usageBtn, m_openBtn, m_rulesBtn})
         r8Buttons->addWidget(b);
     r8Buttons->addStretch();
     resultLayout->addLayout(r8Buttons);
@@ -236,6 +238,10 @@ SignedBuildDialog::SignedBuildDialog(const QString &root, SignedBuild *build,
     connect(m_copyBtn, &QPushButton::clicked, this, [this] {
         if (!m_outputs.isEmpty())
             QApplication::clipboard()->setText(QDir::toNativeSeparators(m_outputs.first()));
+    });
+    connect(m_sizeBtn, &QPushButton::clicked, this, [this] {
+        if (!m_outputs.isEmpty())
+            emit sizeReportRequested(m_outputs.first());
     });
     connect(m_usageBtn, &QPushButton::clicked, this, [this] {
         if (!m_usage.isEmpty())
@@ -457,6 +463,7 @@ void SignedBuildDialog::start()
         Keystore::forget(o.storeFile);
     m_log->clear();
     m_resultBox->hide();
+    m_resultHtml.clear();
     m_outputs.clear();
     m_missingRules.clear();
     m_buildBtn->setEnabled(false);
@@ -495,6 +502,7 @@ void SignedBuildDialog::onFinished(bool ok)
         m_usageBtn->hide();
         m_openBtn->hide();
         m_saveSigningBtn->hide();
+        m_sizeBtn->hide();
         m_resultBox->setVisible(missing);
         return;
     }
@@ -513,7 +521,9 @@ void SignedBuildDialog::onFinished(bool ok)
     if (!r8.usage.isEmpty())
         html += QStringLiteral("<br>") + tr("R8 removed %1 unused classes and %2 fields and methods; keep mapping.txt with this release to read its crash reports.")
                                              .arg(QLocale().toString(r8.removedClasses), QLocale().toString(r8.removedMembers));
+    m_resultHtml = html;
     m_result->setText(html);
+    m_sizeBtn->setVisible(!files.isEmpty());
     m_folderBtn->setVisible(!files.isEmpty());
     m_copyBtn->setVisible(!files.isEmpty());
     m_usageBtn->setVisible(!r8.usage.isEmpty());
@@ -522,4 +532,11 @@ void SignedBuildDialog::onFinished(bool ok)
     m_resultBox->show();
     adjustSize();
     setStatus(tr("Signed with the key %1.").arg(o.keyAlias.toHtmlEscaped()), 2);
+}
+
+void SignedBuildDialog::setSizeSummary(const QString &file, const QString &html)
+{
+    if (m_outputs.isEmpty() || m_outputs.first() != file || m_resultHtml.isEmpty())
+        return;
+    m_result->setText(m_resultHtml + QStringLiteral("<br>") + html);
 }

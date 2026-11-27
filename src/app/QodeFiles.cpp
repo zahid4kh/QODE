@@ -127,10 +127,10 @@ QList<Item> created(bool sizes)
          onUnix ? tr("Language servers QODE downloaded (lsp/), local history, scratch files, web preview storage, QODE's skills for Claude Code (claude-code/)")
               : tr("Language servers QODE downloaded (lsp\\), local history, scratch files, web preview storage, QODE's skills for Claude Code "
                    "(claude-code\\), caches "
-                   "(cache\\: server indexes, library sources)"),
+                   "(cache\\: server indexes, library sources, Android build size reports)"),
          true, true});
     if (!Platform::isUnder(AppPaths::cache(), data)) // Windows keeps the cache inside the data folder
-        add({QStringLiteral("cache"), AppPaths::cache(), tr("Caches: language server indexes, library sources, build helpers"), true, true});
+        add({QStringLiteral("cache"), AppPaths::cache(), tr("Caches: language server indexes, library sources, build helpers, Android screenshots and build size reports"), true, true});
 
     // Kotlin's command link (~/.local/bin/kotlin-lsp, Windows kotlin-lsp.cmd), only when it is QODE's own.
     const QString link = LspInstaller::linkPath();

@@ -80,6 +80,7 @@ SOURCES += \
     src/filesystem/FileManager.cpp \
     src/filesystem/WatchGuard.cpp \
     src/filesystem/ZipExtract.cpp \
+    src/filesystem/ZipReader.cpp \
     src/project/ProjectFiles.cpp \
     src/project/ProjectManager.cpp \
     src/project/QmakeProject.cpp \
@@ -208,6 +209,9 @@ SOURCES += \
     src/android/AndroidProject.cpp \
     src/android/AndroidRunner.cpp \
     src/android/AndroidSdk.cpp \
+    src/android/BuildSize.cpp \
+    src/android/BuildSizeDialog.cpp \
+    src/android/DexSize.cpp \
     src/android/AndroidAppDebug.cpp \
     src/android/AndroidBar.cpp \
     src/android/AndroidCheck.cpp \
@@ -421,6 +425,7 @@ HEADERS += \
     src/filesystem/FileManager.h \
     src/filesystem/WatchGuard.h \
     src/filesystem/ZipExtract.h \
+    src/filesystem/ZipReader.h \
     src/project/Project.h \
     src/project/ProjectFiles.h \
     src/project/ProjectManager.h \
@@ -518,6 +523,9 @@ HEADERS += \
     src/android/AndroidProject.h \
     src/android/AndroidRunner.h \
     src/android/AndroidSdk.h \
+    src/android/BuildSize.h \
+    src/android/BuildSizeDialog.h \
+    src/android/DexSize.h \
     src/android/AndroidAppDebug.h \
     src/android/AndroidBar.h \
     src/android/AndroidCheck.h \

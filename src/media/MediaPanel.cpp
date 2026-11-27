@@ -305,7 +305,7 @@ MediaPanel::MediaPanel(QWidget *parent)
     il->addLayout(gl);
     il->addStretch(1);
     connect(&SettingsManager::instance(), &SettingsManager::themeChanged, this, &MediaPanel::refreshInfo);
-    connect(copyBtn, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(m_path); });
+    connect(copyBtn, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(QDir::toNativeSeparators(m_path)); });
     connect(revealBtn, &QPushButton::clicked, this, [this] {
         if (!m_path.isEmpty())
             QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(m_path).absolutePath()));
@@ -639,10 +639,11 @@ void MediaPanel::refreshInfo()
         addInfo(extra[i], extra[i + 1]);
     if (fi.exists())
         addInfo(tr("Modified"), QLocale().toString(fi.lastModified(), QLocale::LongFormat));
-    addInfo(tr("Path"), fi.absoluteFilePath(), true);
+    // Native separators: C:\x on Windows, as everywhere else in QODE.
+    addInfo(tr("Path"), QDir::toNativeSeparators(fi.absoluteFilePath()), true);
     if (!m_root.isEmpty() && Platform::isUnder(fi.absoluteFilePath(), m_root))
-        addInfo(tr("Relative path"), QDir(m_root).relativeFilePath(fi.absoluteFilePath()), true);
+        addInfo(tr("Relative path"), QDir::toNativeSeparators(QDir(m_root).relativeFilePath(fi.absoluteFilePath())), true);
     else
         addInfo(tr("Relative path"), tr("— (outside the project)"));
-    addInfo(tr("Folder"), fi.absolutePath(), true);
+    addInfo(tr("Folder"), QDir::toNativeSeparators(fi.absolutePath()), true);
 }

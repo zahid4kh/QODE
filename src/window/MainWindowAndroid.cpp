@@ -99,6 +99,11 @@ void MainWindow::createAndroidActions()
     m_androidSizeAct->setToolTip(tr("What the app's newest release build is made of (code by library, resources, native libraries) and what "
                                     "changed since the build before it"));
     connect(m_androidSizeAct, &QAction::triggered, this, [this] { showAndroidBuildSize(); });
+    m_androidAppDataAct = new QAction(tr("Inspect App Data…"), this);
+    m_androidAppDataAct->setEnabled(false);
+    m_androidAppDataAct->setToolTip(tr("Browse and edit the app's SharedPreferences, DataStore files and databases on the device (debug builds)"));
+    Icons::bind(m_androidAppDataAct, QStringLiteral(":/new-icons/table.svg"));
+    connect(m_androidAppDataAct, &QAction::triggered, this, [this] { showAndroidAppData(); });
     m_androidKeystoreAct = new QAction(tr("New Keystore…"), this);
     m_androidKeystoreAct->setToolTip(tr("Create the key that signs the app's release builds"));
     connect(m_androidKeystoreAct, &QAction::triggered, this, &MainWindow::newAndroidKeystore);
@@ -651,6 +656,7 @@ void MainWindow::updateAndroidBar(const QString &root)
         m_androidLintBaselineAct->setEnabled(show);
         m_androidSignedAct->setEnabled(show);
         m_androidSizeAct->setEnabled(show);
+        m_androidAppDataAct->setEnabled(show);
     }
     if (!show && m_logcatPanel && rightPanelShows(m_logcatPanel))
         hideMedia();

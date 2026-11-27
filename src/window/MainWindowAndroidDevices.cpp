@@ -5,6 +5,7 @@
 #include "android/AndroidDevices.h"
 #include "android/AndroidEmulators.h"
 #include "android/AndroidRunner.h"
+#include "android/AppDataDialog.h"
 #include "android/ScreenRecorder.h"
 #include "android/WirelessDebugDialog.h"
 #include "dialogs/FileDialogs.h"
@@ -133,6 +134,9 @@ void MainWindow::androidDeviceAction(int actionValue, const QString &serial)
                                 pollAndroidApp(); // pm clear also stops the app
                             });
         return;
+    case AndroidBar::DeviceAction::AppData:
+        showAndroidAppData(serial);
+        return;
     case AndroidBar::DeviceAction::Screenshot:
         takeAndroidScreenshot(serial, label);
         return;
@@ -165,6 +169,32 @@ void MainWindow::androidDeviceAction(int actionValue, const QString &serial)
         });
         return;
     }
+}
+
+void MainWindow::showAndroidAppData(const QString &chosen)
+{
+    const QString serial = chosen.isEmpty() ? androidDeviceSerial() : chosen;
+    const AndroidDevices::Device *d = serial.isEmpty() || !m_androidDevices ? nullptr : m_androidDevices->find(serial);
+    if (!d || !d->online()) {
+        statusBar()->showMessage(m_androidDevices && m_androidDevices->online().size() > 1
+                                     ? tr("Pick the device in the Android bar first")
+                                     : tr("No device: connect a phone or start an emulator, then Run the app's debug build"),
+                                 8000);
+        return;
+    }
+    if (m_androidAppId.isEmpty()) {
+        statusBar()->showMessage(tr("No application id found: set applicationId or namespace in the app's build file"), 8000);
+        return;
+    }
+    if (!m_appDataDialog) {
+        m_appDataDialog = new AppDataDialog(this);
+        m_appDataDialog->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    if (m_appDataDialog->serial() != serial || m_appDataDialog->appId() != m_androidAppId)
+        m_appDataDialog->setTarget(m_androidDevices->adb(), serial, d->label(), m_androidAppId);
+    m_appDataDialog->show();
+    m_appDataDialog->raise();
+    m_appDataDialog->activateWindow();
 }
 
 void MainWindow::recordAndroidScreen(const QString &serial, const QString &label)

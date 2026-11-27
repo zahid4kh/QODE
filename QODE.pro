@@ -209,9 +209,12 @@ SOURCES += \
     src/android/AndroidProject.cpp \
     src/android/AndroidRunner.cpp \
     src/android/AndroidSdk.cpp \
+    src/android/AppData.cpp \
+    src/android/AppDataDialog.cpp \
     src/android/BuildSize.cpp \
     src/android/BuildSizeDialog.cpp \
     src/android/DexSize.cpp \
+    src/android/SqliteReader.cpp \
     src/android/AndroidAppDebug.cpp \
     src/android/AndroidBar.cpp \
     src/android/AndroidCheck.cpp \
@@ -523,9 +526,12 @@ HEADERS += \
     src/android/AndroidProject.h \
     src/android/AndroidRunner.h \
     src/android/AndroidSdk.h \
+    src/android/AppData.h \
+    src/android/AppDataDialog.h \
     src/android/BuildSize.h \
     src/android/BuildSizeDialog.h \
     src/android/DexSize.h \
+    src/android/SqliteReader.h \
     src/android/AndroidAppDebug.h \
     src/android/AndroidBar.h \
     src/android/AndroidCheck.h \

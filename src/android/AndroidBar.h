@@ -22,7 +22,7 @@ class AndroidBar : public QWidget
 {
     Q_OBJECT
 public:
-    enum class DeviceAction { InstallApk, Uninstall, ClearData, Screenshot, Shell, Reboot, StopEmulator, Disconnect, RecordScreen };
+    enum class DeviceAction { InstallApk, Uninstall, ClearData, AppData, Screenshot, Shell, Reboot, StopEmulator, Disconnect, RecordScreen };
 
     AndroidBar(AndroidDevices *devices, AndroidEmulators *emulators, QWidget *parent = nullptr);
 

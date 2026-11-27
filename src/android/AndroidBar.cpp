@@ -363,6 +363,8 @@ void AndroidBar::fillDeviceActions(const QString &serial)
     add(QStringLiteral(":/new-icons/trash-2.svg"), tr("Uninstall the App"), tr("Remove the app and its data from %1").arg(name), DeviceAction::Uninstall);
     add(QStringLiteral(":/new-icons/circle-x.svg"), tr("Clear App Data"), tr("Delete the app's data and cache on %1, as a fresh install").arg(name),
         DeviceAction::ClearData);
+    add(QStringLiteral(":/new-icons/table.svg"), tr("App Data…"),
+        tr("Browse and edit the app's SharedPreferences, DataStore files and databases on %1 (debug builds)").arg(name), DeviceAction::AppData);
     add(QStringLiteral(":/new-icons/image.svg"), tr("Take Screenshot"), tr("A picture of %1's screen, opened in the media panel").arg(name),
         DeviceAction::Screenshot);
     add(QStringLiteral(":/new-icons/terminal.svg"), tr("Open Shell in Terminal"), tr("adb shell on %1 in a new terminal tab").arg(name),

@@ -66,6 +66,7 @@ class SignedBuild;
 namespace BuildSize {
 struct Inputs;
 }
+class AppDataDialog;
 class BuildSizeDialog;
 class KtorPanel;
 class HttpPanel;
@@ -476,6 +477,10 @@ private:
     QString androidSizeKey(const BuildSize::Inputs &inputs) const;
     QAction *m_androidSizeAct = nullptr;
     QPointer<BuildSizeDialog> m_buildSizeDialog;
+    // App Data (MainWindowAndroidDevices.cpp, android/AppDataDialog): the app's private files on a device through run-as.
+    void showAndroidAppData(const QString &serial = QString());
+    QAction *m_androidAppDataAct = nullptr;
+    QPointer<AppDataDialog> m_appDataDialog;
     QPointer<QDialog> m_signedBuildDialog;
     SignedBuild *m_signedBuild = nullptr;
     ProblemScanner *m_signedProblems = nullptr;

@@ -69,7 +69,10 @@ bool isManaged(const LspServerSpec &spec, const QString &path)
 {
     if (!spec.installable)
         return false;
-    const QString real = QFileInfo(path).canonicalFilePath();
+    // The installer's command link (~/.local/bin/kotlin-lsp) is found on PATH first. Unix: a symlink, which
+    // canonicalFilePath follows. Windows: a kotlin-lsp.cmd forwarding to the managed exe, which it does not.
+    const QString linked = Platform::commandLinkTarget(path);
+    const QString real = QFileInfo(linked.isEmpty() ? path : linked).canonicalFilePath();
     const QString root = QFileInfo(managedDir(spec.managedId)).canonicalFilePath();
     return !real.isEmpty() && !root.isEmpty() && Platform::isUnder(real, root);
 }

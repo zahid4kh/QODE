@@ -278,7 +278,9 @@ void AndroidSdkDialog::useAnotherSdk()
     }
     // QODE's setting reaches Gradle as ANDROID_HOME, which Gradle reads only when local.properties names no SDK.
     const QString pinned = AndroidSdk::localPropertiesSdk(m_root);
-    QMessageBox box(QMessageBox::Question, tr("Android SDK"), tr("Use %1 for…").arg(QDir::toNativeSeparators(dir)), QMessageBox::Cancel, this);
+    // Paths in these questions go on a line of their own: inside a sentence, Qt's line breaking split a Windows path
+    // after "C:".
+    QMessageBox box(QMessageBox::Question, tr("Android SDK"), tr("%1\n\nUse this SDK for…").arg(QDir::toNativeSeparators(dir)), QMessageBox::Cancel, this);
     QString info = tr("This project / All projects: kept in QODE's settings, nothing is written into the project. QODE hands the "
                       "SDK to Gradle as ANDROID_HOME (new terminals, Gradle tasks, language servers).");
     if (!m_root.isEmpty())
@@ -343,7 +345,7 @@ void AndroidSdkDialog::forgetChoice()
         return;
     const bool forProject = settings.androidSdkIsProjects();
     if (QMessageBox::question(this, tr("Android SDK"),
-                              (forProject ? tr("Stop using %1 for this project?") : tr("Stop using %1 for all projects?"))
+                              (forProject ? tr("Stop using this SDK for this project?\n\n%1") : tr("Stop using this SDK for all projects?\n\n%1"))
                                       .arg(QDir::toNativeSeparators(chosen))
                                   + QStringLiteral("\n\n")
                                   + tr("QODE then looks for an SDK as usual (local.properties, ANDROID_HOME, Android Studio's settings, "
@@ -360,7 +362,7 @@ void AndroidSdkDialog::setUpSdk()
     // Into the SDK that lacks sdkmanager, else the default folder (or one the user picks).
     QString target = m_sdk.isEmpty() ? AndroidSdkInstaller::defaultRoot() : m_sdk;
     QMessageBox box(QMessageBox::Question, tr("Download Command-line Tools"),
-                    tr("Download Google's Android SDK Command-line Tools into %1?")
+                    tr("Download Google's Android SDK Command-line Tools into this folder?\n\n%1")
                         .arg(QDir::toNativeSeparators(target + QStringLiteral("/cmdline-tools/latest"))),
                     QMessageBox::Cancel, this);
     box.setInformativeText(tr("About 180 MB from dl.google.com, checked against the SHA-1 Google publishes. Afterwards QODE runs "

@@ -100,7 +100,8 @@ NewProjectDialog::NewProjectDialog(const QString &defaultLocation, QWidget *pare
 
     m_name = new QLineEdit(this);
     m_name->setPlaceholderText(tr("MyProject"));
-    m_location = new QLineEdit(defaultLocation.isEmpty() ? QDir::homePath() : defaultLocation, this);
+    // Shown with native separators (D:\ on Windows, as typed there); location() hands Qt's '/' form back.
+    m_location = new QLineEdit(QDir::toNativeSeparators(defaultLocation.isEmpty() ? QDir::homePath() : defaultLocation), this);
     auto *browseBtn = new QPushButton(tr("Browse…"), this);
     browseBtn->setAutoDefault(false);
     auto *locRow = new QHBoxLayout;
@@ -203,7 +204,7 @@ void NewProjectDialog::applyStyle()
 }
 
 QString NewProjectDialog::projectName() const { return m_name->text().trimmed(); }
-QString NewProjectDialog::location() const { return m_location->text().trimmed(); }
+QString NewProjectDialog::location() const { return QDir::fromNativeSeparators(m_location->text().trimmed()); }
 bool NewProjectDialog::initGit() const { return m_git->isChecked(); }
 
 ProjectTemplates::Values NewProjectDialog::values() const
@@ -233,7 +234,7 @@ void NewProjectDialog::browse()
 {
     const QString dir = FileDialogs::getExistingDirectory(this, tr("Project Location"), location());
     if (!dir.isEmpty())
-        m_location->setText(dir);
+        m_location->setText(QDir::toNativeSeparators(dir));
 }
 
 void NewProjectDialog::templateChosen()

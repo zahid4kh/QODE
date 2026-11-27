@@ -92,7 +92,7 @@ void AndroidEmulators::start(const QString &avd)
 
 void AndroidEmulators::appeared(const QString &avd)
 {
-    if (m_starting.remove(avd) > 0)
+    if (m_starting.remove(avd))
         emit changed();
 }
 

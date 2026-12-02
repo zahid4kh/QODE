@@ -37,6 +37,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <aclapi.h>
+#include <io.h>
 #include <sddl.h>
 #include <shlobj.h>
 #include <tlhelp32.h>
@@ -412,29 +414,106 @@ qint64 Platform::msBeforeMain()
     return diff >= 0 ? diff / 10000 : -1;
 }
 
+namespace {
+
+// The process's TOKEN_USER (its SID at User.Sid) in `buf`; false when it could not be read.
+bool tokenUser(QByteArray &buf)
+{
+    HANDLE token = nullptr;
+    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token))
+        return false;
+    DWORD size = 0;
+    ::GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+    bool ok = false;
+    if (size > 0) {
+        buf = QByteArray(int(size), '\0');
+        ok = ::GetTokenInformation(token, TokenUser, buf.data(), size, &size);
+    }
+    ::CloseHandle(token);
+    return ok;
+}
+
+PSID userSid(QByteArray &buf)
+{
+    return reinterpret_cast<TOKEN_USER *>(buf.data())->User.Sid;
+}
+
+// A protected DACL (inherited entries dropped) with full access for the current user and SYSTEM, set on `handle` (opened
+// with WRITE_DAC) or, when it is null, on `path`.
+bool setOwnerOnlyDacl(HANDLE handle, const QString &path)
+{
+    QByteArray user;
+    if (!tokenUser(user))
+        return false;
+    BYTE system[SECURITY_MAX_SID_SIZE];
+    DWORD systemSize = sizeof system;
+    if (!::CreateWellKnownSid(WinLocalSystemSid, nullptr, system, &systemSize))
+        return false;
+    EXPLICIT_ACCESSW access[2] = {};
+    const PSID sids[2] = {userSid(user), PSID(system)};
+    for (int i = 0; i < 2; ++i) {
+        access[i].grfAccessPermissions = FILE_ALL_ACCESS;
+        access[i].grfAccessMode = SET_ACCESS;
+        access[i].grfInheritance = NO_INHERITANCE;
+        access[i].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        access[i].Trustee.TrusteeType = i == 0 ? TRUSTEE_IS_USER : TRUSTEE_IS_WELL_KNOWN_GROUP;
+        access[i].Trustee.ptstrName = static_cast<LPWSTR>(sids[i]);
+    }
+    PACL acl = nullptr;
+    if (::SetEntriesInAclW(2, access, nullptr, &acl) != ERROR_SUCCESS)
+        return false;
+    const SECURITY_INFORMATION what = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
+    DWORD err;
+    if (handle) {
+        err = ::SetSecurityInfo(handle, SE_FILE_OBJECT, what, nullptr, nullptr, acl, nullptr);
+    } else {
+        std::wstring native = QDir::toNativeSeparators(path).toStdWString();
+        err = ::SetNamedSecurityInfoW(native.data(), SE_FILE_OBJECT, what, nullptr, nullptr, acl, nullptr);
+    }
+    ::LocalFree(acl);
+    return err == ERROR_SUCCESS;
+}
+
+} // namespace
+
 QString Platform::userKey()
 {
     // The SID ("S-1-5-21-…") is unique per user and never changes, unlike the user name.
     QString key;
-    HANDLE token = nullptr;
-    if (::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token)) {
-        DWORD size = 0;
-        ::GetTokenInformation(token, TokenUser, nullptr, 0, &size);
-        if (size > 0) {
-            QByteArray buf(int(size), '\0');
-            if (::GetTokenInformation(token, TokenUser, buf.data(), size, &size)) {
-                LPWSTR sid = nullptr;
-                if (::ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER *>(buf.data())->User.Sid, &sid)) {
-                    key = QString::fromWCharArray(sid);
-                    ::LocalFree(sid);
-                }
-            }
+    QByteArray buf;
+    if (tokenUser(buf)) {
+        LPWSTR sid = nullptr;
+        if (::ConvertSidToStringSidW(userSid(buf), &sid)) {
+            key = QString::fromWCharArray(sid);
+            ::LocalFree(sid);
         }
-        ::CloseHandle(token);
     }
     if (key.isEmpty())
         key = qEnvironmentVariable("USERNAME", QStringLiteral("user"));
     return key;
+}
+
+bool Platform::makeOwnerOnly(QFileDevice &file)
+{
+    // Qt's handle is a CRT descriptor over the file's HANDLE, which has no WRITE_DAC: a second handle to the same file
+    // with only that right (share modes do not cover it, so QSaveFile's unshared temporary file allows it).
+    const int fd = file.handle();
+    if (fd < 0)
+        return false;
+    const HANDLE h = reinterpret_cast<HANDLE>(::_get_osfhandle(fd));
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    const HANDLE dac = ::ReOpenFile(h, WRITE_DAC | READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
+    if (dac == INVALID_HANDLE_VALUE)
+        return false;
+    const bool ok = setOwnerOnlyDacl(dac, QString());
+    ::CloseHandle(dac);
+    return ok;
+}
+
+bool Platform::makeOwnerOnly(const QString &path)
+{
+    return setOwnerOnlyDacl(nullptr, path);
 }
 
 bool Platform::replaceSymlink(const QString &, const QString &)

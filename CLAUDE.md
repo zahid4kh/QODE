@@ -69,6 +69,7 @@ Linux / Unix code is never deleted: Windows gets a second implementation (the `s
   - `Platform::extraBinDirs()`.
   - `Platform::hasExecBit()`.
   - `Platform::restartSelf()`.
+  - `Platform::makeOwnerOnly(file | path)`: files that hold secrets (never `setPermissions(ReadOwner | WriteOwner)`, which leaves Windows ACLs as they are).
   - `Platform::processCwd(pid)` / `Platform::shellInForeground(pid)` / `Platform::processAlive(pid)` (no `/proc` or `::kill` outside `src/platform/`), `Platform::terminalShells()`.
   - `Platform::exeSuffix/pythonCommand/bashProgram`: words for default run commands (Unix: "", python3, bash).
   - `Platform::qmakeCandidates/qmakeScopes/qmakeRunCommand`: qmake projects (Windows: Qt installer kits, a Run `.bat` with vcvars64 / MinGW).

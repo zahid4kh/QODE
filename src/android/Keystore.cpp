@@ -187,11 +187,11 @@ bool writeRemembered(const QJsonObject &all)
     f.setDirectWriteFallback(false);
     if (!f.open(QIODevice::WriteOnly))
         return false;
-    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    Platform::makeOwnerOnly(f);
     f.write(QJsonDocument(all).toJson(QJsonDocument::Indented));
     if (!f.commit())
         return false;
-    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    Platform::makeOwnerOnly(path);
     return true;
 }
 

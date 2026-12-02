@@ -131,6 +131,16 @@ QString Platform::userKey()
     return QString::number(::getuid());
 }
 
+bool Platform::makeOwnerOnly(QFileDevice &file)
+{
+    return file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+bool Platform::makeOwnerOnly(const QString &path)
+{
+    return QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
 bool Platform::replaceSymlink(const QString &target, const QString &link)
 {
     const QString tmp = link + QStringLiteral(".new");

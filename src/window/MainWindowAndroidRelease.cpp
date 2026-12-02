@@ -545,7 +545,7 @@ bool MainWindow::saveAndroidSigning(const QString &module, const QString &buildT
     out.setDirectWriteFallback(false);
     bool written = out.open(QIODevice::WriteOnly);
     if (written) {
-        out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        Platform::makeOwnerOnly(out);
         out.write(ReleaseConfig::keystoreProperties(storeFile, storePassword, keyAlias, keyPassword).toLatin1());
         written = out.commit();
     }
@@ -553,7 +553,7 @@ bool MainWindow::saveAndroidSigning(const QString &module, const QString &buildT
         QMessageBox::warning(this, title, tr("Could not write keystore.properties: %1").arg(out.errorString()));
         return false;
     }
-    QFile::setPermissions(props, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    Platform::makeOwnerOnly(props);
     if (!applyResourceEdits(m->buildFile, edits, &error)) {
         QMessageBox::warning(this, title, tr("Could not change %1: %2").arg(rel, error));
         return false;

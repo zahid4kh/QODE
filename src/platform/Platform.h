@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <QVariant>
 
+class QFileDevice;
 class QFileInfo;
 class QProcess;
 
@@ -81,6 +82,15 @@ qint64 msBeforeMain();
 // Identifies the current OS user in names shared by every user of the machine (local socket / named pipe names).
 // Unix: the numeric uid. Windows: the user's SID.
 QString userKey();
+
+// Makes a file that holds a secret (API key, passwords) readable and writable by the current user only; true when done.
+// Unix: mode 0600. Windows: Qt's permission bits do not touch ACLs, so the file would keep its folder's inherited
+// entries (in a project on a data drive: Authenticated Users may modify); it gets a protected DACL with full access for
+// the user and SYSTEM only (SYSTEM as root on Unix). The QFileDevice form works on the open file, so a QSaveFile's
+// temporary file is private before the secret is written (the DACL moves with it on commit); the path form for a file
+// already in place.
+bool makeOwnerOnly(QFileDevice &file);
+bool makeOwnerOnly(const QString &path);
 
 // Replaces `link` with a symbolic link to `target` in one step (a half-written link is never visible). Returns false
 // when it could not. Windows: always false (creating symlinks needs Developer Mode or admin rights): use the functions

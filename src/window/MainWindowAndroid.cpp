@@ -944,6 +944,9 @@ void MainWindow::setupAndroidRunner()
         m_tasks->clearProblems(m_androidRunner);
         m_gradle->buildView()->follow();
         m_androidInstallFailure.clear();
+        // The code about to run: read the Log calls again, so ones changed outside QODE (another editor, git) link too.
+        if (m_logCalls && androidAvailable())
+            m_logCalls->rebuild(m_projectFiles->files());
     });
     connect(m_androidRunner, &AndroidRunner::buildFinished, this, [this](bool failed) {
         if (!failed)

@@ -750,6 +750,8 @@ private:
     } m_androidAgent;
     QString m_androidInstallFailure; // what adb's "Failure [...]" said in Run's last build ("" when none)
     QString androidInstallFailureText() const; // a sentence for it, "" when none
+    bool m_androidInstallFailureShown = false; // its dialog came up in this Run / Debug (live rebuilds do not repeat it)
+    bool showAndroidInstallFailure();          // that dialog (once per run, status bar after); false when there is no failure
     bool androidLintRunning() const; // QODE started lint and its report has not been read yet
     QList<BuildProblem> androidLintProblems() const;
 

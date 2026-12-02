@@ -944,6 +944,8 @@ void MainWindow::setupAndroidRunner()
         m_tasks->clearProblems(m_androidRunner);
         m_gradle->buildView()->follow();
         m_androidInstallFailure.clear();
+        if (!afterChange)
+            m_androidInstallFailureShown = false;
         // The code about to run: read the Log calls again, so ones changed outside QODE (another editor, git) link too.
         if (m_logCalls && androidAvailable())
             m_logCalls->rebuild(m_projectFiles->files());
@@ -951,9 +953,7 @@ void MainWindow::setupAndroidRunner()
     connect(m_androidRunner, &AndroidRunner::buildFinished, this, [this](bool failed) {
         if (!failed)
             return;
-        if (const QString install = androidInstallFailureText(); !install.isEmpty())
-            statusBar()->showMessage(install, 15000);
-        else
+        if (!showAndroidInstallFailure())
             statusBar()->showMessage(m_androidRunner->isLive() ? tr("Build failed: fix it and save, live reload builds again (Logcat panel > Run shows why)")
                                                            : tr("Build failed: the Logcat panel's Run page and Tasks > Problems show why"),
                                  10000);
@@ -1038,6 +1038,27 @@ QString MainWindow::androidInstallFailureText() const
         return tr("The app could not be installed: the one on the device is signed with another key (a release build or "
                   "another computer's). Uninstall it from the device menu, then run again.");
     return tr("adb could not install the app: %1").arg(m_androidInstallFailure);
+}
+
+bool MainWindow::showAndroidInstallFailure()
+{
+    const QString text = androidInstallFailureText();
+    if (text.isEmpty())
+        return false;
+    // A dialog: the build itself went through, so Problems and the Build tab are empty, and a status bar message was cut
+    // short by the status bar's other items and gone after a few seconds. Both the runner and the Gradle build view
+    // report the failed build: one dialog per Run / Debug; a live rebuild that fails the same way gets the status bar.
+    if (m_androidInstallFailureShown) {
+        statusBar()->showMessage(text, 15000);
+        return true;
+    }
+    m_androidInstallFailureShown = true;
+    auto *box = new QMessageBox(QMessageBox::Warning, tr("App Not Installed"), text, QMessageBox::Ok, this);
+    if (!text.contains(m_androidInstallFailure))
+        box->setInformativeText(tr("adb said: %1").arg(m_androidInstallFailure));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open(); // not exec(): this runs in the build's finished signal
+    return true;
 }
 
 void MainWindow::pollAndroidApp()

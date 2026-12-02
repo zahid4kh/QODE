@@ -151,9 +151,9 @@ void MainWindow::setupJvm()
         if (!failed)
             return;
         // Android Run's build went through but adb refused the install: the Build tab would not show why.
-        if (const QString install = androidInstallFailureText(); !install.isEmpty())
-            statusBar()->showMessage(install, 15000);
-        else if (!(m_rightStack->parentWidget()->isVisible() && m_rightStack->currentWidget() == m_gradle))
+        if (showAndroidInstallFailure())
+            return;
+        if (!(m_rightStack->parentWidget()->isVisible() && m_rightStack->currentWidget() == m_gradle))
             statusBar()->showMessage(tr("Gradle build failed: the Gradle panel's Build tab shows where"), 8000);
     });
     connect(m_gradle, &GradlePanel::wrapperChanged, this, [this] {

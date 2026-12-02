@@ -87,6 +87,8 @@ QodeFilesDialog::QodeFilesDialog(QWidget *parent) : QDialog(parent)
     m_tree->header()->setSectionResizeMode(LocationCol, QHeaderView::Interactive);
     m_tree->setColumnWidth(LocationCol, 420);
     m_tree->setColumnWidth(SizeCol, 90);
+    m_tree->setTextElideMode(Qt::ElideMiddle); // a path's end tells the folders apart
+    m_tree->setMinimumHeight(160);
     layout->addWidget(m_tree, 1);
 
     m_created = section(m_tree, tr("Created while you use QODE"));

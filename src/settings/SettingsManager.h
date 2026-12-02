@@ -87,6 +87,37 @@ public:
     // The JDK the project's terminals and runs use (its home folder; "" = the system default). Per project.
     QString projectJdk() const;
     void setProjectJdk(const QString &home);
+    // The Android SDK QODE uses when the project's local.properties names none (AndroidSdk::root): the project's choice,
+    // else the global one; "" = none chosen (ANDROID_HOME, Android Studio's SDK, the default folder). QODE hands it to
+    // Gradle as ANDROID_HOME. `forProject` picks the scope; "" clears it.
+    QString androidSdk() const;
+    bool androidSdkIsProjects() const; // the value comes from the project's settings
+    void setAndroidSdk(const QString &path, bool forProject);
+    // The Android build variant the project's Run / Build commands use ("freeDebug"); "" = the default (debug). Per project.
+    QString androidVariant() const;
+    void setAndroidVariant(const QString &variant);
+    // Generate Signed Bundle / APK…'s last choices (module, variant, format, keystore file, key alias); never a password.
+    // Per project.
+    QJsonObject androidSigning() const;
+    void setAndroidSigning(const QJsonObject &choices);
+    // The Explorer's view of an Android project: the Android view (true, the default) or the folders as they are. Per project.
+    bool explorerAndroidView() const;
+    void setExplorerAndroidView(bool on);
+    // The Android view folds packages that hold only one package ("com.example.app" on one row). Global, default on.
+    bool compactPackages() const;
+    void setCompactPackages(bool on);
+    // The device Run / Debug install on (an adb serial, "emulator-5554"); "" = none chosen. Per project.
+    QString androidDevice() const;
+    void setAndroidDevice(const QString &serial);
+    // The application module Run / Debug use when the build has several (a Gradle path, ":app"); "" = the main one.
+    QString androidModule() const;
+    // Live reload for the Android bar's Run (rebuild, reinstall and restart on every saved change). Per project, on by default.
+    bool androidLive() const;
+    // The Android build check after a save (AndroidCheck): on by default; the global choice, or the project's.
+    bool androidBuildCheck() const;
+    void setAndroidBuildCheck(bool on);
+    void setAndroidLive(bool on);
+    void setAndroidModule(const QString &path);
 
     QStringList terminalTabs() const;
     void setTerminalTabs(const QStringList &names);

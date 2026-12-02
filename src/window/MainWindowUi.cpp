@@ -516,6 +516,8 @@ void MainWindow::createMenus()
     view->addAction(m_claudeCodeAct);
     view->addAction(m_editorPaneAct);
     view->addAction(m_gameAct);
+    view->addAction(m_logcatAct); // Android projects
+    view->addAction(m_composePreviewAct);
     QMenu *tools = view->addMenu(tr("Tool Panels"));
     tools->addAction(m_httpAct);
     tools->addAction(m_mcpAct);
@@ -614,6 +616,14 @@ void MainWindow::createMenus()
     project->addAction(m_dependenciesAct);
     project->addAction(m_depUpdatesAct);
     project->addAction(m_jdkAct);
+    project->addAction(m_androidSdkAct);
+    project->addAction(m_androidCheckAct);
+    project->addAction(m_androidLintAct);
+    project->addAction(m_androidLintBaselineAct);
+    project->addAction(m_androidSignedAct);
+    project->addAction(m_androidKeystoreAct);
+    project->addAction(m_androidSizeAct);
+    project->addAction(m_androidAppDataAct);
     project->addSeparator();
     project->addAction(m_openProjectFolderAct);
     project->addAction(m_closeProjectAct);
@@ -724,6 +734,7 @@ void MainWindow::createToolBar()
             toggleSpringPanel(); // show what the application prints, but never replace another open panel
     });
     setupKtorBar(tb);
+    setupAndroidBar(tb); // an Android app: module / variant / device, Run, Debug, Stop on a device
     connect(m_serverBar, &DevServerBar::openFileRequested, this, [this](const QString &path) { m_editors->openFile(path); });
     connect(m_serverBar, &DevServerBar::nestedProjectsFound, this, [this](const QStringList &dirs) {
         // After the project finished opening, so the question does not hold up restoring the session.

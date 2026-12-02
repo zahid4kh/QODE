@@ -1,4 +1,5 @@
 #include "InlineClient.h"
+#include "app/NetworkManager.h"
 
 #include "ai/AiEnv.h"
 #include "ai/ClaudeClient.h"
@@ -19,7 +20,7 @@ constexpr int kMaxAttempts = 2;
 
 InlineClient::InlineClient(QObject *parent)
     : QObject(parent)
-    , m_net(new QNetworkAccessManager(this))
+    , m_net(new NetworkManager(this))
 {
 }
 

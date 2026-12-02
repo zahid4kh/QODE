@@ -45,6 +45,9 @@ public:
         return out;
     }
 
+    // The same with the object that listed each (a terminal pane, the Android build check, Android Run).
+    const QList<QPair<QObject *, BuildProblem>> &problemsBySource() const { return m_problems; }
+
     int todoCount() const { return m_todoCount; }
     int bookmarkCount() const { return m_bookmarkCount; }
     int problemCount() const { return m_errorCount + m_warningCount; }

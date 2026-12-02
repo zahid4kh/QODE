@@ -337,6 +337,133 @@ void SettingsManager::setProjectJdk(const QString &home)
     saveProject();
 }
 
+QString SettingsManager::androidSdk() const
+{
+    const QString local = m_data.value(QStringLiteral("androidSdk")).toString();
+    return local.isEmpty() ? m_settings.value(QStringLiteral("android/sdk")).toString() : local;
+}
+
+QString SettingsManager::androidVariant() const
+{
+    return m_data.value(QStringLiteral("androidVariant")).toString();
+}
+
+void SettingsManager::setAndroidVariant(const QString &variant)
+{
+    if (variant.isEmpty())
+        m_data.remove(QStringLiteral("androidVariant"));
+    else
+        m_data.insert(QStringLiteral("androidVariant"), variant);
+    saveProject();
+}
+
+QJsonObject SettingsManager::androidSigning() const
+{
+    return m_data.value(QStringLiteral("androidSigning")).toObject();
+}
+
+void SettingsManager::setAndroidSigning(const QJsonObject &choices)
+{
+    m_data.insert(QStringLiteral("androidSigning"), choices);
+    saveProject();
+}
+
+bool SettingsManager::explorerAndroidView() const
+{
+    return m_data.value(QStringLiteral("explorerView")).toString() != QLatin1String("project");
+}
+
+void SettingsManager::setExplorerAndroidView(bool on)
+{
+    if (on)
+        m_data.remove(QStringLiteral("explorerView"));
+    else
+        m_data.insert(QStringLiteral("explorerView"), QStringLiteral("project"));
+    saveProject();
+}
+
+bool SettingsManager::compactPackages() const
+{
+    return m_settings.value(QStringLiteral("explorer/compactPackages"), true).toBool();
+}
+
+void SettingsManager::setCompactPackages(bool on)
+{
+    m_settings.setValue(QStringLiteral("explorer/compactPackages"), on);
+}
+
+QString SettingsManager::androidDevice() const
+{
+    return m_data.value(QStringLiteral("androidDevice")).toString();
+}
+
+void SettingsManager::setAndroidDevice(const QString &serial)
+{
+    if (serial.isEmpty())
+        m_data.remove(QStringLiteral("androidDevice"));
+    else
+        m_data.insert(QStringLiteral("androidDevice"), serial);
+    saveProject();
+}
+
+QString SettingsManager::androidModule() const
+{
+    return m_data.value(QStringLiteral("androidModule")).toString();
+}
+
+void SettingsManager::setAndroidModule(const QString &path)
+{
+    if (path.isEmpty())
+        m_data.remove(QStringLiteral("androidModule"));
+    else
+        m_data.insert(QStringLiteral("androidModule"), path);
+    saveProject();
+}
+
+bool SettingsManager::androidLive() const
+{
+    return m_data.value(QStringLiteral("androidLive")).toBool(true);
+}
+
+bool SettingsManager::androidBuildCheck() const
+{
+    return projectValue(QStringLiteral("androidBuildCheck"), m_settings.value(QStringLiteral("android/buildCheck"), true)).toBool();
+}
+
+void SettingsManager::setAndroidBuildCheck(bool on)
+{
+    setScopedValue(QStringLiteral("android/buildCheck"), QStringLiteral("androidBuildCheck"), on);
+}
+
+void SettingsManager::setAndroidLive(bool on)
+{
+    if (on)
+        m_data.remove(QStringLiteral("androidLive"));
+    else
+        m_data.insert(QStringLiteral("androidLive"), false);
+    saveProject();
+}
+
+bool SettingsManager::androidSdkIsProjects() const
+{
+    return !m_data.value(QStringLiteral("androidSdk")).toString().isEmpty();
+}
+
+void SettingsManager::setAndroidSdk(const QString &path, bool forProject)
+{
+    if (forProject) {
+        if (path.isEmpty())
+            m_data.remove(QStringLiteral("androidSdk"));
+        else
+            m_data.insert(QStringLiteral("androidSdk"), path);
+        saveProject();
+    } else if (path.isEmpty()) {
+        m_settings.remove(QStringLiteral("android/sdk"));
+    } else {
+        m_settings.setValue(QStringLiteral("android/sdk"), path);
+    }
+}
+
 QStringList SettingsManager::terminalTabs() const
 {
     QStringList out;

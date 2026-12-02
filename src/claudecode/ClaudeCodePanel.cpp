@@ -2094,7 +2094,7 @@ QWidget *ClaudeCodePanel::permissionCard(const QString &id, const QJsonObject &r
         auto *card = new AiChangeCard(c, box);
         connect(card, &AiChangeCard::openRequested, this, [this](const QString &rel) { emit openFileRequested(QDir(m_root).absoluteFilePath(rel)); });
         body->addWidget(card);
-    } else if (!editsFiles(tool) && tool != QLatin1String("WebFetch")) {
+    } else if (!editsFiles(tool) && tool != QLatin1String("WebFetch") && !in.isEmpty()) { // no "{ }" for a call without arguments
         QString args = QString::fromUtf8(QJsonDocument(in).toJson(QJsonDocument::Indented));
         if (args.size() > 1200)
             args = args.left(1200) + QStringLiteral("…");

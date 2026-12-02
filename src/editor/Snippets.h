@@ -13,4 +13,9 @@ namespace Snippets {
 // language, so asking again is a hash lookup. Empty for languages without any.
 const QVector<LspCompletionItem> &forLanguage(const QString &language);
 
+// The list typed after '/' first on a line (`/comp`): the language's snippets plus ones offered only there (Compose code
+// for Kotlin), each with a preview of its code as documentation and the imports it needs. Empty where '/' starts
+// something else (HTML, CSS, Markdown) or the language has none.
+const QVector<LspCompletionItem> &templates(const QString &language);
+
 } // namespace Snippets

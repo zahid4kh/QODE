@@ -46,8 +46,14 @@ void CodeEditor::setupAssists()
             m_hintTimer->start();
         hideSignatureHelp();
     });
+    // textChanged also comes for every rehighlight (semantic colours, squiggles, swatches): only an edit of the text asks
+    // the server again, or each answer that recolours the file would ask for the next one.
     connect(this, &QPlainTextEdit::textChanged, this, [this] {
-        if (m_hintsWanted && !m_gapUpdating)
+        const int rev = textRevision();
+        if (m_gapUpdating || rev == m_hintTextRevision)
+            return;
+        m_hintTextRevision = rev;
+        if (m_hintsWanted)
             m_hintTimer->start();
     });
 
@@ -77,8 +83,11 @@ void CodeEditor::setupAssists()
     m_serverTimer->setInterval(450);
     connect(m_serverTimer, &QTimer::timeout, this, &CodeEditor::serverDataRequested);
     connect(this, &QPlainTextEdit::textChanged, this, [this] {
-        if (!m_gapUpdating)
-            m_serverTimer->start();
+        const int rev = textRevision();
+        if (m_gapUpdating || rev == m_serverTextRevision)
+            return;
+        m_serverTextRevision = rev;
+        m_serverTimer->start();
     });
 
     m_signatureTimer = new QTimer(this);
@@ -124,8 +133,11 @@ void CodeEditor::updateCompletionDocs()
     if (!m_completion || !m_completion->isVisible())
         return;
     const LspCompletionItem *picked = m_completion->current();
-    if (!picked || picked->builtin) {
-        m_completion->showDocs({});
+    if (!picked || picked->builtin) { // QODE's templates: a preview of the code
+        const Theme t = Theme::byName(SettingsManager::instance().theme());
+        m_completion->showDocs(picked && !picked->documentation.isEmpty()
+                                   ? HoverRender::markdownHtml(picked->documentation, t, font(), m_language.toLower())
+                                   : QString());
         return;
     }
     const QString key = picked->server + QLatin1Char('\x1f') + picked->label + QLatin1Char('\x1f') + picked->detail;
@@ -488,7 +500,7 @@ bool CodeEditor::setSemanticTokens(const LspSemanticTokens &tokens, int revision
     auto *hl = document()->findChild<SyntaxHighlighter *>();
     if (!hl || !tokens.ok)
         return false;
-    if (revision != document()->revision())
+    if (revision != textRevision())
         return false;
     QVector<int> roleOfType;
     for (const QString &type : tokens.types)
@@ -537,7 +549,7 @@ void CodeEditor::clearSemanticTokens()
 // Server ranges as {start line -> end line}; several ranges starting on one line keep the longest (the outer one).
 bool CodeEditor::setServerFolds(const QVector<LspFoldingRange> &ranges, int revision)
 {
-    if (revision != document()->revision())
+    if (revision != textRevision())
         return false;
     QHash<int, int> folds;
     for (const LspFoldingRange &r : ranges)

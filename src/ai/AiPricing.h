@@ -6,7 +6,7 @@
 
 // List prices of the models QODE offers, for the chat's usage meter: an estimate at the standard paid tier, never a bill
 // (free tiers, batch and priority tiers, and provider credits are not known to QODE). Claude from claude-api-docs/
-// models-pricing.md, Gemini from ai.google.dev/gemini-api/docs/pricing (checked 2026-11-02). Update both when the model
+// models-pricing.md, Gemini from ai.google.dev/gemini-api/docs/pricing (checked 2026-11-02; 3.8 Flash and 4 Hydrogen 2026-11-19). Update both when the model
 // lists in AiModels change.
 namespace AiPricing {
 
@@ -34,9 +34,12 @@ inline bool rates(const QString &model, int promptTokens, Rates *r)
         *r = {0.30, 2.50, 0.03, 0};
     else if (is("gemini-3.1-flash-lite"))
         *r = {0.25, 1.50, 0.025, 0};
-    // gemini-3.5-flash is retired: Google routes it to 3.6 Flash, which bills at 3.6 rates (introductory until 2027)
+    // gemini-3.5-flash is retired: Google routes it to 3.6 Flash, which bills at 3.6 rates (introductory until 2027).
+    // 3.8 Flash has the same rates; gemini-3.7-flash is served but not on the pricing page (checked 2026-11-19): tokens only.
     else if (is("gemini-3.6-flash") || is("gemini-3.5-flash") || is("gemini-3.8-flash"))
         *r = QDate::currentDate() < QDate(2027, 1, 1) ? Rates{0.75, 3.75, 0.075, 0} : Rates{1.50, 7.50, 0.15, 0};
+    else if (is("gemini-4-hydrogen")) // implicit caching only
+        *r = {1.50, 7.50, 0.075, 0};
     else
         return false;
     return true;

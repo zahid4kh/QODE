@@ -50,6 +50,11 @@ public:
     // Shows `doc` and (re)applies the editor font and tab stops to it: a QTextDocument keeps its own
     // default font, so a plain setDocument() would render in the application (UI) font.
     void attachDocument(QTextDocument *doc);
+    // A number that changes only when the text does. QTextDocument::revision() is no use for "has it been edited since":
+    // every rehighlight (semantic colours, squiggles, swatches) runs in an edit block, which raises it too, so answers
+    // from a language server were thrown away as stale although nothing had been typed.
+    static int textRevision(const QTextDocument *doc);
+    int textRevision() const { return textRevision(document()); }
     void applySettings(); // font, tab size, wrapping from SettingsManager
     void applyTheme();
 
@@ -108,6 +113,17 @@ public:
     // the word being typed. They are shown with the server's items and also make the file count as served for completion.
     using LocalCompletions = std::function<QVector<LspCompletionItem>(const QString &beforeWord)>;
     void setLocalCompletions(LocalCompletions provider) { m_localCompletions = std::move(provider); }
+    // Another provider next to the one set (Android resources in a Kotlin file that already completes @file: targets).
+    void addLocalCompletions(LocalCompletions provider)
+    {
+        if (!m_localCompletions) {
+            m_localCompletions = std::move(provider);
+            return;
+        }
+        m_localCompletions = [first = std::move(m_localCompletions), second = std::move(provider)](const QString &beforeWord) {
+            return first(beforeWord) + second(beforeWord);
+        };
+    }
     // C/C++: the folders an `#include` path is completed from when no language server serves the file ('<' or '"' opener).
     void setIncludeFolders(std::function<QStringList(QChar opener)> provider) { m_includeFolders = std::move(provider); }
     // Extra entries at the end of the context menu (Switch Header/Source ...); disabled ones are left out.
@@ -360,6 +376,8 @@ private:
     bool smartArrow(const QVector<LspCompletionItem> &items, QVector<LspCompletionItem> *shifted); // C/C++ "p." -> "p->"
     void finishInclude();
     bool includeAt(int position, QChar *opener = nullptr, QString *typed = nullptr) const; // inside `#include <...` / "...
+    bool templateAt(int anchor) const; // the word at `anchor` follows a '/' first on its line: QODE's templates (`/comp`)
+    QVector<LspTextEdit> importEdits(const QStringList &imports) const; // `import` lines the text does not have yet
     void hideCompletion();
     QString completionPrefix() const; // text from the anchor to the caret, empty when there is no anchor
     bool inStringOrComment(int position) const;
@@ -470,6 +488,8 @@ private:
     mutable int m_gapRevision = -1;
     mutable QHash<int, QVector<QPair<int, int>>> m_gapMap; // block number -> gaps (valid for m_gapRevision)
     void applyGapProvider(const QSet<int> &blocks);
+    int m_serverTextRevision = -1; // the text the last server-data / hint request was scheduled for
+    int m_hintTextRevision = -1;
     bool m_gapUpdating = false; // re-highlighting for swatches / hints: Qt reports that as a text change, which it is not
     void paintSwatches();
     QList<QTextCursor> m_unusedImports; // each selects the text of one import line

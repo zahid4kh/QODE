@@ -1,9 +1,9 @@
 #include "NewProjectDialog.h"
 
+#include "android/AndroidSdk.h"
 #include "dialogs/FileDialogs.h"
 #include "filesystem/FileManager.h"
 #include "lsp/LspServers.h"
-#include "platform/AppPaths.h"
 #include "platform/Platform.h"
 #include "project/CargoProject.h"
 #include "project/PythonProject.h"
@@ -31,6 +31,8 @@
 #include <QStandardPaths>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace {
 const int kIdRole = Qt::UserRole;
@@ -98,7 +100,8 @@ NewProjectDialog::NewProjectDialog(const QString &defaultLocation, QWidget *pare
 
     m_name = new QLineEdit(this);
     m_name->setPlaceholderText(tr("MyProject"));
-    m_location = new QLineEdit(defaultLocation.isEmpty() ? QDir::homePath() : defaultLocation, this);
+    // Shown with native separators (D:\ on Windows, as typed there); location() hands Qt's '/' form back.
+    m_location = new QLineEdit(QDir::toNativeSeparators(defaultLocation.isEmpty() ? QDir::homePath() : defaultLocation), this);
     auto *browseBtn = new QPushButton(tr("Browse…"), this);
     browseBtn->setAutoDefault(false);
     auto *locRow = new QHBoxLayout;
@@ -178,7 +181,8 @@ NewProjectDialog::NewProjectDialog(const QString &defaultLocation, QWidget *pare
     m_name->setFocus();
 }
 
-// A visible frame (the dialog sits on a window of the same colour), a tinted template list and themed inputs.
+// A visible frame (the dialog sits on a window of the same colour) and a tinted template list; fields, drop-downs and
+// buttons come from Theme::dialogStyleSheet.
 void NewProjectDialog::applyStyle()
 {
     const Theme t = Theme::byName(SettingsManager::instance().theme());
@@ -186,12 +190,6 @@ void NewProjectDialog::applyStyle()
     frame.setRed((t.border.red() + t.textMuted.red()) / 2);
     frame.setGreen((t.border.green() + t.textMuted.green()) / 2);
     frame.setBlue((t.border.blue() + t.textMuted.blue()) / 2);
-    // A stylesheet-drawn combo box loses its arrow: give it a recoloured chevron (the stylesheet needs a file). It
-    // goes in QODE's cache, not the temp folder, where it would be left behind for good.
-    const QString uiCache = AppPaths::cache(QStringLiteral("ui"));
-    const QString arrow = uiCache + QStringLiteral("/chevron-%1.png").arg(t.textMuted.name().mid(1));
-    if (!QFileInfo::exists(arrow) && QDir().mkpath(uiCache))
-        Icons::pixmap(QStringLiteral(":/new-icons/chevron-down.svg"), t.textMuted, 12, 2.0).save(arrow);
     setStyleSheet(QStringLiteral(
                       "NewProjectDialog { background: %1; border: 2px solid %2; }"
                       "QLabel#dialogTitle { color: %3; }"
@@ -200,23 +198,13 @@ void NewProjectDialog::applyStyle()
                       "QListWidget#templateList::item { padding: 6px 10px; border-radius: 6px; color: %3; }"
                       "QListWidget#templateList::item:hover { background: %6; }"
                       "QListWidget#templateList::item:selected { background: %7; color: %8; }"
-                      "QListWidget#templateList::item:disabled { color: %9; background: transparent; padding-top: 12px; }"
-                      "QLineEdit, QComboBox { background: %10; border: 1px solid %5; border-radius: 6px; padding: 5px 9px; color: %3; }"
-                      "QLineEdit:focus, QComboBox:focus { border-color: %7; }"
-                      "QComboBox::drop-down { border: 0; width: 26px; }"
-                      "QComboBox::down-arrow { image: url(\"%11\"); width: 12px; height: 12px; }" // quoted: spaces in user names
-                      "QComboBox QAbstractItemView { background: %10; border: 1px solid %5; color: %3; selection-background-color: %7; selection-color: %8; outline: 0; }"
-                      "QPushButton { background: %4; color: %3; border: 1px solid %5; border-radius: 6px; padding: 6px 14px; }"
-                      "QPushButton:hover { background: %6; }"
-                      "QPushButton:disabled { color: %9; }"
-                      "QPushButton:default { background: %7; color: %8; border-color: %7; }"
-                      "QPushButton:default:disabled { background: %4; color: %9; border-color: %5; }")
+                      "QListWidget#templateList::item:disabled { color: %9; background: transparent; padding-top: 12px; }")
                       .arg(t.window.name(), frame.name(), t.editorFg.name(), t.panel.name(), t.border.name(), t.selection.name(),
-                           t.accent.name(), t.onAccent().name(), t.textMuted.name(), t.editorBg.name(), arrow));
+                           t.accent.name(), t.onAccent().name(), t.textMuted.name()));
 }
 
 QString NewProjectDialog::projectName() const { return m_name->text().trimmed(); }
-QString NewProjectDialog::location() const { return m_location->text().trimmed(); }
+QString NewProjectDialog::location() const { return QDir::fromNativeSeparators(m_location->text().trimmed()); }
 bool NewProjectDialog::initGit() const { return m_git->isChecked(); }
 
 ProjectTemplates::Values NewProjectDialog::values() const
@@ -233,7 +221,7 @@ ProjectTemplates::Values NewProjectDialog::values() const
         if (auto *c = qobject_cast<QCheckBox *>(w))
             v.insert(o.key, c->isChecked() ? QStringLiteral("true") : QStringLiteral("false"));
         else if (auto *b = qobject_cast<QComboBox *>(w))
-            v.insert(o.key, b->currentText());
+            v.insert(o.key, b->currentData().toString());
         else if (auto *e = qobject_cast<QLineEdit *>(w))
             v.insert(o.key, e->text().trimmed());
         else if (auto *e2 = w->findChild<QLineEdit *>()) // image: path field next to its buttons
@@ -246,7 +234,7 @@ void NewProjectDialog::browse()
 {
     const QString dir = FileDialogs::getExistingDirectory(this, tr("Project Location"), location());
     if (!dir.isEmpty())
-        m_location->setText(dir);
+        m_location->setText(QDir::toNativeSeparators(dir));
 }
 
 void NewProjectDialog::templateChosen()
@@ -269,8 +257,9 @@ QWidget *NewProjectDialog::makeField(const ProjectTemplates::Option &o)
         field = c;
     } else if (o.type == QLatin1String("choice")) {
         auto *b = new QComboBox(this);
-        b->addItems(o.choices);
-        b->setCurrentText(o.def);
+        for (int i = 0; i < o.choices.size(); ++i) // the value as item data, shown as its label when it has one
+            b->addItem(o.choiceLabels.value(i).isEmpty() ? o.choices.at(i) : o.choiceLabels.at(i), o.choices.at(i));
+        b->setCurrentIndex(qMax(0, b->findData(o.def)));
         connect(b, &QComboBox::currentTextChanged, this, &NewProjectDialog::validate);
         field = b;
     } else if (o.type == QLatin1String("image")) {
@@ -281,7 +270,7 @@ QWidget *NewProjectDialog::makeField(const ProjectTemplates::Option &o)
         preview->setFixedSize(40, 40);
         preview->setAlignment(Qt::AlignCenter);
         auto *edit = new QLineEdit(host);
-        edit->setPlaceholderText(tr("Default icon (first letter of the app name)"));
+        edit->setPlaceholderText(o.placeholder.isEmpty() ? tr("Default icon (first letter of the app name)") : o.placeholder);
         auto *browse = new QPushButton(tr("Browse…"), host);
         browse->setAutoDefault(false);
         auto *clear = new QPushButton(tr("Clear"), host);
@@ -293,14 +282,18 @@ QWidget *NewProjectDialog::makeField(const ProjectTemplates::Option &o)
         m_previews.insert(o.key, preview);
         connect(browse, &QPushButton::clicked, this, [this, edit] { browseImage(edit); });
         connect(clear, &QPushButton::clicked, edit, &QLineEdit::clear);
-        connect(edit, &QLineEdit::textChanged, this, [this](const QString &p) {
-            updatePreview(p.trimmed());
+        connect(edit, &QLineEdit::textChanged, this, [this, fallback = o.fallback](const QString &p) {
+            updatePreview(p.trimmed().isEmpty() ? fallback : p.trimmed());
             validate();
         });
+        if (!o.fallback.isEmpty())
+            updatePreview(o.fallback);
         field = host;
     } else {
         auto *e = new QLineEdit(this);
         e->setText(o.def);
+        if (!o.placeholder.isEmpty())
+            e->setPlaceholderText(o.placeholder);
         connect(e, &QLineEdit::textEdited, this, [this, key = o.key] { m_edited.insert(key); });
         connect(e, &QLineEdit::textChanged, this, [this] {
             if (!m_updating) {
@@ -494,6 +487,7 @@ void NewProjectDialog::updateRequirements()
             static const QRegularExpression jdk(QStringLiteral(R"(^jdk(\d+)$)"));
             static const QRegularExpression pyRe(QStringLiteral(R"(^python(\d+)\.(\d+)$)")); // python3.10 = Python 3.10 or newer
             static const QRegularExpression rustRe(QStringLiteral(R"(^rust(\d+)\.(\d+)$)"));  // rust1.85 = Rust 1.85 or newer
+            static const QRegularExpression androidRe(QStringLiteral(R"(^android-sdk(\d*)$)")); // android-sdk37 = SDK + API 37
             const auto m = jdk.match(req);
             if (m.hasMatch()) {
                 const int need = m.captured(1).toInt();
@@ -557,6 +551,25 @@ void NewProjectDialog::updateRequirements()
                 else if (!windows && QStandardPaths::findExecutable(QStringLiteral("cc")).isEmpty())
                     warnings << tr("Rust needs a C linker (cc) to build programs and none was found (for example: sudo apt install "
                                    "build-essential). The project is still created.");
+            } else if (const auto am = androidRe.match(ProjectTemplates::expand(*t, req, vals)); am.hasMatch()) {
+                // android-sdk37 (or android-sdk{{androidCompileSdk}}): an Android SDK with the platform the build
+                // compiles against.
+                const QString api = am.captured(1);
+                const QString sdk = AndroidSdk::root();
+                if (sdk.isEmpty()) {
+                    warnings << tr("No Android SDK was found. Gradle needs one to build the app: Project > Android SDK… downloads "
+                                   "Google's Command-line Tools and installs the rest, or install Android Studio. The project is still "
+                                   "created.");
+                } else {
+                    found << tr("Android SDK (%1)").arg(FileManager::displayPath(sdk));
+                    const QStringList platforms = QDir(sdk + QStringLiteral("/platforms")).entryList({QStringLiteral("android-*")}, QDir::Dirs);
+                    const bool has = std::any_of(platforms.cbegin(), platforms.cend(), [&api](const QString &p) {
+                        return p == QStringLiteral("android-") + api || p.startsWith(QStringLiteral("android-%1.").arg(api));
+                    });
+                    if (!api.isEmpty() && !has)
+                        warnings << tr("The SDK has no Android API %1 platform, which this project compiles against. Install it from "
+                                       "Project > Android SDK… (Install Missing) or: sdkmanager \"platforms;android-%1\". The project is still created.").arg(api);
+                }
             } else if (req.startsWith(QLatin1String("tool:"))) {
                 const QString tool = ProjectTemplates::expand(*t, req.mid(5), vals);
                 const bool found = tool == QLatin1String("msvc") ? Platform::hasMsvc() : !QStandardPaths::findExecutable(tool).isEmpty();

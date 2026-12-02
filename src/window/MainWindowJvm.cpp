@@ -15,6 +15,7 @@
 #include "maven/MavenPanel.h"
 #include "jvm/DependencyDialog.h"
 #include "jvm/DependencyEdit.h"
+#include "android/ResourceXml.h"
 #include "jvm/JdkDialog.h"
 #include "jvm/JdkInstaller.h"
 #include "jvm/JdkScanner.h"
@@ -34,6 +35,7 @@
 
 #include <QAction>
 #include <QCursor>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -43,6 +45,7 @@
 #include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QTextBlock>
@@ -130,7 +133,8 @@ void MainWindow::setupJvm()
         if (isJvmSource(path))
             checkPackage(doc);
         if (LspManager::isJvmBuildFile(path) || path.endsWith(QLatin1String("libs.versions.toml"))
-            || path.endsWith(QLatin1String("gradle-wrapper.properties")))
+            || path.endsWith(QLatin1String("gradle-wrapper.properties")) || QFileInfo(path).fileName() == QLatin1String("local.properties")
+            || QFileInfo(path).fileName() == QLatin1String("AndroidManifest.xml"))
             updateJvmStatus();
     });
 
@@ -144,7 +148,12 @@ void MainWindow::setupJvm()
             setEditorColumnVisible(true);
     });
     connect(m_gradle->buildView(), &GradleBuildView::buildFinished, this, [this](bool failed) {
-        if (failed && !(m_rightStack->parentWidget()->isVisible() && m_rightStack->currentWidget() == m_gradle))
+        if (!failed)
+            return;
+        // Android Run's build went through but adb refused the install: the Build tab would not show why.
+        if (showAndroidInstallFailure())
+            return;
+        if (!(m_rightStack->parentWidget()->isVisible() && m_rightStack->currentWidget() == m_gradle))
             statusBar()->showMessage(tr("Gradle build failed: the Gradle panel's Build tab shows where"), 8000);
     });
     connect(m_gradle, &GradlePanel::wrapperChanged, this, [this] {
@@ -172,6 +181,12 @@ void MainWindow::setupJvm()
     m_kotlinBtn = button();
     m_javaBtn = button();
     m_buildToolBtn = button();
+    m_agpBtn = button();
+    m_androidApiBtn = button();
+    m_androidVariantBtn = button();
+    connect(m_androidVariantBtn, &QToolButton::clicked, this, &MainWindow::chooseAndroidVariant);
+    connect(m_agpBtn, &QToolButton::clicked, this, &MainWindow::agpClicked);
+    connect(m_androidApiBtn, &QToolButton::clicked, this, &MainWindow::showAndroidSdk);
     auto openFound = [this](const QString &file, int line) {
         if (file.isEmpty())
             return;
@@ -222,6 +237,11 @@ void MainWindow::applyDiagnostics(const QString &path)
     QVector<LspDiagnostic> list = m_lsp->diagnostics(path);
     if (list.isEmpty() && m_scriptCheck)
         list = m_scriptCheck->diagnostics(path);
+    list += androidCheckDiagnostics(path, list); // the Android build check's errors the server does not report
+    list += androidLintDiagnostics(path);
+    list += androidPermissionDiagnostics(path);
+    list += androidKeepRuleDiagnostics(path);
+    list += androidRuleFileDiagnostics(path);
     ed->setDiagnostics(list);
 }
 
@@ -234,7 +254,7 @@ void MainWindow::updateMainMarkers(Document *doc)
         return;
     const QString path = doc->filePath();
     QList<int> lines;
-    if (isJvmSource(path) && !JarSource::isLibraryPath(path) && doc->text().contains(QLatin1String("main")))
+    if (isJvmSource(path) && !JarSource::isLibraryPath(path) && doc->text().contains(QLatin1String("main")) && !inAndroidModule(path))
         for (const JvmTools::MainEntry &m : JvmTools::findMains(path, doc->text()))
             lines << m.line;
     ed->setRunMarkers(lines, tr("Run or debug this program"));
@@ -242,7 +262,7 @@ void MainWindow::updateMainMarkers(Document *doc)
 
 void MainWindow::showMainMenu(Document *doc, int line)
 {
-    if (!isJvmSource(doc->filePath()))
+    if (!isJvmSource(doc->filePath()) || inAndroidModule(doc->filePath()))
         return;
     QString cls;
     for (const JvmTools::MainEntry &m : JvmTools::findMains(doc->filePath(), doc->text()))
@@ -301,6 +321,8 @@ void MainWindow::runTest(Document *doc, const QString &testClass, const QString 
 {
     if (!m_editors->saveAll())
         return;
+    if (runAndroidTest(doc, testClass, method, debug))
+        return;
     const QString root = m_projects->hasProject() ? m_projects->root() : QString();
     const int port = debug ? DebugSession::freePort() : 0;
     const QString cmd = JvmProject::testCommand(root, doc->filePath(), testClass, method,
@@ -328,6 +350,8 @@ void MainWindow::runInTerminal(const QString &command, const QString &workDir)
     if (GradleEvents::runsGradle(cmd) && !root.isEmpty()) {
         cmd = GradleEvents::inject(cmd, root);
         m_gradle->buildView()->follow();
+        static const QRegularExpression androidOutput(QStringLiteral(R"(\b(?:assemble|bundle)[A-Z]\w*)"));
+        m_androidBuildSince = androidAvailable() && androidOutput.match(cmd).hasMatch() ? QDateTime::currentMSecsSinceEpoch() : 0;
     }
     if (!workDir.isEmpty() && workDir != m_terminal->workingDirectory()) {
         QString quoted = workDir;
@@ -428,6 +452,10 @@ QList<QPair<QString, std::function<void()>>> MainWindow::localCodeActions(Docume
     }
     if (JvmTools::isMainKts(path))
         out << qMakePair(tr("Add a Dependency (@file:DependsOn)…"), std::function<void()>([this] { showDependencies(false); }));
+    out += androidResourceActions(doc, editor);
+    out += androidLintActions(doc, editor);
+    out += androidPermissionActions(doc, editor);
+    out += androidKeepRuleActions(doc, editor);
     return out;
 }
 
@@ -476,6 +504,46 @@ void MainWindow::showDependencies(bool updates)
                 if (m_lsp->hasBuildFiles())
                     m_lsp->syncBuildFiles(true);
             });
+    connect(dlg, &DependencyDialog::changesRequested, this,
+            [this, dlg, root](const QList<QPair<QString, QString>> &writes, const QString &headline, const QStringList &summary,
+                              const QStringList &notes) {
+                if (writes.isEmpty()) {
+                    dlg->changesApplied(false, tr("Nothing to change."));
+                    return;
+                }
+                for (const auto &w : writes)
+                    if (Document *open = m_editors->documentForPath(w.first); open && open->isModified()) {
+                        dlg->changesApplied(false, tr("%1 has unsaved changes. Save it first.").arg(QDir(root).relativeFilePath(w.first)));
+                        return;
+                    }
+                for (const auto &w : writes) {
+                    // One splice per file (the changed middle): an open file keeps its cursor and gets one undo step.
+                    const QString before = resourceText(w.first);
+                    int head = 0;
+                    while (head < before.size() && head < w.second.size() && before.at(head) == w.second.at(head))
+                        ++head;
+                    int tail = 0;
+                    while (tail < before.size() - head && tail < w.second.size() - head
+                           && before.at(before.size() - 1 - tail) == w.second.at(w.second.size() - 1 - tail))
+                        ++tail;
+                    QString error;
+                    if (!applyResourceEdits(w.first, {ResourceXml::Edit{head, int(before.size()) - head - tail,
+                                                                        w.second.mid(head, w.second.size() - head - tail)}},
+                                            &error)) {
+                        dlg->changesApplied(false, tr("Could not write %1: %2").arg(QDir(root).relativeFilePath(w.first), error));
+                        return;
+                    }
+                }
+                QString message = headline;
+                if (!notes.isEmpty())
+                    message += QLatin1Char('\n') + notes.join(QLatin1Char('\n'));
+                dlg->changesApplied(true, message, summary.join(QLatin1Char('\n')));
+                statusBar()->showMessage(headline, 6000);
+                if (m_lsp->hasBuildFiles())
+                    m_lsp->syncBuildFiles(true);
+                updateJvmStatus();
+            });
+    connect(dlg, &DependencyDialog::openRequested, this, [this](const QString &file, int line) { m_editors->openFileAt(file, line, 1); });
     connect(dlg, &DependencyDialog::dependsOnRequested, this, [this, dlg, scriptDoc](const QString &coordinate) {
         CodeEditor *ed = scriptDoc ? m_editors->editorFor(scriptDoc) : nullptr;
         if (!ed) {
@@ -618,6 +686,8 @@ void MainWindow::offerJdkFix(const QString &serverName)
                    .arg(n.gradle, max > 0 ? tr("Java %1 to %2").arg(min).arg(max) : tr("Java %1 and newer").arg(min),
                         installed.isEmpty() ? tr("none") : installed.join(QStringLiteral(", ")));
     }
+    if (!n.runner.isValid() && n.agpJava > 0)
+        why << tr("The Android Gradle plugin %1 needs Java %2 or newer to run.").arg(n.agp).arg(n.agpJava);
     if (n.toolchainMissing)
         why << tr("The build asks for a Java %1 toolchain (jvmToolchain(%1)), which is not installed.").arg(n.toolchain);
     QStringList get;
@@ -687,7 +757,7 @@ void MainWindow::downloadJdk(int major, bool useForProject)
         // Several downloads (toolchain + runner): the project JDK is the one the project's Gradle runs on.
         const QList<JdkScanner::Jdk> all = JdkScanner::scan();
         const JdkScanner::Needs n = JdkScanner::needsOf(root, all, home);
-        if (n.isGradle && !n.gradle.isEmpty() && !JvmTools::gradleRunsOn(n.gradle, j.major)) {
+        if (n.isGradle && ((!n.gradle.isEmpty() && !JvmTools::gradleRunsOn(n.gradle, j.major)) || j.major < n.agpJava)) {
             updateJvmStatus();
             return;
         }
@@ -709,9 +779,11 @@ void MainWindow::downloadJdk(int major, bool useForProject)
 
 void MainWindow::updateJvmStatus()
 {
+    const QString root = m_projects->hasProject() ? m_projects->root() : QString();
+    applyAndroidEnvironment(root); // local.properties or QODE's SDK choice may have changed
+    updateAndroidBar(JvmTools::isJvmBuild(root) ? root : QString());
     if (!m_jvmStatus)
         return;
-    const QString root = m_projects->hasProject() ? m_projects->root() : QString();
     if (!JvmTools::isJvmBuild(root)) {
         m_jvmStatus->hide();
         return;
@@ -730,13 +802,18 @@ void MainWindow::updateJvmStatus()
     const JdkScanner::Needs needs = JdkScanner::needsOf(root, jdks, chosen);
     const bool toolchainMissing = needs.toolchainMissing;
     const JdkScanner::Jdk used = chosen.isEmpty() ? JdkScanner::defaultJdk(jdks) : JdkScanner::fromHome(chosen);
+    // The JDK Gradle's daemon runs on: the project / system one, or the one daemon JVM criteria name.
+    const JdkScanner::Jdk daemon = needs.daemonJvmInstalled ? needs.runner : used;
     // The JDK of terminal builds cannot run the project's Gradle (Gradle 8.7 on JDK 25).
-    const bool gradleBlocked = needs.isGradle && !needs.gradle.isEmpty() && (!used.isValid() || !JvmTools::gradleRunsOn(needs.gradle, used.major));
+    const bool gradleBlocked = needs.isGradle && !needs.gradle.isEmpty() && (!daemon.isValid() || !JvmTools::gradleRunsOn(needs.gradle, daemon.major));
     QString javaText = v.java.isEmpty() ? (used.isValid() ? QStringLiteral("JDK %1").arg(used.major) : tr("JDK")) : QStringLiteral("Java %1").arg(v.java.value);
     QStringList tip;
     if (!v.java.isEmpty())
         tip << (v.toolchain > 0 ? tr("Toolchain %1, declared in %2").arg(v.java.value, where(v.java)) : tr("Java target %1, declared in %2").arg(v.java.value, where(v.java)));
     tip << (used.isValid() ? tr("%1 JDK: %2 (%3)").arg(chosen.isEmpty() ? tr("System") : tr("Project"), used.label(), used.home) : tr("No JDK found"));
+    if (needs.daemonJava > 0)
+        tip << (needs.daemonJvmInstalled ? tr("Gradle's daemon: JDK %1 (%2), from gradle/gradle-daemon-jvm.properties").arg(needs.runner.label(), needs.runner.home)
+                                         : tr("gradle/gradle-daemon-jvm.properties asks for JDK %1 (Gradle downloads it)").arg(needs.daemonJava));
     if (toolchainMissing)
         tip << tr("No Java %1 toolchain is installed: Gradle will fail to compile.").arg(v.toolchain);
     if (gradleBlocked) {
@@ -745,7 +822,11 @@ void MainWindow::updateJvmStatus()
         if (!needs.runner.isValid())
             tip << tr("No installed JDK runs it, so the Kotlin / Java servers cannot read the project either.");
     }
-    const bool warn = toolchainMissing || gradleBlocked;
+    // The Android Gradle plugin needs a newer JDK than Gradle itself (AGP 8 and 9: Java 17).
+    const bool agpBlocked = daemon.isValid() && needs.agpJava > 0 && daemon.major < needs.agpJava;
+    if (agpBlocked)
+        tip << tr("The Android Gradle plugin %1 needs Java %2 or newer to run: builds fail on JDK %3.").arg(needs.agp).arg(needs.agpJava).arg(daemon.major);
+    const bool warn = toolchainMissing || gradleBlocked || agpBlocked;
     if (warn)
         javaText = QStringLiteral("⚠ ") + javaText;
     tip << (warn ? tr("Click to choose or download a JDK.") : tr("Click to choose the project JDK."));
@@ -758,6 +839,7 @@ void MainWindow::updateJvmStatus()
     m_buildToolBtn->setText(QStringLiteral("%1 %2").arg(v.maven ? QStringLiteral("Maven") : QStringLiteral("Gradle"), v.build.value));
     m_buildToolBtn->setIcon(Icons::tinted(v.maven ? QStringLiteral(":/new-icons/apachemaven.svg") : QStringLiteral(":/new-icons/gradle.svg"), t.number));
     m_buildToolBtn->setToolTip(tr("Wrapper version, declared in %1 (click to open)").arg(where(v.build)));
+    updateAndroidStatus(root, v.maven ? QString() : v.build.value, daemon.isValid() ? daemon.major : 0, v.kotlin.value);
     m_jvmStatus->show();
     if (m_gradle)
         m_gradle->updateWrapper();

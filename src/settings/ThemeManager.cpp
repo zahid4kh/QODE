@@ -26,6 +26,10 @@ ThemeManager::ThemeManager()
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(250);
     connect(&m_debounce, &QTimer::timeout, this, [this] {
+        // Without a themes folder the config folder itself is watched, and every settings write (a project opened, a
+        // layout saved) changes it: re-applying the theme to every widget took 100-160 ms each time.
+        if (filesStamp() == m_filesStamp)
+            return;
         reload();
         emit listChanged();
         announce();
@@ -41,8 +45,19 @@ QString ThemeManager::themesDir() const
     return QFileInfo(SettingsManager::instance().configFilePath()).absolutePath() + QStringLiteral("/themes");
 }
 
+QString ThemeManager::filesStamp() const
+{
+    const QDir dir(themesDir());
+    QString out = dir.exists() ? QStringLiteral("folder\n") : QString(); // its creation moves the watch onto it
+    for (const QFileInfo &fi : dir.entryInfoList({QStringLiteral("*.json")}, QDir::Files, QDir::Name | QDir::IgnoreCase))
+        out += fi.fileName() + QLatin1Char('\t') + QString::number(fi.lastModified().toMSecsSinceEpoch()) + QLatin1Char('\t') +
+               QString::number(fi.size()) + QLatin1Char('\n');
+    return out;
+}
+
 void ThemeManager::reload()
 {
+    m_filesStamp = filesStamp();
     m_user.clear();
     m_order.clear();
     const QDir dir(themesDir());

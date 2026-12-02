@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/NetworkManager.h"
 #include "http/HttpFile.h"
 
 #include <QElapsedTimer>
@@ -31,7 +32,7 @@ public:
 private:
     void finished();
 
-    QNetworkAccessManager m_net;
+    NetworkManager m_net;
     QNetworkReply *m_reply = nullptr;
     bool m_aborted = false; // by abort(), not by the transfer timeout
     QElapsedTimer m_clock;

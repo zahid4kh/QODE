@@ -1,4 +1,5 @@
 #include "MediaPanel.h"
+#include "media/GifExportDialog.h"
 #include "platform/Platform.h"
 
 #include "settings/Icons.h"
@@ -275,16 +276,36 @@ MediaPanel::MediaPanel(QWidget *parent)
     auto *copyBtn = new QPushButton(tr("Copy Path"), infoBody);
     auto *revealBtn = new QPushButton(tr("Show in Folder"), infoBody);
     auto *externalBtn = new QPushButton(tr("Open Externally"), infoBody);
+    m_gifBtn = new QPushButton(tr("Save as GIF…"), infoBody);
+    m_gifBtn->setToolTip(tr("Trim the video to an animated GIF"));
+    m_gifBtn->hide();
     auto *bl = new QHBoxLayout;
     bl->addWidget(copyBtn);
     bl->addWidget(revealBtn);
     bl->addWidget(externalBtn);
     bl->addStretch(1);
+#ifdef QODE_HAS_MULTIMEDIA
+    connect(m_gifBtn, &QPushButton::clicked, this, [this] {
+        if (!m_player || !isVideo(m_path))
+            return;
+        m_player->pause();
+        const QSize size = m_video->videoSink() ? m_video->videoSink()->videoSize() : QSize();
+        auto *dialog = new GifExportDialog(m_path, m_player->duration(), size, this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dialog, &GifExportDialog::saved, this, &MediaPanel::openMedia);
+        dialog->open();
+    });
+#endif
     il->addSpacing(6);
     il->addLayout(bl);
+    // Its own row: the panel is narrow and must not ask for width.
+    auto *gl = new QHBoxLayout;
+    gl->addWidget(m_gifBtn);
+    gl->addStretch(1);
+    il->addLayout(gl);
     il->addStretch(1);
     connect(&SettingsManager::instance(), &SettingsManager::themeChanged, this, &MediaPanel::refreshInfo);
-    connect(copyBtn, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(m_path); });
+    connect(copyBtn, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(QDir::toNativeSeparators(m_path)); });
     connect(revealBtn, &QPushButton::clicked, this, [this] {
         if (!m_path.isEmpty())
             QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(m_path).absolutePath()));
@@ -360,6 +381,7 @@ void MediaPanel::clear()
     m_svgPreview = false;
     m_extra.clear();
     m_controls->hide();
+    m_gifBtn->hide();
     m_title->setText(tr("MEDIA"));
     refreshInfo();
 }
@@ -376,7 +398,7 @@ void MediaPanel::openMedia(const QString &pathIn)
     refreshInfo();
 }
 
-void MediaPanel::previewSvg(const QString &pathIn, const QString &text)
+void MediaPanel::previewSvg(const QString &pathIn, const QString &text, const QString &format, const QString &why)
 {
     const QString path = QFileInfo(pathIn).absoluteFilePath();
     const bool same = m_svgPreview && path == m_path;
@@ -385,6 +407,12 @@ void MediaPanel::previewSvg(const QString &pathIn, const QString &text)
         m_path = path;
         m_svgPreview = true;
         m_title->setText(tr("PREVIEW — %1").arg(QFileInfo(path).fileName()));
+    }
+    if (text.isEmpty() && !why.isEmpty()) {
+        m_extra.clear();
+        showMessage(tr("This file cannot be drawn.\n%1").arg(why));
+        refreshInfo();
+        return;
     }
     QByteArray data = text.toUtf8();
     QBuffer buf(&data);
@@ -411,7 +439,7 @@ void MediaPanel::previewSvg(const QString &pathIn, const QString &text)
     const QString ratio = aspectRatio(dim.width(), dim.height());
     if (!ratio.isEmpty())
         m_extra << tr("Aspect ratio") << ratio;
-    m_extra << tr("Format") << tr("SVG (vector)");
+    m_extra << tr("Format") << (format.isEmpty() ? tr("SVG (vector)") : format);
     m_image->setPixmap(QPixmap::fromImage(img), !same);
     m_stack->setCurrentWidget(m_image);
     refreshInfo();
@@ -520,6 +548,7 @@ void MediaPanel::showVideo()
 #ifdef QODE_HAS_MULTIMEDIA
     ensurePlayer();
     m_controls->show();
+    m_gifBtn->show();
     m_seek->setRange(0, 0);
     m_seek->setValue(0);
     m_stack->setCurrentWidget(m_video);
@@ -610,10 +639,11 @@ void MediaPanel::refreshInfo()
         addInfo(extra[i], extra[i + 1]);
     if (fi.exists())
         addInfo(tr("Modified"), QLocale().toString(fi.lastModified(), QLocale::LongFormat));
-    addInfo(tr("Path"), fi.absoluteFilePath(), true);
+    // Native separators: C:\x on Windows, as everywhere else in QODE.
+    addInfo(tr("Path"), QDir::toNativeSeparators(fi.absoluteFilePath()), true);
     if (!m_root.isEmpty() && Platform::isUnder(fi.absoluteFilePath(), m_root))
-        addInfo(tr("Relative path"), QDir(m_root).relativeFilePath(fi.absoluteFilePath()), true);
+        addInfo(tr("Relative path"), QDir::toNativeSeparators(QDir(m_root).relativeFilePath(fi.absoluteFilePath())), true);
     else
         addInfo(tr("Relative path"), tr("— (outside the project)"));
-    addInfo(tr("Folder"), fi.absolutePath(), true);
+    addInfo(tr("Folder"), QDir::toNativeSeparators(fi.absolutePath()), true);
 }

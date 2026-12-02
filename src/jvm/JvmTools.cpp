@@ -264,9 +264,6 @@ QList<MainEntry> findMains(const QString &path, const QString &raw)
 
 // --- tests ------------------------------------------------------------------------------------------------------------
 
-namespace {
-// The text with comments and the insides of string / char literals blanked (same length, newlines kept), so braces
-// in a JSON string of a test do not count.
 QString codeOnly(const QString &raw)
 {
     QString out = withoutComments(raw);
@@ -296,6 +293,7 @@ QString codeOnly(const QString &raw)
     return out;
 }
 
+namespace {
 // Offset of the '}' closing the '{' at `open`, or the end of the text.
 int closingBrace(const QString &text, int open)
 {

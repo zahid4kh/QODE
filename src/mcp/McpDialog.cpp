@@ -480,6 +480,7 @@ void McpDialog::showCurrent()
                                         .arg(f.config.name.toHtmlEscaped(), f.config.commandLine().toHtmlEscaped(), f.where.toHtmlEscaped()),
                                     m_found);
             text->setTextFormat(Qt::RichText);
+            text->setWordWrap(true); // long command lines wrap instead of being cut at the Add button
             auto *add = new QPushButton(tr("Add"), m_found);
             const Found copy = f;
             connect(add, &QPushButton::clicked, this, [this, copy] {

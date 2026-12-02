@@ -68,6 +68,24 @@ void MainWindow::createLspMenu(QMenu *menu)
 namespace {
 
 // A non-clickable line inside a menu (headers, status text), styled with the theme.
+// A server's message broken into lines of about `width` characters at spaces: tooltips and menu labels do not wrap.
+QString wrapped(const QString &text, int width = 90)
+{
+    QStringList out;
+    for (const QString &line : text.split(QLatin1Char('\n'))) {
+        QString cur;
+        for (const QString &word : line.split(QLatin1Char(' '))) {
+            if (!cur.isEmpty() && cur.size() + 1 + word.size() > width) {
+                out << cur;
+                cur.clear();
+            }
+            cur += (cur.isEmpty() ? QString() : QStringLiteral(" ")) + word;
+        }
+        out << cur;
+    }
+    return out.join(QLatin1Char('\n'));
+}
+
 void addMenuLabel(QMenu *menu, const QString &html)
 {
     auto *label = new QLabel(html);
@@ -140,6 +158,10 @@ void MainWindow::rebuildLspMenu()
         const QString where = !st.detail.isEmpty() && st.status != Status::Running ? st.detail : st.path;
         if (!where.isEmpty())
             head += QStringLiteral("<br><span style='color:%1'>%2</span>").arg(theme.textMuted.name(), where.toHtmlEscaped());
+        if (!st.importError.isEmpty() && st.status == Status::Running)
+            head += QStringLiteral("<br><span style='color:%1'>⚠ %2</span><br><span style='color:%3'>%4</span>")
+                        .arg(theme.gitModified.name(), tr("The Gradle build was not imported: libraries are unknown").toHtmlEscaped(),
+                             theme.textMuted.name(), wrapped(st.importError).toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>")));
         for (const QString &op : st.operations) // what it is busy with (import, indexing …), newest first
             head += QStringLiteral("<br><span style='color:%1'>⟳ %2</span>").arg(theme.accent.name(), op.toHtmlEscaped());
         addMenuLabel(sub, head);
@@ -292,6 +314,15 @@ void MainWindow::updateLspStatus()
                 text += QStringLiteral("  ⚠ %1").arg(w);
             color = e ? t.gitConflict : (w ? t.gitModified : t.gitAdded);
             tip = tr("%1 — running").arg(st.detail.isEmpty() ? name : st.detail);
+            if (!st.importError.isEmpty() && !st.syncing && st.progress.isEmpty()) {
+                // Without the build the server knows no library: say so instead of failing quietly.
+                text += tr("  ⚠ build not imported");
+                color = t.gitModified;
+                tip += tr("\n\nIt could not import the Gradle build, so it knows none of the project's libraries: no completion, "
+                          "imports or Go to Definition for them until the import works. Gradle said:\n%1\n\n"
+                          "After fixing the build, LSP > Sync Build Files imports it again; Show Server Log has the details.")
+                           .arg(wrapped(st.importError));
+            }
             if (st.syncing) {
                 text += tr("  ⟳ Syncing build files…");
                 tip += tr("\nSyncing the Gradle / Maven project — completion and errors may be incomplete until it ends");
@@ -349,6 +380,10 @@ void MainWindow::goToDefinition(CodeEditor *editor, int line, int column, LspMan
     for (Document *d : m_editors->documents())
         if (m_editors->editorFor(d) == editor)
             doc = d;
+    // R.string.x / @string/x and the manifest's class names: QODE reads the resources itself (kotlin-lsp only knows the R
+    // class of its last import, and no server reads resource XML).
+    if (doc && what == LspManager::Navigate::Definition && androidResourceDefinition(editor, doc->filePath(), line, column))
+        return;
     if (!doc || !m_lsp->isServed(doc)) {
         statusBar()->showMessage(what == LspManager::Navigate::TypeDefinition ? tr("Go to Type Definition needs a running language server for this file")
                                  : what == LspManager::Navigate::Implementation ? tr("Go to Implementation needs a running language server for this file")
@@ -479,7 +514,10 @@ void MainWindow::fetchLibrarySources(const JarSource::Coordinates &coords, CodeE
             proc->deleteLater();
         }
     });
-    Platform::setCommand(proc, program, {QStringLiteral("-q"), QStringLiteral("-I"), script, QStringLiteral("-Pqode.sources=") + coords.text(), QStringLiteral("qodeLibrarySources")});
+    // --no-configuration-cache: the task reaches the Project at execution time, which projects with
+    // org.gradle.configuration-cache=true (Android Studio's default) reject, failing the run after the download.
+    Platform::setCommand(proc, program, {QStringLiteral("-q"), QStringLiteral("--no-configuration-cache"), QStringLiteral("-I"), script,
+                                         QStringLiteral("-Pqode.sources=") + coords.text(), QStringLiteral("qodeLibrarySources")});
     proc->start();
 }
 
@@ -785,6 +823,8 @@ void MainWindow::showLspLog(const QString &serverId)
 void MainWindow::requestColors(Document *doc, CodeEditor *editor)
 {
     // Throttle: a server that knows no colours answers nothing, and every status change asks again.
+    if (androidColors(doc, editor)) // resource XML and Compose code in an Android module: QODE's own swatches
+        return;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (!m_lsp->isServed(doc) || (!editor->hasColorSwatches() && now - m_colorAsked.value(doc, 0) < 2500))
         return;
@@ -812,6 +852,8 @@ void MainWindow::requestColors(Document *doc, CodeEditor *editor)
 // Click on a swatch: pick a new colour and write it back in the notation the text already uses.
 void MainWindow::pickColor(Document *doc, CodeEditor *editor, int index)
 {
+    if (androidPickColor(editor, index))
+        return;
     const QVector<LspColor> data = m_colorData.value(editor);
     const QTextCursor range = editor->swatchRange(index);
     if (index < 0 || index >= data.size() || range.isNull())

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "android/PreviewRenderer.h"
 #include "git/GitTypes.h"
 #include "lsp/LspManager.h"
 #include "lsp/LspTypes.h"
@@ -15,6 +16,7 @@
 
 #include "lsp/JarSource.h"
 #include <QPointer>
+#include <QDialog> // QPointer<QDialog> m_androidSdkDialog needs the full type (Qt 6.4)
 
 class CodeEditor;
 class DevServer;
@@ -38,6 +40,34 @@ class GamePanel;
 class SpringBar;
 class SpringPanel;
 class KtorBar;
+class AndroidBar;
+class AndroidDevices;
+class AndroidEmulators;
+class AndroidAppDebug;
+class AndroidRunner;
+class AndroidCheck;
+class AndroidLintState;
+namespace ResourceXml {
+struct Edit;
+}
+namespace AndroidResources {
+struct Item;
+}
+class ResourceBrowser;
+class DrawableGallery;
+class Logcat;
+class ComposePreviewPanel;
+class LayoutlibSetup;
+class LogcatPanel;
+class LogCalls;
+class ScreenRecorder;
+class ProblemScanner;
+class SignedBuild;
+namespace BuildSize {
+struct Inputs;
+}
+class AppDataDialog;
+class BuildSizeDialog;
 class KtorPanel;
 class HttpPanel;
 struct HttpResult;
@@ -277,6 +307,278 @@ private:
     QSet<QString> m_chmodAsked; // scripts whose missing exec bit was already offered this session
     QSet<QString> m_jdkFixOffered; // projects whose missing JDK was already explained this session
 
+    // Android (MainWindowAndroid.cpp): Project > Android SDK…, the AGP and API buttons of the status bar with their
+    // compatibility checks (AGP vs Gradle wrapper, JDK and compileSdk; Compose vs Kotlin; the platform installed in the
+    // SDK), the build variant button (Run / Build commands follow it), the Android bar
+    void createAndroidActions();
+    void showAndroidSdk();
+    void updateAndroidStatus(const QString &root, const QString &wrapperGradle, int jdkMajor, const QString &kotlin);
+    void agpClicked();
+    void chooseAndroidVariant();
+    void setAndroidVariant(const QString &variant);
+    // Build files or the manifest changed outside QODE (git checkout, another editor): the status bar again.
+    void refreshAndroidIfChanged();
+    // True for a file inside an Android module: its main functions do not run on the desktop JVM.
+    bool inAndroidModule(const QString &path) const;
+    // ANDROID_HOME for what QODE starts, when the project's SDK is one Gradle would not find by itself (AndroidSdk::exportRoot).
+    void applyAndroidEnvironment(const QString &root);
+    // The Android bar (module / variant / device, Run, Debug, Stop, Restart, outputs) and what it runs on a device.
+    struct AndroidTarget {
+        QString root, module, moduleDir, variant, appId, activity, serial, deviceLabel, adb, gradle;
+        bool debuggable = false;
+    };
+    void setupAndroidBar(QToolBar *tb);
+    void updateAndroidBar(const QString &root);
+    bool androidAvailable() const; // an Android app module in the project: the Android bar replaces Run / Debug
+    bool androidOwns(const QString &file) const; // F5 means install and start the app
+    // The app module, variant, application id, launcher activity and (with needDevice) the device for Run / Debug /
+    // Stop; calls `then` once the device list is known, or says in the status bar why there is none (and calls `failed`
+    // with it; then no device menu pops up). `module`: that app module instead of the one chosen in the bar.
+    void withAndroidTarget(bool needDevice, const std::function<void(const AndroidTarget &)> &then, const QString &module = QString(),
+                           const std::function<void(const QString &)> &failed = {});
+    void runAndroid();
+    void debugAndroid();
+    void stopAndroid();
+    void restartAndroid();
+    // A run command with the chosen device: ANDROID_SERIAL=<serial> before Gradle, `adb -s <serial>` (unchanged when
+    // no device is known or the command names one).
+    QString withAndroidDevice(const QString &command) const;
+    QString androidDeviceSerial() const; // the chosen device if online, else the only online one, else ""
+    // Tests in an Android module: unit tests (src/test*) through test<Variant>UnitTest, instrumented ones (src/androidTest*)
+    // through connected<Variant>AndroidTest on the device. False when `file` is not in an Android module.
+    bool runAndroidTest(Document *doc, const QString &testClass, const QString &method, bool debug);
+    QStringList androidOutputs() const; // the variant's built APK / AAB files, newest first
+    QString androidApkDir(const QString &moduleDir, const QString &variant) const; // build/outputs/apk/<flavors>/<buildType>
+    // Run / Debug / live reload through AndroidRunner; its output goes to the Logcat panel's Run page and Problems.
+    // `composable` (and its parameter provider): show that Compose preview (ui-tooling's PreviewActivity) instead of the
+    // launcher activity.
+    void startAndroidRunner(const AndroidTarget &t, bool live, bool waitForDebugger, const QString &composable = QString(),
+                            const QString &provider = QString());
+    // Debug on the device: the debugger waits for the app (am start -D), then the build starts it.
+    void beginAndroidDebug(const AndroidTarget &t, const QString &composable = QString(), const QString &provider = QString());
+    // Compose helpers (MainWindowCompose.cpp): ▶ Run Preview on a @Preview function, and the manifest entry of an
+    // activity made with New Kotlin Class/File.
+    void runComposePreview(Document *doc, const QString &cls, const QString &function, const QString &provider, bool debug);
+    // Asks to add debugImplementation(ui-tooling) to the module's build when it lacks it; false when it is still missing.
+    bool ensureComposeTooling(const QString &root, const QString &ownBuildFile, const QString &appBuildFile, const QString &title,
+                              const QString &why);
+    void offerManifestActivity(const QString &activityClass, const QString &dir);
+    // The Compose Preview panel (MainWindowComposePreview.cpp): the @Preview functions of the Kotlin file in the editor,
+    // drawn with layoutlib (PreviewRenderer) after each Android build check, which then also runs QODE's qodePreviewInfo.
+    ComposePreviewPanel *composePreviewPanel();
+    void toggleComposePreview();
+    void showComposePreview(const QString &focusKey = QString());
+    bool composePreviewShown() const;
+    void updateComposePreviewCards();   // the editor's file → cards (after edits, a switch of file)
+    void refreshComposePreview();       // build, then draw
+    QStringList composePreviewCheckArgs(const QString &root); // for the build check while the panel shows
+    void composePreviewBuilt(bool compiled, bool failedToRun, const QString &reason);
+    void renderComposePreviews();
+    void composePreviewRendered(const PreviewRenderer::Result &result);
+    void composePreviewNoticeAction();
+    QString composePreviewInfoFile(const QString &root, const QString &module) const;
+    struct PreviewItem {
+        QString key, composable, provider, title;
+        int providerIndex = 0, line = 0;
+        ComposePreview::Config config;
+    };
+    ComposePreviewPanel *m_previewPanel = nullptr;
+    PreviewRenderer *m_previewRenderer = nullptr;
+    LayoutlibSetup *m_layoutlibSetup = nullptr;
+    QAction *m_composePreviewAct = nullptr;
+    QTimer *m_previewCardsTimer = nullptr;
+    QList<PreviewItem> m_previewItems;
+    QHash<QString, int> m_previewCounts; // composable + configuration → values of its @PreviewParameter provider
+    QString m_previewFile, m_previewModule, m_previewVariant;
+    int m_previewNotice = 0;             // what the notice's button does (PreviewNotice in the .cpp)
+    bool m_previewBuildPending = false;  // a build for the previews is wanted (runs when the check may)
+    void setupAndroidRunner();
+    void pollAndroidApp();     // pidof the app on the device: Stop / Restart, the log's pids
+    void updateAndroidLogcat(); // the log follows the device
+    void updateAndroidSdkTools(const QString &root); // the bar's SDK state, adb and the emulator from the project's SDK
+    void recheckAndroidSdk(); // updateJvmStatus when the SDK or its adb appeared / went since (ANDROID_HOME, bar, status)
+    void refreshAndroidAppUid(int pid); // the app's uid for the log's "This app" (asked again for each new process)
+    void fixAndroidCrash(const QString &trace); // "Fix with QODE" on a crash in the log (MainWindowFix.cpp)
+    // The Android build check after a save, the Kotlin server's false errors in Android code, and AGP's Compose Preview
+    // task that breaks the server's import (MainWindowAndroidCheck.cpp).
+    void setupAndroidCheck();
+    void scheduleAndroidCheck(const QString &savedFile);
+    void runAndroidCheck();
+    void androidCheckFinished(bool compiled, bool failedToRun, const QString &reason);
+    bool androidBuildBusy() const; // a build of the user's runs (Run, live reload, Gradle in the terminal)
+    bool hideAndroidDiagnostic(const QString &path, const LspDiagnostic &d);
+    QVector<LspDiagnostic> androidCheckDiagnostics(const QString &path, const QVector<LspDiagnostic> &shown) const;
+    void restartKotlinForResources(); // once the R class first exists: the server reads it only when it imports the build
+    void androidImportFailed(const QString &serverId, const QString &logFile);
+    QStringList composePreviewGaps(const QString &root) const; // what the build lacks for AGP's Compose Preview task
+    void fixComposePreviewTask();
+    AndroidCheck *m_androidCheck = nullptr;
+    QTimer *m_androidCheckTimer = nullptr;
+    QAction *m_androidCheckAct = nullptr;
+    bool m_androidCheckDue = false;       // a save came while a build of the user's ran: check once it ends
+    int m_androidCheckErrors = -1;        // errors of the last check (-1: none ran)
+    QSet<QString> m_androidHiddenR;       // files whose unresolved R references the filter hides
+    qint64 m_androidRStamp = 0;           // R.jar's time when the Kotlin server first had it (ms; 0: no R class yet)
+    QString m_composePreviewFailed;       // ":app" when the Kotlin server's import failed on the Compose Preview task
+    mutable QHash<QString, bool> m_androidPathCache; // inAndroidModule for the filter (cleared when the build changes)
+    // Android lint (MainWindowAndroidLint.cpp): lint<Variant> in the terminal, its report in Problems and the editor
+    // (findings follow the text while it is edited), Alt+Enter fixes and suppressions, the baseline.
+    void setupAndroidLint();
+    void runAndroidLint();
+    void loadAndroidLint(bool announce); // reads the reports that changed since they were last read
+    void clearAndroidLint();
+    void markLintHandled(const QList<int> &issues); // fixed / suppressed in the editor: out of Problems and the editor
+    QVector<LspDiagnostic> androidLintDiagnostics(const QString &path);
+    QList<QPair<QString, std::function<void()>>> androidLintActions(Document *doc, CodeEditor *editor);
+    void createAndroidLintBaseline();
+    QObject *androidLintSource() const; // the findings' key in Tasks > Problems
+    // The permission helper (MainWindowAndroidPermissions.cpp): calls needing a permission the manifest lacks are
+    // warnings; Alt+Enter adds the uses-permission lines and the run-time request.
+    void setupAndroidPermissions();
+    QString androidManifestFor(const QString &path, QSet<QString> *declared) const;
+    QVector<LspDiagnostic> androidPermissionDiagnostics(const QString &path);
+    QList<QPair<QString, std::function<void()>>> androidPermissionActions(Document *doc, CodeEditor *editor);
+    // Release builds (MainWindowAndroidRelease.cpp): New Keystore…, Generate Signed Bundle / APK… (the key handed to
+    // Gradle as AGP's injected signing properties, R8 turned on at the user's click, R8's report and missing rules).
+    void newAndroidKeystore();
+    void generateSignedBuild();
+    // Turns R8 on for `buildType` of the module (Gradle path) after a confirmation; true when the build file changed.
+    bool enableAndroidShrinking(const QString &module, const QString &buildType);
+    // Appends `rules` the module's rule file lacks (AndroidProject::Module::keepRulesFile; created when missing). True
+    // when the file has them afterwards.
+    bool addAndroidKeepRules(const QString &module, const QStringList &rules, const QString &comment);
+    void reapplyAndroidDiagnostics(); // open Kotlin / Java files: their QODE hints again
+    // Keep rules (MainWindowAndroidRelease.cpp, android/KeepRuleCheck): calls that find classes by name (Gson, Moshi,
+    // Firebase, Class.forName, getMethod) where R8 renames the class are warnings; Alt+Enter adds the keep rule.
+    void setupAndroidKeepRules();
+    QVector<LspDiagnostic> androidKeepRuleDiagnostics(const QString &path);
+    QList<QPair<QString, std::function<void()>>> androidKeepRuleActions(Document *doc, CodeEditor *editor);
+    struct KeepRuleFinding {
+        int start = 0, length = 0;
+        QString library, qualified, member, rule, message, module;
+    };
+    QList<KeepRuleFinding> androidKeepRuleFindings(const QString &path, const QString &text) const;
+    // A rule file (.keep / .pro) of an Android module: rules that keep far more than needed (KeepRuleCheck::broadRules).
+    QVector<LspDiagnostic> androidRuleFileDiagnostics(const QString &path);
+    // A crash of a release build in the source names: decoded with the app module's newest mapping.txt (Retrace);
+    // {decoded, note} or empty when the trace has no renamed class.
+    QStringList androidRetrace(const QString &trace) const;
+    // Save Signing in Build…: keystore.properties (git-ignored, owner-only) and a signingConfigs block that reads it.
+    bool saveAndroidSigning(const QString &module, const QString &buildType, const QString &storeFile, const QString &storePassword,
+                            const QString &keyAlias, const QString &keyPassword);
+    QAction *m_androidKeystoreAct = nullptr;
+    QAction *m_androidSignedAct = nullptr;
+    // Build size report (MainWindowAndroidRelease.cpp, android/BuildSize): an APK / AAB by category and library, with
+    // the changes since the previous build; recorded after each signed build.
+    void showAndroidBuildSize(const QString &file = QString());
+    void recordAndroidBuildSize();
+    QString newestAndroidRelease() const;
+    BuildSize::Inputs androidSizeInputs(const QString &file) const;
+    QString androidSizeKey(const BuildSize::Inputs &inputs) const;
+    QAction *m_androidSizeAct = nullptr;
+    QPointer<BuildSizeDialog> m_buildSizeDialog;
+    // App Data (MainWindowAndroidDevices.cpp, android/AppDataDialog): the app's private files on a device through run-as.
+    void showAndroidAppData(const QString &serial = QString());
+    QAction *m_androidAppDataAct = nullptr;
+    QPointer<AppDataDialog> m_appDataDialog;
+    QPointer<QDialog> m_signedBuildDialog;
+    SignedBuild *m_signedBuild = nullptr;
+    ProblemScanner *m_signedProblems = nullptr;
+    AndroidLintState *m_lint = nullptr;
+    QAction *m_androidLintAct = nullptr;
+    QAction *m_androidLintBaselineAct = nullptr;
+    // Android resources (MainWindowAndroidRes.cpp): R.<type>. / @<type>/ completion, Go to Definition of resources and
+    // the manifest's class names, colour swatches in resource XML and Compose code, vector drawable preview.
+    void wireAndroidResources(Document *doc, CodeEditor *ed);
+    bool androidResourceDefinition(CodeEditor *editor, const QString &path, int line, int column); // true: handled
+    bool androidColors(Document *doc, CodeEditor *editor);      // true: the swatches are QODE's own (no server asked)
+    bool androidPickColor(CodeEditor *editor, int index);       // true: handled
+    QString androidVectorSvg(const QString &path, const QString &text, QString *error) const;
+    // Changing resources (MainWindowResources.cpp). Every edit of a values file is a splice of its text (ResourceXml):
+    // through the open document (one undo step, saved when it had no unsaved changes) or written to the file (local
+    // history keeps the version before). A missing file is created from "" with its folder.
+    bool applyResourceEdits(const QString &path, const QList<ResourceXml::Edit> &edits, QString *error = nullptr);
+    QString resourceText(const QString &path) const; // the open document's text, else the file's
+    // The Resources section of the left panel (shown in Android projects).
+    void setupResourceBrowser();
+    void updateResourceBrowser(const QString &root);
+    QString androidResDir(const QString &moduleDir) const; // <module>/src/main/res ("" module: the main module)
+    void openResourceDeclaration(const QString &file, int line, const QString &name);
+    // New value resource through NewResourceDialog (name / value filled in when given); `added` gets the name used.
+    bool addAndroidResource(const QString &kind, const QString &moduleDir, const QString &name = QString(), const QString &value = QString(),
+                            QString *added = nullptr);
+    void deleteAndroidResources(const QList<AndroidResources::Item> &decls);
+    ResourceBrowser *m_resBrowser = nullptr;
+    int m_resSection = -1;
+    // Values files shown as tables (ValuesTable, through the editor's Table switch): strings with their translations,
+    // colours, dimens. `mode` is a ValuesTable::Mode, -1 when the file has no table.
+    void setupValuesTables();
+    bool valuesTableMode(const Document *doc, int *mode);
+    void openValuesTable(const QString &type, const QString &moduleDir, const QString &select = QString());
+    struct ValuesMode {
+        int revision = -1;
+        int mode = -1;
+    };
+    QHash<const Document *, ValuesMode> m_valuesModes;
+    std::function<void(const QString &type, const QString &name)> m_renameResource; // set by the rename feature
+    // Drawables: the gallery, Vector from SVG, Picture, Launcher Icon (MainWindowResources.cpp).
+    void showDrawableGallery(const QString &moduleDir);
+    void importAndroidDrawable(const QString &kind, const QString &moduleDir); // "svg", "picture", "launcher"
+    QPointer<DrawableGallery> m_gallery;
+    // Resources in code (MainWindowResActions.cpp): Extract String Resource, Rename, Find Usages, value hints.
+    struct ResUse {
+        QString path;
+        int start = 0, length = 0; // the name (or R field) in the file's text
+        int line = 0, column = 0;  // 0-based
+        QString lineText;
+        bool declaration = false; // name="…" of a values element
+    };
+    // Every R.<type>.<field> (Kotlin / Java) and @<type>/<name> (XML) in the Android modules' src/ folders, plus the
+    // values declarations when `declarations`.
+    QList<ResUse> androidResourceUses(const QString &type, const QString &name, bool declarations) const;
+    void findAndroidResourceUsages(const QString &type, const QString &name);
+    void renameAndroidResource(const QString &type, const QString &name);
+    QList<QPair<QString, std::function<void()>>> androidResourceActions(Document *doc, CodeEditor *editor);
+    QVector<LspInlayHint> androidResourceHints(Document *doc, int firstLine, int lastLine);
+    // The android_resources tool's window side: list, get, missing_translations; plan_set / plan_remove answer with the
+    // line edits the chat applies (and journals) itself.
+    QJsonObject ideAndroidResources(const QJsonObject &args);
+    LogcatPanel *logcatPanel();
+    void toggleLogcat();
+    // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.
+    void androidDeviceAction(int action, const QString &serial);
+    void startAndroidEmulator(const QString &avd);
+    void pairAndroidWireless(); // the device menu's Pair Devices Using Wi-Fi…
+    void recordAndroidScreen(const QString &serial, const QString &label);
+    void takeAndroidScreenshot(const QString &serial, const QString &label);
+    QString androidScreenshotFile(const QString &label) const;
+    void pruneAndroidScreenshots();
+    AndroidEmulators *m_androidEmulators = nullptr;
+    QString m_androidPendingAvd; // an emulator started from the menu: chosen as the device once adb lists it
+    AndroidRunner *m_androidRunner = nullptr;
+    ProblemScanner *m_androidProblems = nullptr;
+    Logcat *m_logcat = nullptr;
+    LogcatPanel *m_logcatPanel = nullptr;
+    LogCalls *m_logCalls = nullptr; // the project's Log calls, for Logcat's links to them
+    ScreenRecorder *m_screenRecorder = nullptr; // the device menu's Record Screen (created on first use)
+    QAction *m_logcatAct = nullptr;
+    QTimer *m_androidAppPoll = nullptr;
+    QTimer *m_androidSdkPoll = nullptr; // while adb is missing: notices an SDK / Platform-Tools installed meanwhile
+    QString m_androidSdkTools;          // "<sdk>|<adb>" as updateAndroidSdkTools last found them
+    bool m_androidPolling = false;
+    QSet<QString> m_androidPsSerials; // devices without pidof (Android 6 and older): pollAndroidApp asks ps
+    QString m_androidUidFor;          // serial, app id and pid the log's uid was asked for
+    QString m_androidAppId; // the chosen module's application id for the chosen variant
+    AndroidBar *m_androidBar = nullptr;
+    QAction *m_androidBarAct = nullptr;
+    AndroidDevices *m_androidDevices = nullptr;
+    AndroidAppDebug *m_androidDebug = nullptr;
+    bool m_androidSession = false; // the DebugSession running is the one attached through m_androidDebug
+    qint64 m_androidBuildSince = 0; // an assemble / bundle started then: its output is announced when the build ends
+    QAction *m_androidSdkAct = nullptr;
+    QToolButton *m_agpBtn = nullptr, *m_androidApiBtn = nullptr, *m_androidVariantBtn = nullptr;
+    QPointer<QDialog> m_androidSdkDialog;
+
     // Java / Kotlin editing: Copy Reference, New Kotlin / Java class, Kotlin scratch files, completion of gradle.properties /
     // local.properties / gradle-wrapper.properties keys and of @file: annotations (MainWindowJvmEdit.cpp)
     void createJvmEditActions();
@@ -426,6 +728,32 @@ private:
     QJsonObject idePreviewStatus() const;
     QJsonObject idePreviewAction(const QString &action, const QJsonObject &args);
     int m_previewConsoleRead = 0; // the serial of the last console entry preview_console returned
+    // The chat's Android tools (group "android"; MainWindowIdeAndroid.cpp): status, choosing a device / variant, Run /
+    // Stop / Restart and its state, the build check and lint, the log, a screenshot. Long waits happen in AgentTools.
+    QJsonObject ideAndroid(const QString &action, const QJsonObject &args);
+    QJsonObject ideAndroidStatus() const;
+    QJsonObject ideAndroidSelect(const QString &device, const QString &variant);
+    QJsonObject ideAndroidRunState(const QJsonObject &args) const;
+    QJsonObject ideAndroidScreenshot(bool show);
+    struct AndroidAgent {
+        // The chat's last android_run: "" none, waiting (for a device), building, failed, started, installed, stopped,
+        // restarted, error.
+        QString run;
+        QString error;      // why it is "error"
+        QStringList tail;   // the last lines Run printed (for a failed build without parsed errors)
+        qint64 logSeq = -1; // the log's last entry when the app was started (its log lines since then)
+        bool checkWaited = false; // android_check started the check that runs
+        QString checkReason;      // Gradle's words when the last check could not compile at all
+        qint64 checkAsked = 0;    // when android_check asked during live reload (ms): the live build answers
+        qint64 buildStarted = 0;  // when Run's last build began (ms)
+        QString emulatorFailed;   // "<avd>\n<why>": the emulator android_run started did not come up
+    } m_androidAgent;
+    QString m_androidInstallFailure; // what adb's "Failure [...]" said in Run's last build ("" when none)
+    QString androidInstallFailureText() const; // a sentence for it, "" when none
+    bool m_androidInstallFailureShown = false; // its dialog came up in this Run / Debug (live rebuilds do not repeat it)
+    bool showAndroidInstallFailure();          // that dialog (once per run, status bar after); false when there is no failure
+    bool androidLintRunning() const; // QODE started lint and its report has not been read yet
+    QList<BuildProblem> androidLintProblems() const;
 
     // Git
     void createGitActions();

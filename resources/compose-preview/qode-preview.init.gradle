@@ -1,0 +1,74 @@
+// Written by QODE (Compose Preview). `qodePreviewInfo` writes what QODE's preview renderer needs to a JSON file: the
+// module's compiled classes and R.jar (AGP's ScopedArtifact.CLASSES, so the Kotlin / Java compile and the R class run
+// first), its runtime libraries' classes and resource folders, and its own resource folders. Only active with
+// -Pqode.preview.module; nothing is written into the project.
+import groovy.json.JsonOutput
+
+abstract class QodePreviewInfoTask extends DefaultTask {
+    @InputFiles abstract ListProperty<RegularFile> getProjectJars()
+    @InputFiles abstract ListProperty<Directory> getProjectDirs()
+    @InputFiles abstract ConfigurableFileCollection getLibraryJars()
+    @Internal abstract ConfigurableFileCollection getLibraryRes()
+    @Internal abstract ConfigurableFileCollection getLibraryAssets()
+    @Internal abstract ListProperty<String> getResDirs()
+    @Internal abstract ListProperty<String> getAssetDirs()
+    @Internal abstract Property<String> getNamespace()
+    @Internal abstract Property<String> getOut()
+
+    @TaskAction
+    void write() {
+        def info = [
+            namespace : namespace.getOrElse(''),
+            projectJars: projectJars.get().collect { it.asFile.absolutePath },
+            projectDirs: projectDirs.get().collect { it.asFile.absolutePath },
+            libraryJars: libraryJars.files.collect { it.absolutePath },
+            libraryRes : libraryRes.files.collect { it.absolutePath },
+            libraryAssets: libraryAssets.files.collect { it.absolutePath },
+            res        : resDirs.get(),
+            assets     : assetDirs.get(),
+        ]
+        File f = new File(out.get())
+        f.parentFile.mkdirs()
+        f.setText(JsonOutput.prettyPrint(JsonOutput.toJson(info)), 'UTF-8')
+        println('QODE-PREVIEW info ' + f)
+    }
+}
+
+def qodeProps = gradle.startParameter.projectProperties
+def qodeModule = qodeProps['qode.preview.module']
+def qodeVariant = qodeProps['qode.preview.variant'] ?: 'debug'
+if (qodeModule) {
+    gradle.allprojects { p ->
+        if (p.path != qodeModule)
+            return
+        ['com.android.application', 'com.android.library'].each { id ->
+            p.plugins.withId(id) {
+                def components = p.extensions.getByName('androidComponents')
+                components.onVariants(components.selector().withName(qodeVariant)) { v ->
+                    def t = p.tasks.register('qodePreviewInfo', QodePreviewInfoTask) { t ->
+                        t.out.set(qodeProps['qode.preview.out'])
+                        t.namespace.set(v.namespace)
+                        def conf = v.runtimeConfiguration
+                        def view = { String type -> conf.incoming.artifactView { a -> a.lenient(true); a.attributes { it.attribute(Attribute.of('artifactType', String), type) } }.files }
+                        t.libraryJars.from(view('android-classes-jar'))
+                        // Internal (not fingerprinted: thousands of files), but built: the AARs' resources are
+                        // unpacked by Gradle transforms the first time.
+                        def res = view('android-res')
+                        def assets = view('android-assets')
+                        t.libraryRes.from(res)
+                        t.libraryAssets.from(assets)
+                        t.dependsOn(res, assets)
+                        t.resDirs.set(v.sources.res.all.map { layers -> layers.flatten().collect { it.asFile.absolutePath } })
+                        t.assetDirs.set(v.sources.assets.all.map { layers -> layers.flatten().collect { it.asFile.absolutePath } })
+                    }
+                    // AGP's classes are not visible to an init script: through the plugin's class loader.
+                    ClassLoader agp = components.getClass().classLoader
+                    def scope = agp.loadClass('com.android.build.api.variant.ScopedArtifacts$Scope').getField('PROJECT').get(null)
+                    def classes = agp.loadClass('com.android.build.api.artifact.ScopedArtifact$CLASSES').getField('INSTANCE').get(null)
+                    v.artifacts.forScope(scope).use(t)
+                        .toGet(classes, { it.projectJars } as kotlin.jvm.functions.Function1, { it.projectDirs } as kotlin.jvm.functions.Function1)
+                }
+            }
+        }
+    }
+}

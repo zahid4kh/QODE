@@ -240,7 +240,7 @@ void AgentTools::setGroups(const QStringList &groups)
 
 const QStringList &AgentTools::allGroups()
 {
-    static const QStringList groups{"preview", "servers", "http", "jvm_debug"};
+    static const QStringList groups{"preview", "servers", "http", "jvm_debug", "android"};
     return groups;
 }
 
@@ -1531,6 +1531,7 @@ ToolResult AgentTools::problemsTool(const QJsonObject &a)
     const QString level = str(a, "severity").trimmed().toLower();
     const int maxSeverity = level == QLatin1String("error") ? 1 : level == QLatin1String("all") ? 4 : 2;
     QVector<Diag> rows;
+    QSet<QString> buildPaths; // rows from compiler output (terminal, Android build): not a language server's last report
     for (const QJsonValue &v : r.value("rows").toArray()) {
         const QJsonObject o = v.toObject();
         Diag d;
@@ -1541,6 +1542,8 @@ ToolResult AgentTools::problemsTool(const QJsonObject &a)
         d.message = o.value("message").toString();
         d.source = o.value("source").toString();
         d.code = o.value("code").toString();
+        if (o.value("build").toBool())
+            buildPaths.insert(Platform::pathKey(d.path) + QLatin1Char(':') + QString::number(d.line) + QLatin1Char(':') + d.message);
         if (d.severity <= maxSeverity && !AiEnv::isSensitive(d.path))
             rows.append(d);
     }
@@ -1557,7 +1560,8 @@ ToolResult AgentTools::problemsTool(const QJsonObject &a)
     for (const Diag &d : std::as_const(rows)) {
         d.severity == 1 ? ++errors : (d.severity == 2 ? ++warnings : 0);
         files.insert(d.path);
-        closedFiles = closedFiles || (d.source != QLatin1String("terminal") && !open.contains(Platform::pathKey(d.path)));
+        const bool fromBuild = buildPaths.contains(Platform::pathKey(d.path) + QLatin1Char(':') + QString::number(d.line) + QLatin1Char(':') + d.message);
+        closedFiles = closedFiles || (!fromBuild && !open.contains(Platform::pathKey(d.path)));
         if (lines.size() >= 80) {
             ++skipped;
             continue;
@@ -1874,7 +1878,11 @@ void AgentTools::registerAll()
 
     add({"get_problems", "Everything QODE knows is wrong in the project: the language servers' errors and warnings of every file they "
                          "reported on, and compiler errors printed in QODE's terminal (source \"terminal\"), as the Tasks > Problems view "
-                         "and the editor show them. The overview; get_diagnostics checks one file against its current text.",
+                         "and the editor show them. In an Android project also the Android build check's errors (source \"android build "
+                         "check\": QODE compiles the app in the background after each save, covering Kotlin, Java, resources and the manifest, "
+                         "files that are not open included), those of the Android bar's Run (\"android run\") and Android lint's findings after "
+                         "it was run (\"android lint\", the check's id as code). The overview; "
+                         "get_diagnostics checks one file against its current text.",
          withEnum(makeSchema({{"path", "string", "Only this file or folder. Default: the whole project.", false},
                               {"severity", "string", "error, warning (errors and warnings, default) or all.", false}}),
                   "severity", {"error", "warning", "all"}),
@@ -1973,6 +1981,7 @@ void AgentTools::registerAll()
     registerPreviewTools();
     registerHttpTools();
     registerDebugTools();
+    registerAndroidTools();
 }
 
 } // namespace agent

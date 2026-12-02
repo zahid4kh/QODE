@@ -1,4 +1,5 @@
 #include "ClaudeClient.h"
+#include "app/NetworkManager.h"
 
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
@@ -47,7 +48,7 @@ bool frontier(const Family &f)
 
 ClaudeClient::ClaudeClient(QObject *parent)
     : QObject(parent)
-    , m_net(new QNetworkAccessManager(this))
+    , m_net(new NetworkManager(this))
     , m_retryTimer(new QTimer(this))
 {
     m_retryTimer->setSingleShot(true);

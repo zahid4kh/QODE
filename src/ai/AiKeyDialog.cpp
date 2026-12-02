@@ -1,4 +1,5 @@
 #include "AiKeyDialog.h"
+#include "app/NetworkManager.h"
 
 #include "settings/Icons.h"
 #include "settings/SettingsManager.h"
@@ -19,7 +20,7 @@
 AiKeyDialog::AiKeyDialog(AiEnv::Provider provider, QWidget *parent)
     : QDialog(parent)
     , m_provider(provider)
-    , m_net(new QNetworkAccessManager(this))
+    , m_net(new NetworkManager(this))
 {
     const bool claude = provider == AiEnv::Provider::Claude;
     const QString name = AiEnv::providerName(provider);

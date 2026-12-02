@@ -1,4 +1,6 @@
 #include "jvm/JdkScanner.h"
+
+#include "android/AndroidProject.h"
 #include "jvm/JdkInstaller.h"
 #include "jvm/JvmTools.h"
 #include "platform/AppPaths.h"
@@ -16,6 +18,35 @@
 namespace JdkScanner {
 
 namespace {
+
+// gradle/gradle-daemon-jvm.properties: toolchainVersion and toolchainVendor ("ADOPTIUM", "JETBRAINS", …).
+void daemonCriteria(const QString &root, int *version, QString *vendor)
+{
+    QFile f(root + QStringLiteral("/gradle/gradle-daemon-jvm.properties"));
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    for (const QString &raw : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        const int eq = line.indexOf(QLatin1Char('='));
+        if (line.startsWith(QLatin1Char('#')) || eq < 0)
+            continue;
+        const QString key = line.left(eq).trimmed(), value = line.mid(eq + 1).trimmed();
+        if (key == QLatin1String("toolchainVersion"))
+            *version = majorOf(value);
+        else if (key == QLatin1String("toolchainVendor"))
+            *vendor = value;
+    }
+}
+
+// Letters only, lower case: "Eclipse Adoptium" -> "eclipseadoptium", "ADOPTIUM" -> "adoptium".
+QString letters(const QString &s)
+{
+    QString out;
+    for (const QChar c : s)
+        if (c.isLetter())
+            out += c.toLower();
+    return out;
+}
 
 QString releaseValue(const QString &text, const char *key)
 {
@@ -153,21 +184,22 @@ Jdk defaultJdk(const QList<Jdk> &all)
     return {};
 }
 
-Jdk forGradle(const QList<Jdk> &all, const QString &gradleVersion, const QString &chosenHome)
+Jdk forGradle(const QList<Jdk> &all, const QString &gradleVersion, const QString &chosenHome, int minJava)
 {
+    auto fits = [&gradleVersion, minJava](const Jdk &j) { return j.major >= minJava && JvmTools::gradleRunsOn(gradleVersion, j.major); };
     const Jdk chosen = chosenHome.isEmpty() ? Jdk() : fromHome(chosenHome);
     const Jdk system = defaultJdk(all);
     for (const Jdk &j : {chosen, system})
-        if (j.isValid() && JvmTools::gradleRunsOn(gradleVersion, j.major))
+        if (j.isValid() && fits(j))
             return j;
-    if (gradleVersion.isEmpty())
+    if (gradleVersion.isEmpty() && minJava <= 0)
         return {};
     // `all` is sorted newest first: the newest JDK (not a JRE) this Gradle runs on.
     for (const Jdk &j : all)
-        if (!j.jre && JvmTools::gradleRunsOn(gradleVersion, j.major))
+        if (!j.jre && fits(j))
             return j;
     for (const Jdk &j : all)
-        if (JvmTools::gradleRunsOn(gradleVersion, j.major))
+        if (fits(j))
             return j;
     return {};
 }
@@ -182,7 +214,43 @@ Needs needsOf(const QString &root, const QList<Jdk> &all, const QString &chosenH
         return n;
     n.isGradle = true;
     n.gradle = JvmTools::wrapperVersion(root).value;
-    n.runner = forGradle(all, n.gradle, chosenHome);
+    const AndroidProject android = AndroidProject::detect(root);
+    if (android.isValid() && !android.agp().isEmpty()) {
+        n.agp = android.agp().value;
+        n.agpJava = Agp::minJava(n.agp);
+    }
+    n.runner = forGradle(all, n.gradle, chosenHome, n.agpJava);
+    // Daemon JVM criteria (Gradle 8.8+) win over JAVA_HOME and org.gradle.java.home. Among several matching JDKs Gradle
+    // prefers the JVM the wrapper runs on (the project / system JDK), then the newest: pick the same one, so a server's
+    // import (which names its JDK) and gradlew share one daemon.
+    QString vendor;
+    daemonCriteria(root, &n.daemonJava, &vendor);
+    if (n.daemonJava > 0 && (n.gradle.isEmpty() || JvmTools::compareVersions(n.gradle, QStringLiteral("8.8")) >= 0)) {
+        auto matches = [&n, &vendor](const Jdk &j, bool checkVendor) {
+            return j.isValid() && !j.jre && j.major == n.daemonJava
+                   && (!checkVendor || vendor.isEmpty() || letters(j.vendor).contains(letters(vendor)));
+        };
+        const Jdk chosen = chosenHome.isEmpty() ? Jdk() : fromHome(chosenHome);
+        const Jdk system = defaultJdk(all);
+        Jdk pick;
+        for (bool checkVendor : {true, false}) {
+            for (const Jdk &j : {chosen, system}) // the JVM the wrapper runs on
+                if (!pick.isValid() && matches(j, checkVendor))
+                    pick = j;
+            for (const Jdk &j : all) // else the newest update of Java N
+                if (matches(j, checkVendor)
+                    && (!pick.isValid() || (!Platform::samePath(pick.home, chosen.home) && !Platform::samePath(pick.home, system.home)
+                                            && JvmTools::compareVersions(j.version, pick.version) > 0)))
+                    pick = j;
+            if (pick.isValid())
+                break;
+        }
+        n.daemonJvmInstalled = pick.isValid();
+        if (pick.isValid())
+            n.runner = pick;
+    } else {
+        n.daemonJava = 0;
+    }
     n.toolchain = v.toolchain;
     if (n.toolchain > 0 && !v.autoProvision) {
         n.toolchainMissing = true;
@@ -195,10 +263,11 @@ Needs needsOf(const QString &root, const QList<Jdk> &all, const QString &chosenH
     }
     if (n.toolchainMissing)
         n.downloads << n.toolchain;
-    if (!n.runner.isValid() && !(n.toolchainMissing && JvmTools::gradleRunsOn(n.gradle, n.toolchain))) {
-        // The newest long-term-support release this Gradle runs on.
+    if (!n.runner.isValid()
+        && !(n.toolchainMissing && n.toolchain >= n.agpJava && JvmTools::gradleRunsOn(n.gradle, n.toolchain))) {
+        // The newest long-term-support release this Gradle (and the Android Gradle plugin) runs on.
         for (int lts : {25, 21, 17, 11, 8})
-            if (JvmTools::gradleRunsOn(n.gradle, lts)) {
+            if (lts >= n.agpJava && JvmTools::gradleRunsOn(n.gradle, lts)) {
                 n.downloads << lts;
                 break;
             }

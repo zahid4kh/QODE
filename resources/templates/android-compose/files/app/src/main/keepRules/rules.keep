@@ -1,0 +1,3 @@
+# R8 keep rules for release builds. AGP reads every file in src/main/keepRules.
+# Add rules here for classes found only by reflection, for example:
+# -keep class {{package}}.SomeReflectedClass { *; }

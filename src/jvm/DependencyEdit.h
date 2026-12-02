@@ -16,6 +16,7 @@ struct Declared {
     int length = 0;
     QString where;         // "build.gradle.kts", "libs.versions.toml [versions] ktor" …
     QStringList sharedBy;  // a catalog version.ref / Maven property used by several artifacts: the others
+    bool plugin = false;   // a Gradle plugin: its id in `group`
 };
 // Build files of the root and its direct sub-folders, gradle/libs.versions.toml, pom.xml properties.
 QList<Declared> declared(const QString &root);

@@ -4,6 +4,7 @@
 #include "platform/AppPaths.h"
 
 #include "app/StartupProfile.h"
+#include "android/AndroidAppDebug.h"
 #include "debug/DebugPanel.h"
 #include "debug/DebugSession.h"
 #include "editor/CodeEditor.h"
@@ -28,6 +29,8 @@
 #include <QSaveFile>
 #include <QStackedWidget>
 #include <QStatusBar>
+
+#include <utility>
 
 namespace {
 const QString kProjectRun = QStringLiteral("@project"); // RunConfigDialog's key of the project-wide command
@@ -98,7 +101,9 @@ void MainWindow::setupDebugger()
     // A failed build never starts the program: stop waiting for it.
     connect(m_gradle->buildView(), &GradleBuildView::buildFinished, this, [this](bool failed) {
         if (failed && m_debug->state() == DebugSession::State::Connecting) {
-            m_debug->stop(true, tr("The build failed: Tasks > Problems and the Gradle panel's Build tab show why."));
+            // An Android run whose build went through but adb refused the install: Problems and Build show nothing.
+            const QString install = androidInstallFailureText();
+            m_debug->stop(true, !install.isEmpty() ? install : tr("The build failed: Tasks > Problems and the Gradle panel's Build tab show why."));
         }
     });
     connect(m_debug, &DebugSession::stopped, this, [this](const DebugStop &) {
@@ -327,7 +332,7 @@ void MainWindow::startDebug()
         runKotlinScript(doc, true);
         return;
     }
-    if (doc && (path.endsWith(QLatin1String(".kt")) || path.endsWith(QLatin1String(".java")))) {
+    if (doc && (path.endsWith(QLatin1String(".kt")) || path.endsWith(QLatin1String(".java"))) && !inAndroidModule(path)) {
         const QList<JvmTools::MainEntry> mains = JvmTools::findMains(path, doc->text());
         if (!mains.isEmpty()) {
             // The main at or above the caret, else the first one.
@@ -344,8 +349,14 @@ void MainWindow::startDebug()
     if (JvmTools::isJvmBuild(root)) {
         QString cmd = SettingsManager::instance().runCommand(kProjectRun);
         QString target = tr("the project");
+        const JvmProject jvm = JvmProject::detect(root, SettingsManager::instance().androidVariant());
+        static const QRegularExpression androidTask(QStringLiteral(R"((?:\b(?:install|connected|assemble|bundle)[A-Z]\w*|\bam\s+start\b))"));
+        if (jvm.isAndroid() && (cmd.isEmpty() || androidTask.match(cmd).hasMatch() || inAndroidModule(path))) {
+            // Not the JDWP agent QODE adds to desktop JVMs (it would go to Gradle's JVM): the app on the device.
+            debugAndroid();
+            return;
+        }
         if (cmd.isEmpty()) {
-            const JvmProject jvm = JvmProject::detect(root);
             cmd = jvm.runCommand();
             if (!jvm.configs().isEmpty())
                 target = jvm.configs().first().name;
@@ -371,6 +382,8 @@ void MainWindow::launchDebug(const QString &command, const QString &target, cons
     }
     if (!m_editors->saveAll())
         return;
+    if (std::exchange(m_androidSession, false))
+        m_androidDebug->cancel(); // a desktop session replaces one on a device: its forward goes
     debugPanel()->setTarget(target);
     breakpointsEdited(nullptr, nullptr); // the panel's list is current
     m_debug->start(port, breakpointSpecs(), m_debugPanel->breakOnUncaught());

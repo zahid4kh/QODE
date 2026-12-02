@@ -3,6 +3,8 @@
 #include "filesystem/WatchGuard.h"
 #include "EditorManager.h"
 
+#include "android/AndroidResources.h"
+
 #include "CodeEditor.h"
 #include "CsvTable.h"
 #include "Breadcrumbs.h"
@@ -86,6 +88,32 @@ public:
     CodeEditor *editor;
     Breadcrumbs *crumbs;
     CsvTableWidget *table = nullptr; // CSV / TSV files can be shown as a grid instead of the text; created on first use
+    QWidget *alt = nullptr;          // a table MainWindow provides for other files (Android values files); first use
+
+    bool altShown() const { return alt && alt->isVisible(); }
+    void showAlt(bool on, const std::function<QWidget *(QWidget *)> &make)
+    {
+        if (on == altShown())
+            return;
+        auto *lay = static_cast<QVBoxLayout *>(layout());
+        if (on) {
+            if (!alt) {
+                alt = make ? make(this) : nullptr;
+                if (!alt)
+                    return;
+                lay->insertWidget(1, alt, 1);
+            }
+            editor->hide();
+            alt->show();
+            setFocusProxy(alt);
+            alt->setFocus();
+        } else {
+            alt->hide();
+            editor->show();
+            setFocusProxy(editor);
+            editor->setFocus();
+        }
+    }
 
     bool tableShown() const { return table && table->isVisible(); }
     // Switches between the text and the grid view, carrying the caret / current cell across.
@@ -460,7 +488,10 @@ EditorManager::Entry EditorManager::addDocument(Document *doc)
     connect(editor, &CodeEditor::symbolsChanged, crumbTimer, qOverload<>(&QTimer::start));
     connect(pane->crumbs, &Breadcrumbs::previewRequested, this, &EditorManager::previewRequested);
     connect(pane->crumbs, &Breadcrumbs::tableToggleRequested, this, [this, doc, pane] {
-        pane->showTable(!pane->tableShown(), doc->textDocument(), doc->filePath());
+        if (isTabular(doc))
+            pane->showTable(!pane->tableShown(), doc->textDocument(), doc->filePath());
+        else
+            pane->showAlt(!pane->altShown(), [this, doc](QWidget *parent) { return m_tableMaker ? m_tableMaker(doc, parent) : nullptr; });
         updateCrumbs(doc);
     });
     connect(editor, &CodeEditor::blameCommitRequested, this, &EditorManager::blameCommitRequested);
@@ -512,6 +543,30 @@ EditorManager::Entry EditorManager::addDocument(Document *doc)
     return {doc, editor};
 }
 
+void EditorManager::setTableProvider(std::function<bool(const Document *)> available, std::function<QWidget *(Document *, QWidget *)> make)
+{
+    m_tableAvailable = std::move(available);
+    m_tableMaker = std::move(make);
+}
+
+QWidget *EditorManager::showTableView(Document *doc)
+{
+    const Loc l = locate(doc);
+    if (!l.group)
+        return nullptr;
+    auto *pane = static_cast<EditorPane *>(l.group->tabs()->widget(l.index));
+    if (isTabular(doc)) {
+        pane->showTable(true, doc->textDocument(), doc->filePath());
+        updateCrumbs(doc);
+        return pane->table;
+    }
+    if (!m_tableAvailable || !m_tableAvailable(doc))
+        return nullptr;
+    pane->showAlt(true, [this, doc](QWidget *parent) { return m_tableMaker ? m_tableMaker(doc, parent) : nullptr; });
+    updateCrumbs(doc);
+    return pane->altShown() ? pane->alt : nullptr;
+}
+
 bool EditorManager::isTabular(const Document *doc)
 {
     return doc && (doc->languageName() == QLatin1String("CSV") || doc->languageName() == QLatin1String("TSV"));
@@ -519,7 +574,11 @@ bool EditorManager::isTabular(const Document *doc)
 
 bool EditorManager::isPreviewable(const Document *doc)
 {
-    return doc && (doc->languageName() == QLatin1String("Markdown") || doc->filePath().endsWith(QLatin1String(".svg"), Qt::CaseInsensitive));
+    if (!doc)
+        return false;
+    const QString path = doc->filePath();
+    return doc->languageName() == QLatin1String("Markdown") || path.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive) ||
+           (path.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive) && AndroidResources::isVectorDrawable(path, doc->text()));
 }
 
 void EditorManager::updateCrumbs(Document *doc)
@@ -535,7 +594,10 @@ void EditorManager::updateCrumbs(Document *doc)
         pane->showTable(false, doc->textDocument(), doc->filePath()); // renamed away from .csv
     else if (pane->table)
         pane->table->setFileName(doc->filePath());
-    pane->crumbs->setTableToggle(isTabular(doc), pane->tableShown());
+    const bool provided = !isTabular(doc) && m_tableAvailable && m_tableAvailable(doc);
+    if (!provided && pane->altShown())
+        pane->showAlt(false, {});
+    pane->crumbs->setTableToggle(isTabular(doc) || provided, pane->tableShown() || pane->altShown());
     if (!show)
         return;
     QList<Breadcrumbs::Crumb> path = doc->isUntitled() ? QList<Breadcrumbs::Crumb>{{tr("Untitled"), -1}}

@@ -1,0 +1,13 @@
+# Gradle and build output
+.gradle/
+.kotlin/
+build/
+# Machine-specific
+local.properties
+# IDE and OS files
+.idea/
+*.iml
+.DS_Store
+# Native builds
+.cxx/
+.externalNativeBuild/

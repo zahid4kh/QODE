@@ -4,6 +4,7 @@
 
 #include "cpp/CppTools.h"
 
+#include "AndroidTreeModel.h"
 #include "ExplorerTree.h"
 #include "GitItemDelegate.h"
 #include "dialogs/NewFileDialog.h"
@@ -38,6 +39,7 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QWidgetAction>
+#include <QActionGroup>
 
 ProjectExplorer::ProjectExplorer(QWidget *parent)
     : QWidget(parent)
@@ -63,17 +65,56 @@ ProjectExplorer::ProjectExplorer(QWidget *parent)
 
     m_tree = new ExplorerTree(this);
     m_tree->setModel(m_proxy);
-    m_tree->setHeaderHidden(true);
-    m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
     m_tree->setSortingEnabled(true);
     m_tree->sortByColumn(0, Qt::AscendingOrder);
-    m_tree->setAnimated(false);
-    m_tree->setUniformRowHeights(true);
-    m_tree->setIndentation(14);
+    setupTree(m_tree);
     for (int c = 1; c < m_fsModel->columnCount(); ++c)
         m_tree->hideColumn(c);
     m_tree->setVisible(false);
+
+    // "Android ⌄" in the Explorer's section header: Android view or folders (Android builds only).
+    m_viewButton = new QToolButton(this);
+    m_viewButton->setObjectName(QStringLiteral("sectionHeader"));
+    m_viewButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_viewButton->setLayoutDirection(Qt::RightToLeft); // the chevron after the text
+    m_viewButton->setPopupMode(QToolButton::InstantPopup);
+    m_viewButton->setCursor(Qt::PointingHandCursor);
+    m_viewButton->setToolTip(tr("Choose how the Explorer shows the project"));
+    Icons::bind(m_viewButton, QStringLiteral(":/new-icons/chevron-down.svg"));
+    m_viewButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    {
+        auto *menu = new QMenu(m_viewButton);
+        menu->setLayoutDirection(Qt::LeftToRight);
+        auto *group = new QActionGroup(menu);
+        QAction *android = menu->addAction(tr("Android"), this, [this] {
+            SettingsManager::instance().setExplorerAndroidView(true);
+            showAndroidView(true);
+        });
+        android->setToolTip(tr("Modules with their manifests, packages, resources and Gradle scripts"));
+        QAction *folders = menu->addAction(tr("Project"), this, [this] {
+            SettingsManager::instance().setExplorerAndroidView(false);
+            showAndroidView(false);
+        });
+        for (QAction *a : {android, folders}) {
+            a->setCheckable(true);
+            group->addAction(a);
+        }
+        menu->addSeparator();
+        QAction *compact = menu->addAction(tr("Compact Middle Packages"), this, [this](bool on) {
+            SettingsManager::instance().setCompactPackages(on);
+            if (m_android)
+                m_android->setCompactPackages(on);
+        });
+        compact->setCheckable(true);
+        connect(menu, &QMenu::aboutToShow, this, [this, android, folders, compact] {
+            android->setChecked(m_androidView);
+            folders->setChecked(!m_androidView);
+            compact->setChecked(SettingsManager::instance().compactPackages());
+            compact->setEnabled(m_androidView);
+        });
+        m_viewButton->setMenu(menu);
+    }
+    m_viewButton->hide();
 
     m_placeholder = new QLabel(tr("No project open.\n\nUse File → New Project or\nFile → Open Project."), this);
     m_placeholder->setAlignment(Qt::AlignCenter);
@@ -92,44 +133,203 @@ ProjectExplorer::ProjectExplorer(QWidget *parent)
     connect(m_fsModel, &QAbstractItemModel::dataChanged, this, &ProjectExplorer::contentsChanged);
     connect(m_fsModel, &QFileSystemModel::fileRenamed, this, &ProjectExplorer::contentsChanged);
 
-    connect(&SettingsManager::instance(), &SettingsManager::themeChanged, m_tree->viewport(), qOverload<>(&QWidget::update));
-    connect(m_tree, &ExplorerTree::moveRequested, this, &ProjectExplorer::moveRequested);
-    connect(m_tree, &ExplorerTree::copyRequested, this, &ProjectExplorer::copyInto);
-    auto *deleteKey = new QShortcut(QKeySequence(Qt::Key_Delete), m_tree, nullptr, nullptr, Qt::WidgetShortcut);
-    connect(deleteKey, &QShortcut::activated, this, [this] {
-        QStringList sel = m_tree->selectedPaths();
+}
+
+void ProjectExplorer::setupTree(ExplorerTree *tree)
+{
+    tree->setHeaderHidden(true);
+    tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    tree->setAnimated(false);
+    tree->setUniformRowHeights(true);
+    tree->setIndentation(14);
+    tree->setProjectRoot(m_root);
+    if (m_git)
+        tree->setItemDelegate(new GitItemDelegate(m_git, tree));
+    connect(&SettingsManager::instance(), &SettingsManager::themeChanged, tree->viewport(), qOverload<>(&QWidget::update));
+    connect(tree, &ExplorerTree::moveRequested, this, &ProjectExplorer::moveRequested);
+    connect(tree, &ExplorerTree::copyRequested, this, &ProjectExplorer::copyInto);
+    auto *deleteKey = new QShortcut(QKeySequence(Qt::Key_Delete), tree, nullptr, nullptr, Qt::WidgetShortcut);
+    connect(deleteKey, &QShortcut::activated, this, [this, tree] {
+        QStringList sel = tree->selectedPaths();
         sel.removeAll(m_root);
         if (sel.size() == 1)
             deletePath(sel.first());
         else if (!sel.isEmpty())
             deletePaths(sel);
     });
-    connect(m_tree, &ExplorerTree::copyShortcut, this, [this] { copyToClipboard(m_tree->selectedPaths()); });
-    connect(m_tree, &ExplorerTree::pasteShortcut, this, [this] { pasteInto(currentDirectory()); });
-    connect(m_tree, &QTreeView::doubleClicked, this, &ProjectExplorer::onDoubleClicked);
-    connect(m_tree, &QTreeView::customContextMenuRequested, this, &ProjectExplorer::showContextMenu);
+    connect(tree, &ExplorerTree::copyShortcut, this, [this, tree] { copyToClipboard(tree->selectedPaths()); });
+    connect(tree, &ExplorerTree::pasteShortcut, this, [this] { pasteInto(currentDirectory()); });
+    connect(tree, &QTreeView::doubleClicked, this, &ProjectExplorer::onDoubleClicked);
+    connect(tree, &QTreeView::customContextMenuRequested, this, &ProjectExplorer::showContextMenu);
+}
+
+ExplorerTree *ProjectExplorer::view() const
+{
+    return m_androidView && m_androidTree ? m_androidTree : m_tree;
+}
+
+void ProjectExplorer::setAndroidProject(const AndroidProject &project)
+{
+    if (!project.isValid()) {
+        m_androidRoot.clear();
+        m_viewButton->hide();
+        showAndroidView(false);
+        if (m_android) {
+            m_androidKey.clear();
+            m_android->setProject(AndroidProject());
+        }
+        return;
+    }
+    m_androidRoot = project.root();
+    if (!m_android) {
+        m_android = new AndroidTreeModel(this);
+        m_android->setCompactPackages(SettingsManager::instance().compactPackages());
+        m_androidTree = new ExplorerTree(this);
+        m_androidTree->setModel(m_android);
+        setupTree(m_androidTree);
+        m_androidTree->setVisible(false);
+        static_cast<QVBoxLayout *>(layout())->insertWidget(layout()->indexOf(m_tree) + 1, m_androidTree, 1);
+        connect(m_android, &QAbstractItemModel::modelAboutToBeReset, this, &ProjectExplorer::saveAndroidState);
+        connect(m_android, &QAbstractItemModel::modelReset, this, &ProjectExplorer::restoreAndroidState);
+    }
+    m_android->setShowHidden(m_proxy->showHidden());
+    // Only a different build is read again here; the model's own watcher follows files appearing and going.
+    QString key = project.root();
+    for (const AndroidProject::Module &m : project.modules())
+        key += QLatin1Char('\n') + m.path + QLatin1Char('=') + m.dir + QLatin1Char('|') + m.manifest.file + QLatin1Char('|') + QString::number(int(m.kind));
+    for (const AndroidProject::GradleModule &m : project.otherModules())
+        key += QLatin1Char('\n') + m.path + QLatin1Char('=') + m.dir;
+    if (key != m_androidKey) {
+        if (m_androidKey.section(QLatin1Char('\n'), 0, 0) != project.root())
+            m_androidFresh = true;
+        m_androidKey = key;
+        m_android->setProject(project);
+    }
+    m_viewButton->setVisible(!m_root.isEmpty() && Platform::samePath(m_androidRoot, m_root));
+    showAndroidView(SettingsManager::instance().explorerAndroidView());
+}
+
+void ProjectExplorer::showAndroidView(bool on)
+{
+    on = on && m_androidTree && !m_viewButton->isHidden();
+    const bool has = !m_root.isEmpty();
+    const bool changed = on != m_androidView;
+    const QString current = changed ? pathFor(view()->currentIndex()) : QString();
+    m_androidView = on;
+    m_tree->setVisible(has && !on);
+    if (m_androidTree)
+        m_androidTree->setVisible(has && on);
+    updateViewButton();
+    if (changed && !current.isEmpty() && current != m_root) // the same file stays selected in the other view
+        revealPaths({current});
+}
+
+void ProjectExplorer::updateViewButton()
+{
+    m_viewButton->setText(m_androidView ? tr("ANDROID") : tr("PROJECT"));
+}
+
+void ProjectExplorer::saveAndroidState()
+{
+    if (!m_androidTree)
+        return;
+    m_androidExpanded.clear();
+    m_androidExpandedPaths.clear();
+    std::function<void(const QModelIndex &)> walk = [&](const QModelIndex &parent) {
+        for (int r = 0; r < m_android->rowCount(parent); ++r) {
+            const QModelIndex i = m_android->index(r, 0, parent);
+            if (m_androidTree->isExpanded(i)) {
+                m_androidExpanded << m_android->keyOf(i);
+                const QString path = pathFor(i);
+                if (!path.isEmpty())
+                    m_androidExpandedPaths << path;
+                walk(i);
+            }
+        }
+    };
+    walk(QModelIndex());
+    m_androidCurrent = m_android->keyOf(m_androidTree->currentIndex());
+    m_androidScroll = m_androidTree->verticalScrollBar()->value();
+}
+
+void ProjectExplorer::restoreAndroidState()
+{
+    if (!m_androidTree)
+        return;
+    if (m_androidFresh) {
+        m_androidFresh = false;
+        for (const QModelIndex &i : m_android->initiallyExpanded())
+            m_androidTree->expand(i);
+        return;
+    }
+    for (const QString &k : std::as_const(m_androidExpanded)) {
+        const QModelIndex i = m_android->indexOfKey(k);
+        if (i.isValid())
+            m_androidTree->expand(i);
+    }
+    for (const QString &p : std::as_const(m_androidExpandedPaths))
+        for (QModelIndex i = m_android->indexOfPath(p); i.isValid(); i = i.parent())
+            m_androidTree->expand(i);
+    const QModelIndex cur = m_android->indexOfKey(m_androidCurrent);
+    if (cur.isValid())
+        m_androidTree->selectionModel()->setCurrentIndex(cur, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    m_androidTree->verticalScrollBar()->setValue(m_androidScroll);
+}
+
+QModelIndex ProjectExplorer::indexForPath(const QString &path) const
+{
+    if (m_androidView && m_android)
+        return m_android->indexOfPath(path);
+    return m_proxy->mapFromSource(m_fsModel->index(path));
+}
+
+void ProjectExplorer::expandPath(const QString &dir)
+{
+    const QModelIndex idx = indexForPath(dir);
+    for (QModelIndex i = idx; i.isValid(); i = i.parent())
+        view()->expand(i);
 }
 
 void ProjectExplorer::setShowHidden(bool on)
 {
     m_proxy->setShowHidden(on);
+    if (m_android)
+        m_android->setShowHidden(on);
 }
 
 void ProjectExplorer::setGitRepository(GitRepository *repo)
 {
     m_git = repo;
     m_proxy->setGitRepository(repo);
-    m_tree->setItemDelegate(new GitItemDelegate(repo, m_tree));
-    connect(repo, &GitRepository::statusChanged, m_tree->viewport(), qOverload<>(&QWidget::update));
+    for (ExplorerTree *tree : {m_tree, m_androidTree}) {
+        if (!tree)
+            continue;
+        tree->setItemDelegate(new GitItemDelegate(repo, tree));
+    }
+    connect(repo, &GitRepository::statusChanged, this, [this] {
+        m_tree->viewport()->update();
+        if (m_androidTree)
+            m_androidTree->viewport()->update();
+    });
 }
 
 void ProjectExplorer::setProjectRoot(const QString &root)
 {
+    const bool other = !Platform::samePath(root, m_root);
     m_root = root;
     m_tree->setProjectRoot(root);
+    if (m_androidTree)
+        m_androidTree->setProjectRoot(root);
     hideNotice();
     const bool has = !root.isEmpty();
-    m_tree->setVisible(has);
+    if (other) { // the Android view of this project, when setAndroidProject came first; else it comes with it
+        m_viewButton->setVisible(has && !m_androidRoot.isEmpty() && Platform::samePath(m_androidRoot, root));
+        m_androidView = false;
+        if (m_androidTree)
+            m_androidTree->setVisible(false);
+    }
+    m_tree->setVisible(has && !m_androidView);
     m_placeholder->setVisible(!has);
     m_title->setText(has ? tr("PROJECT — %1").arg(QFileInfo(root).fileName().toUpper()) : tr("PROJECT"));
 
@@ -145,18 +345,20 @@ void ProjectExplorer::setProjectRoot(const QString &root)
     const QModelIndex rootIdx = m_proxy->mapFromSource(m_fsModel->index(root));
     m_tree->expand(rootIdx);
     m_tree->setCurrentIndex(rootIdx);
+    if (other && !m_viewButton->isHidden())
+        showAndroidView(SettingsManager::instance().explorerAndroidView());
 }
 
 QString ProjectExplorer::pathFor(const QModelIndex &proxyIndex) const
 {
     if (!proxyIndex.isValid())
         return {};
-    return m_fsModel->filePath(m_proxy->mapToSource(proxyIndex));
+    return proxyIndex.data(ProjectModel::PathRole).toString();
 }
 
 QString ProjectExplorer::currentDirectory() const
 {
-    const QString p = pathFor(m_tree->currentIndex());
+    const QString p = pathFor(view()->currentIndex());
     if (p.isEmpty())
         return m_root;
     const QFileInfo fi(p);
@@ -173,6 +375,8 @@ void ProjectExplorer::refresh()
     m_fsModel->setRootPath(parentDir);
     m_tree->setRootIndex(m_proxy->mapFromSource(m_fsModel->index(parentDir)));
     m_tree->expand(m_proxy->mapFromSource(m_fsModel->index(m_root)));
+    if (m_android)
+        m_android->rebuild();
 }
 
 void ProjectExplorer::onDoubleClicked(const QModelIndex &idx)
@@ -254,7 +458,7 @@ void ProjectExplorer::copyInto(const QStringList &sources, const QString &dir)
         showError(tr("Unable to paste"), firstError);
     if (made.isEmpty())
         return;
-    m_tree->expand(m_proxy->mapFromSource(m_fsModel->index(dir)));
+    expandPath(dir);
     revealPaths(made);
 }
 
@@ -296,8 +500,7 @@ void ProjectExplorer::createFolderIn(const QString &dir)
         showError(tr("Unable to create folder"), tr("Path:\n%1\n\nReason:\n%2").arg(FileManager::displayPath(path), err));
         return;
     }
-    const QModelIndex parent = m_proxy->mapFromSource(m_fsModel->index(dir));
-    m_tree->expand(parent);
+    expandPath(dir);
 }
 
 void ProjectExplorer::renamePath(const QString &path)
@@ -338,7 +541,7 @@ void ProjectExplorer::deletePath(const QString &path)
 
 void ProjectExplorer::renameSelected()
 {
-    const QStringList sel = m_tree->selectedPaths();
+    const QStringList sel = view()->selectedPaths();
     if (sel.size() == 1 && sel.first() != m_root)
         renamePath(sel.first());
 }
@@ -371,10 +574,18 @@ void ProjectExplorer::showContextMenu(const QPoint &pos)
 {
     if (m_root.isEmpty())
         return;
-    QModelIndex idx = m_tree->indexAt(pos);
+    ExplorerTree *tree = view();
+    QModelIndex idx = tree->indexAt(pos);
     const QString path = idx.isValid() ? pathFor(idx) : m_root;
     if (idx.isValid())
-        m_tree->setCurrentIndex(idx);
+        tree->setCurrentIndex(idx);
+    if (path.isEmpty()) { // a row of the Android view that only groups others (manifests, Gradle Scripts …)
+        QMenu menu(this);
+        const bool expanded = tree->isExpanded(idx);
+        menu.addAction(expanded ? tr("Collapse") : tr("Open"), this, [tree, idx, expanded] { tree->setExpanded(idx, !expanded); });
+        menu.exec(tree->viewport()->mapToGlobal(pos));
+        return;
+    }
     const QFileInfo fi(path);
     const bool isRoot = path == m_root;
     const bool isDir = fi.isDir();
@@ -397,8 +608,8 @@ void ProjectExplorer::showContextMenu(const QPoint &pos)
         menu.addAction(tr("Close Project"), this, &ProjectExplorer::closeProjectRequested);
     } else {
         if (isDir) {
-            const bool expanded = m_tree->isExpanded(idx);
-            menu.addAction(expanded ? tr("Collapse") : tr("Open"), this, [this, idx, expanded] { m_tree->setExpanded(idx, !expanded); });
+            const bool expanded = tree->isExpanded(idx);
+            menu.addAction(expanded ? tr("Collapse") : tr("Open"), this, [tree, idx, expanded] { tree->setExpanded(idx, !expanded); });
             menu.addAction(tr("New File"), this, [this, dir] { createFileIn(dir); });
             menu.addAction(tr("New Folder"), this, [this, dir] { createFolderIn(dir); });
             if (m_newMenuHook)
@@ -422,7 +633,7 @@ void ProjectExplorer::showContextMenu(const QPoint &pos)
         menu.addAction(tr("Local History…"), this, [this, path] { emit localHistoryRequested(path); });
         menu.addAction(tr("Reveal in File Manager"), this, [path] { FileManager::revealInFileManager(path); });
     }
-    menu.exec(m_tree->viewport()->mapToGlobal(pos));
+    menu.exec(tree->viewport()->mapToGlobal(pos));
 }
 
 // A script either offers chmod +x or says, in green, that it already has it.
@@ -464,7 +675,7 @@ void ProjectExplorer::addClipboardActions(QMenu *menu, const QString &path, cons
     const QIcon copyIcon = Icons::tinted(QStringLiteral(":/new-icons/copy.svg"), fg);
     const bool isRoot = path == m_root;
     if (!isRoot) {
-        QStringList sel = m_tree->selectedPaths();
+        QStringList sel = view()->selectedPaths();
         if (!sel.contains(path))
             sel = {path};
         menu->addAction(copyIcon, tr("Copy"), this, [this, sel] { copyToClipboard(sel); });
@@ -635,7 +846,16 @@ void ProjectExplorer::revealPaths(const QStringList &paths)
         connect(m_revealTimer, &QTimer::timeout, this, [this] {
             ++m_revealTries;
             QModelIndexList found;
+            ExplorerTree *tree = view();
             for (const QString &p : std::as_const(m_revealPaths)) {
+                if (m_androidView && m_android) { // the model lists every row: open the ones above it
+                    const QModelIndex idx = m_android->indexOfPath(p);
+                    for (QModelIndex i = idx.parent(); i.isValid(); i = i.parent())
+                        tree->expand(i);
+                    if (idx.isValid())
+                        found << idx;
+                    continue;
+                }
                 // open the folders above it so the model lists the new entry
                 QStringList chain;
                 for (QString d = QFileInfo(p).absolutePath(); d.startsWith(m_root); d = QFileInfo(d).absolutePath()) {
@@ -656,11 +876,11 @@ void ProjectExplorer::revealPaths(const QStringList &paths)
                 m_revealTimer->stop();
                 if (found.isEmpty())
                     return;
-                m_tree->clearSelection();
+                tree->clearSelection();
                 for (const QModelIndex &i : std::as_const(found))
-                    m_tree->selectionModel()->select(i, QItemSelectionModel::Select | QItemSelectionModel::Rows);
-                m_tree->setCurrentIndex(found.first());
-                m_tree->scrollTo(found.first(), QAbstractItemView::EnsureVisible);
+                    tree->selectionModel()->select(i, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+                tree->setCurrentIndex(found.first());
+                tree->scrollTo(found.first(), QAbstractItemView::EnsureVisible);
             }
         });
     }

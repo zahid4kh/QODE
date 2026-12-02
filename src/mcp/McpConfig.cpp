@@ -56,7 +56,7 @@ bool writeServers(const QString &path, const QVector<ServerConfig> &servers, QSt
         *error = QObject::tr("Cannot write %1: %2").arg(path, f.errorString());
         return false;
     }
-    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    Platform::makeOwnerOnly(path);
     return true;
 }
 

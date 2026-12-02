@@ -21,6 +21,7 @@ struct Theme {
     QColor success, warning, danger, idle; // status dots, errors
     QColor findMatchBg;
     QColor brandGemini{0x4c, 0x8d, 0xf6}, brandClaude{0xd9, 0x77, 0x57}; // provider logos in the agent's model picker
+    QColor brandAndroid{0x3d, 0xdc, 0x84}; // the Android robot (Google's brand green) in the status bar and the SDK dialog
     QColor agentBg, agentPanel, agentInput, agentBorder; // the agent view: a slightly darker tone than the rest of the window
     QColor ansi[16];                       // terminal palette
 
@@ -53,4 +54,9 @@ struct Theme {
     // Claude Code's brand colour: its top bar button and send button keep it in every theme, unlike brandClaude.
     static QColor claudeCode() { return QColor(0xd9, 0x77, 0x57); }
     QString styleSheet() const;
+    // Rules for widgets inside dialogs, added after styleSheet(): rounder, roomier fields, buttons and lists, a chevron
+    // (`chevronFile`: a PNG, the style sheet cannot recolour an SVG) and a drop-down list that opens under the box.
+    // Also QODE's own check box / radio button indicators, everywhere (`checkFile`: the tick, a PNG in onAccent()):
+    // the style's own were hard to see on dark backgrounds.
+    QString dialogStyleSheet(const QString &chevronFile, const QString &chevronUpFile, const QString &checkFile) const;
 };

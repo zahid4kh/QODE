@@ -29,12 +29,21 @@ QODE itself is released under the [MIT License](LICENSE), copyright © 2026 Zahi
   | `claude.svg`, `claudecode.svg` | Claude, Claude Code | Anthropic PBC |
   | `gemini.svg` | Google Gemini | Google LLC |
   | `rust.svg` | Rust | Rust Foundation (used to refer to the Rust language, per the Rust Foundation's trademark policy) |
+  | `android.svg` | Android robot (head) | Google LLC (notice below) |
 
   As JetBrains' brand guidelines require:
 
   > Copyright © 2026 JetBrains s.r.o. Kotlin and the Kotlin logo are trademarks of JetBrains s.r.o.
   >
   > Copyright © 2026 JetBrains s.r.o. Ktor and the Ktor logo are trademarks of JetBrains s.r.o.
+
+  As Google's Android brand guidelines (<https://developer.android.com/distribute/marketing-tools/brand-guidelines#android_robot>) require:
+
+  > The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License (<https://creativecommons.org/licenses/by/3.0/>).
+  >
+  > Android is a trademark of Google LLC.
+
+  QODE uses the robot only to mark the Android app template and Android projects, and is not endorsed by Google.
 
 - **Python logo** (`resources/new-icons/python.svg`), from the Python Software Foundation's logo page (<https://www.python.org/community/logos/>), with its drop shadow removed. "Python" and the Python logos are trademarks or registered trademarks of the Python Software Foundation; QODE uses the logo only to mark the Python project template and is not endorsed by the Foundation.
 
@@ -55,3 +64,5 @@ QODE is built with the **Qt framework** (<https://www.qt.io>), used under the **
 ## Not distributed with QODE
 
 QODE can download and run tools such as language servers (for example kotlin-lsp, typescript-language-server, clangd), JDKs and Node packages, and it starts tools that are already installed (`git`, `claude`, compilers, build tools). They are fetched from their official sources at the user's request, are not part of QODE's packages, and are covered by their own licenses.
+
+The Compose Preview panel downloads, on the user's click, Android's **layoutlib** with its runtime and framework resources, **layoutlib-api** and **sdk-common** (The Android Open Source Project, Apache License 2.0), Compose's **animation-tooling-internal** (Apache License 2.0), **Guava** (Apache License 2.0) and **kxml2** (MIT-style license) from Google's Maven repository and Maven Central into QODE's data folder. QODE's preview renderer (`resources/compose-preview/QodePreview.java`, compiled on the user's machine) resolves themes and styles the way sdk-common's `ResourceResolver` does (Apache License 2.0).

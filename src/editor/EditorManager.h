@@ -40,6 +40,11 @@ public:
     Document *currentDocument() const;
     static bool isPreviewable(const Document *doc); // Markdown and SVG
     static bool isTabular(const Document *doc);     // CSV and TSV: can be shown as a table
+    // Other files with a table view (Android values files): `available` says which, `make` builds the view the first time
+    // the tab's Table switch is used. The view replaces the text the way the CSV grid does.
+    void setTableProvider(std::function<bool(const Document *)> available, std::function<QWidget *(Document *, QWidget *)> make);
+    // Shows the table of an open document (CSV grid or provided view); nullptr when it has none.
+    QWidget *showTableView(Document *doc);
     CodeEditor *currentEditor() const;
     CodeEditor *editorFor(Document *doc) const;
     QList<Document *> documents() const;
@@ -142,6 +147,8 @@ private:
     // Format / trim / final newline as configured, as one undo step. `automatic` = triggered by auto save.
     std::function<bool(Document *, CodeEditor *)> m_lspFormatter;
     std::function<void(Document *)> m_lspFixer;
+    std::function<bool(const Document *)> m_tableAvailable;
+    std::function<QWidget *(Document *, QWidget *)> m_tableMaker;
     bool formatWithLsp(Document *doc);
     void prepareForSave(Document *doc, bool automatic, const QString &path);
     bool autoSaveDocument(Document *doc);

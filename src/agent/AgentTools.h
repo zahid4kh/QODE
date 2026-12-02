@@ -102,7 +102,7 @@ public:
     const Hooks &hooks() const { return m_hooks; }
     // Set before each run (the declarations stay the same within it).
     void setExtraTools(const QVector<ExtraTool> &tools) { m_extra = tools; }
-    // Tool groups beyond the core ones that every project gets ("preview", "servers", "http", "jvm_debug"): only the
+    // Tool groups beyond the core ones that every project gets ("preview", "servers", "http", "jvm_debug", "android"): only the
     // groups set here are declared and callable. Set before each run; a chat's groups only grow (see AgentPanel).
     void setGroups(const QStringList &groups);
     // The groups in their fixed order (also the order of their prompt sections).
@@ -167,6 +167,7 @@ private:
     void registerPreviewTools(); // AgentToolsPreview.cpp
     void registerHttpTools();    // AgentToolsHttp.cpp
     void registerDebugTools();   // AgentToolsDebug.cpp
+    void registerAndroidTools(); // AgentToolsAndroid.cpp
     ToolResult executeExtra(const ExtraTool &tool, const QJsonObject &args);
     static QString extraCall(const ExtraTool &tool, const QJsonObject &args);
     void add(Spec spec) { m_specs.append(std::move(spec)); }
@@ -217,6 +218,7 @@ private:
     // The debugger tools (AgentToolsDebug.cpp).
     ToolResult debugTool(const QString &action, const QJsonObject &a);
     ToolResult debugWait(int stopsBefore, int seconds, const QString &what);
+    ToolResult androidTool(const QString &action, const QJsonObject &a); // AgentToolsAndroid.cpp
 
     struct Before {
         bool existed = false;

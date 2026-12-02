@@ -90,6 +90,7 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTimer>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -185,9 +186,11 @@ MainWindow::MainWindow(QWidget *parent)
     for (QWidget *w : {static_cast<QWidget *>(m_explorer), static_cast<QWidget *>(m_searchPanel), static_cast<QWidget *>(m_tasks)})
         hideTitle(w);
     m_side->addSection(tr("Explorer"), m_explorer);
+    m_side->setHeaderWidget(0, m_explorer->viewButton());
     m_side->addSection(tr("Version Control"), m_gitPanel);
     m_side->addSection(tr("Search"), m_searchPanel);
     m_side->addSection(tr("Tasks"), m_tasks);
+    setupResourceBrowser();
     m_side->setExpandedStates(SettingsManager::instance().sideSections());
     connect(m_side, &SideSections::expansionChanged, this, [this] { SettingsManager::instance().setSideSections(m_side->expandedStates()); });
     StartupProfile::mark(QStringLiteral("window: side sections"));
@@ -239,6 +242,7 @@ MainWindow::MainWindow(QWidget *parent)
     setupKtorPanel();
     setupDebugger();
     createJvmActions();
+    createAndroidActions();
     setupJvm();
     setupMaven();
     StartupProfile::mark(QStringLiteral("window: debugger, JVM, HTTP, Ktor, Maven"));
@@ -492,6 +496,7 @@ MainWindow::MainWindow(QWidget *parent)
                 return items;
             });
         }
+        wireAndroidResources(doc, ed); // after the providers above: it adds its completions to theirs
         if (JarSource::isLibraryPath(doc->filePath()))
             ed->setReadOnly(true); // library source unpacked by Go to Definition
         // Kotlin completions add their import (and insert the text) through a server command.
@@ -892,6 +897,7 @@ void MainWindow::onProjectOpened(const Project &p)
 {
     InstanceRegistry::instance().setClaims(InstanceRegistry::Project, {p.root});
     SettingsManager::instance().setProject(p.root);
+    applyAndroidEnvironment(p.root); // before the language servers and terminals start
     m_lsp->setProjectRoot(p.root);
     m_expoBar->setProjectRoot(p.root); // before the web-server bar: it must not offer `expo start` as a web server
     m_serverBar->setIgnoredDirs(m_expoBar->appDirs());
@@ -941,6 +947,7 @@ void MainWindow::onProjectClosed()
 {
     InstanceRegistry::instance().setClaims(InstanceRegistry::Project, {});
     SettingsManager::instance().setProject({});
+    applyAndroidEnvironment({});
     m_lsp->setProjectRoot({});
     m_expoBar->setProjectRoot({});
     m_serverBar->setIgnoredDirs({});
@@ -1022,7 +1029,7 @@ void MainWindow::updateActions()
     m_inlineEditAct->setEnabled(hasDoc);
     m_copyImageAct->setEnabled(hasDoc);
     if ((m_serverBar && m_serverBar->isAvailable()) || (m_expoBar && m_expoBar->isAvailable()) || (m_springBar && m_springBar->isAvailable())
-        || ktorAvailable()) {
+        || ktorAvailable() || androidAvailable()) {
         m_runAct->setEnabled(true);
         m_runConfigAct->setEnabled(true);
     } else {
@@ -1186,11 +1193,20 @@ static QString detectedRunCommand(const QString &root, QString *note, QList<QPai
 {
     if (root.isEmpty())
         return {};
-    const JvmProject jvm = JvmProject::detect(root);
+    const JvmProject jvm = JvmProject::detect(root, SettingsManager::instance().androidVariant());
     if (jvm.isValid()) {
-        if (note)
+        if (note) {
+            // The configuration's name when it has one: Android's deploy command is several lines long and the
+            // dialog shows it in full below anyway.
+            QString suggested = jvm.runCommand();
+            for (const JvmProject::Config &c : jvm.configs())
+                if (c.command == suggested) {
+                    suggested = c.name;
+                    break;
+                }
             *note = MainWindow::tr("<b>%1</b> project detected: <b>%2</b> is the suggested run command. Pick another detected configuration below if it fits better.")
-                        .arg(jvm.kind().toHtmlEscaped(), jvm.runCommand().toHtmlEscaped());
+                        .arg(jvm.kind().toHtmlEscaped(), suggested.toHtmlEscaped());
+        }
         if (configs)
             for (const JvmProject::Config &c : jvm.configs())
                 configs->append({c.name, c.command});
@@ -1308,6 +1324,12 @@ void MainWindow::runFile()
         runKotlinScript(d, false);
         return;
     }
+    // In an Android app project F5 installs the app on the device and starts it.
+    if (androidOwns(currentFilePath())) {
+        if (m_editors->saveAll())
+            runAndroid();
+        return;
+    }
     // In a Spring Boot project F5 means the application, unless this file type has a command of its own.
     if (springOwns(currentFilePath())) {
         const QString file = currentFilePath();
@@ -1360,7 +1382,7 @@ void MainWindow::runFile()
         // The project command builds/runs everything, so every open file has to be on disk.
         if (!m_editors->saveAll())
             return;
-        runInTerminal(RunConfigDialog::expand(projectCmd, path, root));
+        runInTerminal(withAndroidDevice(RunConfigDialog::expand(projectCmd, path, root)));
         return;
     }
     if (doc && doc->isModified() && !m_editors->saveCurrent())

@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QListView>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
@@ -57,6 +58,15 @@ QString shownLabel(const QString &label)
 }
 
 bool isNamedArgument(const LspCompletionItem &it) { return !it.builtin && it.label.trimmed().endsWith(QLatin1Char('=')); }
+
+// A class from the JDK's internal packages, which code never means to use: kotlin-lsp names the package last,
+// "(jdk.internal.javac)", and ranks jdk.internal.javac.PreviewFeature above androidx's Preview for "@Previ".
+bool internalApi(const LspCompletionItem &it)
+{
+    static const QRegularExpression package(QStringLiteral(R"(\((jdk\.internal|sun|com\.sun)(\.[\w.]*)?\)\s*$)"));
+    const QRegularExpressionMatch m = package.match(it.signature.isEmpty() ? it.detail : it.signature);
+    return m.hasMatch() && (m.captured(1) != QLatin1String("com.sun") || m.captured(2).contains(QLatin1String("internal")));
+}
 
 // Lower is better, -1 = no match.
 int matchScore(const QString &text, const QString &prefix)
@@ -113,6 +123,9 @@ public:
         beginResetModel();
         m_all = items;
         m_all += extra;
+        m_internal.resize(m_all.size());
+        for (int i = 0; i < m_all.size(); ++i)
+            m_internal[i] = internalApi(m_all[i]);
         m_rows.clear();
         endResetModel();
     }
@@ -135,6 +148,9 @@ public:
             const LspCompletionItem &x = m_all[a.index], &y = m_all[b.index];
             if (x.deprecated != y.deprecated)
                 return !x.deprecated;
+            const bool xi = m_internal[a.index], yi = m_internal[b.index];
+            if (xi != yi)
+                return yi;
             // Inside a call, the parameters it still takes (Kotlin lists them as "name =") come before everything else
             // that merely starts with the same letters.
             const bool xn = isNamedArgument(x), yn = isNamedArgument(y);
@@ -164,6 +180,7 @@ public:
 
 private:
     QVector<LspCompletionItem> m_all;
+    QVector<bool> m_internal; // per item of m_all: internalApi()
     QVector<int> m_rows;
     QString m_prefix;
 };

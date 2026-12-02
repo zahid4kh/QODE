@@ -1,6 +1,7 @@
 #include "Snippets.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <QStringList>
 
 namespace Snippets {
@@ -11,6 +12,7 @@ struct Def {
     const char *prefix;
     const char *description;
     const char *body;
+    const char *imports = nullptr; // space-separated qualified names the inserted code needs (Kotlin / Java)
 };
 
 using Defs = QVector<Def>;
@@ -217,6 +219,77 @@ const Defs &kotlin()
     return d;
 }
 
+// Offered only after '/' first on a line (`/comp`): Compose code for Kotlin files, as Android Studio's live templates.
+const Defs &compose()
+{
+    static const Defs d = {
+        {"comp", "Composable function", "@Composable\nfun ${1:Name}() {\n\t$0\n}", "androidx.compose.runtime.Composable"},
+        {"compm", "Composable function with a modifier", "@Composable\nfun ${1:Name}(modifier: Modifier = Modifier) {\n\t$0\n}",
+         "androidx.compose.runtime.Composable androidx.compose.ui.Modifier"},
+        {"prev", "Preview function", "@Preview(showBackground = true)\n@Composable\nfun ${1:Name}Preview() {\n\t$0\n}",
+         "androidx.compose.runtime.Composable androidx.compose.ui.tooling.preview.Preview"},
+        {"state", "remembered state", "var ${1:value} by remember { mutableStateOf(${2:initial}) }$0",
+         "androidx.compose.runtime.getValue androidx.compose.runtime.mutableStateOf androidx.compose.runtime.remember "
+         "androidx.compose.runtime.setValue"},
+        {"col", "Column", "Column(modifier = Modifier$1) {\n\t$0\n}", "androidx.compose.foundation.layout.Column androidx.compose.ui.Modifier"},
+        {"row", "Row", "Row(modifier = Modifier$1) {\n\t$0\n}", "androidx.compose.foundation.layout.Row androidx.compose.ui.Modifier"},
+        {"box", "Box", "Box(\n\tmodifier = Modifier$1,\n\tcontentAlignment = Alignment.${2:Center}\n) {\n\t$0\n}",
+         "androidx.compose.foundation.layout.Box androidx.compose.ui.Alignment androidx.compose.ui.Modifier"},
+        {"lazycol", "LazyColumn with items", "LazyColumn(modifier = Modifier$1) {\n\titems(${2:items}) { ${3:item} ->\n\t\t$0\n\t}\n}",
+         "androidx.compose.foundation.lazy.LazyColumn androidx.compose.foundation.lazy.items androidx.compose.ui.Modifier"},
+        {"effect", "LaunchedEffect", "LaunchedEffect(${1:Unit}) {\n\t$0\n}", "androidx.compose.runtime.LaunchedEffect"},
+    };
+    return d;
+}
+
+// Offered only after '/' first on a line, with the Compose ones: Android app structure (ViewModel, screen, navigation,
+// Room, Hilt). They use the libraries' usual names; the project needs those libraries (navigation-compose, Room, Hilt).
+const Defs &androidApp()
+{
+    static const Defs d = {
+        {"vm", "ViewModel with a StateFlow",
+         "data class ${1:Name}UiState(\n\tval isLoading: Boolean = false,\n)\n\n"
+         "class $1ViewModel : ViewModel() {\n"
+         "\tprivate val _uiState = MutableStateFlow($1UiState())\n"
+         "\tval uiState: StateFlow<$1UiState> = _uiState.asStateFlow()\n\n"
+         "\tfun ${2:refresh}() {\n\t\t_uiState.update { it.copy(${3:isLoading = true}) }$0\n\t}\n}",
+         "androidx.lifecycle.ViewModel kotlinx.coroutines.flow.MutableStateFlow kotlinx.coroutines.flow.StateFlow "
+         "kotlinx.coroutines.flow.asStateFlow kotlinx.coroutines.flow.update"},
+        {"screen", "Composable screen with its ViewModel",
+         "@Composable\nfun ${1:Name}Screen(\n\tmodifier: Modifier = Modifier,\n\tviewModel: $1ViewModel = viewModel(),\n) {\n"
+         "\tval uiState by viewModel.uiState.collectAsState()\n\t$0\n}",
+         "androidx.compose.runtime.Composable androidx.compose.runtime.collectAsState androidx.compose.runtime.getValue "
+         "androidx.compose.ui.Modifier androidx.lifecycle.viewmodel.compose.viewModel"},
+        {"navhost", "NavHost with two destinations",
+         "val navController = rememberNavController()\n"
+         "NavHost(navController = navController, startDestination = \"${1:home}\") {\n"
+         "\tcomposable(\"$1\") {\n\t\t$0\n\t}\n"
+         "\tcomposable(\"${2:details}\") {\n\t}\n}",
+         "androidx.navigation.compose.NavHost androidx.navigation.compose.composable androidx.navigation.compose.rememberNavController"},
+        {"room", "Room entity and DAO",
+         "@Entity(tableName = \"${1:items}\")\ndata class ${2:Item}(\n"
+         "\t@PrimaryKey(autoGenerate = true) val id: Long = 0,\n\tval ${3:name}: String,\n)\n\n"
+         "@Dao\ninterface $2Dao {\n"
+         "\t@Query(\"SELECT * FROM $1\")\n\tfun getAll(): Flow<List<$2>>\n\n"
+         "\t@Insert(onConflict = OnConflictStrategy.REPLACE)\n\tsuspend fun insert(item: $2)\n\n"
+         "\t@Delete\n\tsuspend fun delete(item: $2)\n}$0",
+         "androidx.room.Dao androidx.room.Delete androidx.room.Entity androidx.room.Insert androidx.room.OnConflictStrategy "
+         "androidx.room.PrimaryKey androidx.room.Query kotlinx.coroutines.flow.Flow"},
+        {"roomdb", "Room database",
+         "@Database(entities = [${1:Item}::class], version = 1)\nabstract class ${2:App}Database : RoomDatabase() {\n"
+         "\tabstract fun ${3:item}Dao(): $1Dao$0\n}",
+         "androidx.room.Database androidx.room.RoomDatabase"},
+        {"hilt", "Hilt ViewModel with an injected constructor",
+         "@HiltViewModel\nclass ${1:Name}ViewModel @Inject constructor(\n\tprivate val ${2:repository}: ${3:Repository},\n) : ViewModel() {\n\t$0\n}",
+         "androidx.lifecycle.ViewModel dagger.hilt.android.lifecycle.HiltViewModel javax.inject.Inject"},
+        {"hiltmod", "Hilt module",
+         "@Module\n@InstallIn(SingletonComponent::class)\nobject ${1:App}Module {\n\n"
+         "\t@Provides\n\t@Singleton\n\tfun provide${2:Repository}(): $2 = ${3:RepositoryImpl()}$0\n}",
+         "dagger.Module dagger.Provides dagger.hilt.InstallIn dagger.hilt.components.SingletonComponent javax.inject.Singleton"},
+    };
+    return d;
+}
+
 const Defs &shell()
 {
     static const Defs d = {
@@ -243,7 +316,36 @@ const Defs &markdown()
     return d;
 }
 
-QVector<LspCompletionItem> build(std::initializer_list<const Defs *> lists)
+// The body as it reads once inserted: placeholders show their default, empty stops vanish, a tab is four spaces.
+QString preview(const QString &body)
+{
+    static const QRegularExpression placeholder(QStringLiteral("\\$\\{\\d+:([^}]*)\\}"));
+    // A mirror ($1 after ${1:Name}) shows its placeholder's default too.
+    static const QRegularExpression numbered(QStringLiteral("\\$\\{(\\d+):([^}]*)\\}"));
+    QHash<QString, QString> defaults;
+    for (QRegularExpressionMatchIterator it = numbered.globalMatch(body); it.hasNext();) {
+        const QRegularExpressionMatch m = it.next();
+        if (!defaults.contains(m.captured(1)))
+            defaults.insert(m.captured(1), m.captured(2));
+    }
+    static const QRegularExpression mirror(QStringLiteral("\\$\\{?(\\d+)\\}?"));
+    QString text = body;
+    text.replace(placeholder, QStringLiteral("\\1"));
+    QString out;
+    int pos = 0;
+    for (QRegularExpressionMatchIterator it = mirror.globalMatch(text); it.hasNext();) {
+        const QRegularExpressionMatch m = it.next();
+        out += QStringView(text).mid(pos, m.capturedStart() - pos);
+        out += defaults.value(m.captured(1));
+        pos = int(m.capturedEnd());
+    }
+    out += QStringView(text).mid(pos);
+    text = out;
+    text.replace(QLatin1Char('\t'), QStringLiteral("    "));
+    return text;
+}
+
+QVector<LspCompletionItem> build(std::initializer_list<const Defs *> lists, const QString &fence = {})
 {
     QVector<LspCompletionItem> out;
     for (const Defs *defs : lists)
@@ -256,6 +358,10 @@ QVector<LspCompletionItem> build(std::initializer_list<const Defs *> lists)
             it.builtin = true;
             it.kind = 15; // Snippet
             it.sortText = QStringLiteral("!") + it.label; // ahead of the server's items with the same match quality
+            if (d.imports)
+                it.imports = QString::fromLatin1(d.imports).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            if (!fence.isEmpty())
+                it.documentation = QStringLiteral("```") + fence + QLatin1Char('\n') + preview(it.insertText) + QStringLiteral("\n```");
             out.append(it);
         }
     return out;
@@ -277,6 +383,22 @@ const QVector<LspCompletionItem> &forLanguage(const QString &language)
         {QStringLiteral("Kotlin"), build({&kotlin()})},
         {QStringLiteral("Shell"), build({&shell()})},
         {QStringLiteral("Markdown"), build({&markdown()})},
+    };
+    static const QVector<LspCompletionItem> none;
+    const auto it = all.constFind(language);
+    return it == all.constEnd() ? none : it.value();
+}
+
+const QVector<LspCompletionItem> &templates(const QString &language)
+{
+    static const QHash<QString, QVector<LspCompletionItem>> all = {
+        {QStringLiteral("JavaScript"), build({&jsCommon()}, QStringLiteral("javascript"))},
+        {QStringLiteral("TypeScript"), build({&jsCommon(), &tsOnly()}, QStringLiteral("typescript"))},
+        {QStringLiteral("Python"), build({&python()}, QStringLiteral("python"))},
+        {QStringLiteral("C"), build({&c()}, QStringLiteral("c"))},
+        {QStringLiteral("C++"), build({&cpp()}, QStringLiteral("cpp"))},
+        {QStringLiteral("Java"), build({&java()}, QStringLiteral("java"))},
+        {QStringLiteral("Kotlin"), build({&compose(), &androidApp(), &kotlin()}, QStringLiteral("kotlin"))},
     };
     static const QVector<LspCompletionItem> none;
     const auto it = all.constFind(language);

@@ -1,5 +1,7 @@
 #include "jvm/GradleProperties.h"
 
+#include "android/AndroidSdk.h"
+
 #include "jvm/JdkScanner.h"
 #include "jvm/JvmTools.h"
 
@@ -137,17 +139,6 @@ QMap<QString, QString> parse(const QString &text)
     return out;
 }
 
-QString androidSdk()
-{
-    for (const char *var : {"ANDROID_HOME", "ANDROID_SDK_ROOT"}) {
-        const QString v = qEnvironmentVariable(var);
-        if (!v.isEmpty() && QFileInfo(v).isDir())
-            return v;
-    }
-    const QString home = QDir::homePath() + QStringLiteral("/Android/Sdk");
-    return QFileInfo(home).isDir() ? home : QString();
-}
-
 // Values found on this machine: value -> detail.
 QList<QPair<QString, QString>> lookup(const QString &what, const QString &root)
 {
@@ -163,13 +154,10 @@ QList<QPair<QString, QString>> lookup(const QString &what, const QString &root)
             if (!j.jre)
                 out << qMakePair(j.home, QStringLiteral("JDK ") + j.label());
     } else if (what == QLatin1String("@sdk")) {
-        if (const QString sdk = androidSdk(); !sdk.isEmpty())
+        if (const QString sdk = AndroidSdk::root(); !sdk.isEmpty())
             out << qMakePair(sdk, QStringLiteral("Android SDK"));
     } else if (what == QLatin1String("@ndk") || what == QLatin1String("@cmake")) {
-        QString sdk = parse(readText(root + QStringLiteral("/local.properties"))).value(QStringLiteral("sdk.dir"));
-        if (sdk.isEmpty())
-            sdk = androidSdk();
-        if (!sdk.isEmpty()) {
+        if (const QString sdk = AndroidSdk::root(root); !sdk.isEmpty()) {
             const QString sub = sdk + (what == QLatin1String("@ndk") ? QStringLiteral("/ndk") : QStringLiteral("/cmake"));
             const QStringList versions = QDir(sub).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
             for (const QString &v : versions)

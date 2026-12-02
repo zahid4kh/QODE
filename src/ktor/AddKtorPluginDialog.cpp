@@ -41,6 +41,7 @@ AddKtorPluginDialog::AddKtorPluginDialog(const KtorProject &project, QWidget *pa
     m_tree->setUniformRowHeights(false);
     m_tree->setWordWrap(true);
     m_tree->setAlternatingRowColors(false);
+    m_tree->setMinimumHeight(200);
     layout->addWidget(m_tree, 1);
 
     const QStringList have = KtorPlugins::installed(project);

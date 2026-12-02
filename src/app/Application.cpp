@@ -1,9 +1,15 @@
 #include "Application.h"
 
+#include "platform/AppPaths.h"
 #include "platform/Platform.h"
+#include "settings/Icons.h"
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
 
+#include <QPainter>
+#include <QPixmap>
+#include <QStyle>
+#include <QTransform>
 #include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QGridLayout>
@@ -12,7 +18,9 @@
 #include <QRegularExpression>
 #include <functional>
 #include <QComboBox>
+#include <QDialog>
 #include <QDir>
+#include <QFileInfo>
 #include <QMenu>
 #include <QMenuBar>
 #include <QTabBar>
@@ -21,6 +29,10 @@
 #include <QIcon>
 #include <QPalette>
 #include <QStyleFactory>
+#include <QStyledItemDelegate>
+#include <QScreen>
+#include <QTimer>
+#include <QTreeView>
 
 namespace {
 constexpr double kBaseFontSize = 9.5;
@@ -151,7 +163,7 @@ void Application::applyZoom()
     // the application font of that moment, so with the font set only afterwards the explorer, menu bar and
     // labels kept the previous zoom's size (230% after a reset to 100%). Again after, see applyTheme.
     setFont(f);
-    setStyleSheet(scaled(Theme::byName(SettingsManager::instance().theme()).styleSheet()));
+    setStyleSheet(scaled(fullStyleSheet(Theme::byName(SettingsManager::instance().theme()))));
     setFont(f);
     const auto widgets = allWidgets();
     for (QWidget *w : widgets)
@@ -174,6 +186,10 @@ bool Application::eventFilter(QObject *watched, QEvent *event)
         if (w->styleSheet() != w->property("_zd_sheet").toString())
             scaleWidget(w);
     }
+    if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest) {
+        if (auto *dialog = qobject_cast<QDialog *>(watched); dialog && dialog->isVisible())
+            fitWrappedText(dialog);
+    }
     if (event->type() == QEvent::Polish && watched->isWidgetType()) {
         auto *w = static_cast<QWidget *>(watched);
         if (qstrcmp(w->metaObject()->className(), "CloseButton") == 0) // QTabBar's close button: sized by the zoomed style sheet (Theme)
@@ -189,12 +205,121 @@ bool Application::eventFilter(QObject *watched, QEvent *event)
             w->setWindowFlags(w->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
             w->setAttribute(Qt::WA_TranslucentBackground);
         }
+        if (auto *box = qobject_cast<QComboBox *>(w); box && qobject_cast<QDialog *>(w->window()))
+            roundComboPopup(box);
+        if (qobject_cast<QDialog *>(w) && w->isWindow()) { // before the layout sets its own minimum: see fitWrappedText
+            roomyMargins(static_cast<QDialog *>(w));
+            w->setProperty("qodeMinHeight", w->minimumHeight());
+        }
+        // A dialog's tree or list measures its rows when it is filled, in the constructor, before the dialog's
+        // rules apply: its rows kept the old height (no min-height, no ::item padding) until the next refill.
+        if (auto *view = qobject_cast<QAbstractItemView *>(w); view && qobject_cast<QDialog *>(w->window()))
+            QTimer::singleShot(0, view, [view] { view->doItemsLayout(); });
         const bool clickable = qobject_cast<QAbstractButton *>(w) || qobject_cast<QTabBar *>(w) || qobject_cast<QComboBox *>(w) ||
                                qobject_cast<QMenuBar *>(w);
         if (clickable && !w->testAttribute(Qt::WA_SetCursor))
             w->setCursor(Qt::PointingHandCursor);
     }
     return QApplication::eventFilter(watched, event);
+}
+
+// A dialog whose layout kept the style's margins (about 9 px) had its buttons and text against the window's edges:
+// they get 18 / 16 px, and rows at least 10 px apart. Margins a dialog chose itself are kept.
+void Application::roomyMargins(QDialog *dialog)
+{
+    QLayout *l = dialog->layout();
+    if (!l || dialog->property("qodeRoomy").toBool())
+        return;
+    dialog->setProperty("qodeRoomy", true);
+    QStyle *style = dialog->style();
+    const QMargins m = l->contentsMargins();
+    if (m.left() != style->pixelMetric(QStyle::PM_LayoutLeftMargin, nullptr, dialog) ||
+        m.top() != style->pixelMetric(QStyle::PM_LayoutTopMargin, nullptr, dialog))
+        return;
+    l->setContentsMargins(18, 16, 18, 16);
+    if (l->spacing() >= 0 && l->spacing() < 10)
+        l->setSpacing(10);
+}
+
+// A style-sheet combo box loses its arrow: a recoloured chevron, as a file (a style sheet cannot recolour an SVG), in
+// QODE's cache.
+QString Application::chevronFile(const QColor &color, bool up)
+{
+    const QString dir = AppPaths::cache(QStringLiteral("ui"));
+    const QString file = dir + QStringLiteral("/chevron-%1%2.png").arg(up ? QStringLiteral("up-") : QString(), color.name().mid(1));
+    if (!QFileInfo::exists(file) && QDir().mkpath(dir)) {
+        QPixmap pm = Icons::pixmap(QStringLiteral(":/new-icons/chevron-down.svg"), color, 12, 2.0);
+        if (up)
+            pm = pm.transformed(QTransform().rotate(180));
+        pm.save(file);
+    }
+    return file;
+}
+
+// The tick of a checked check box, in the same cache.
+QString Application::checkFile(const QColor &color)
+{
+    const QString dir = AppPaths::cache(QStringLiteral("ui"));
+    const QString file = dir + QStringLiteral("/tick-%1.png").arg(color.name().mid(1));
+    if (!QFileInfo::exists(file) && QDir().mkpath(dir)) {
+        // Drawn rather than taken from check.svg: its 2 px stroke is a hairline at 12 px. Drawn at 24 px, the
+        // indicator scales it down by half.
+        QPixmap pm(24, 24);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(color, 3.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(QPolygonF({QPointF(5, 12.5), QPointF(10, 17.5), QPointF(19.5, 7)}));
+        p.end();
+        pm.save(file);
+    }
+    return file;
+}
+
+// A dialog's combo box: its drop-down list gets transparent window corners, so the style sheet's rounded border shows,
+// and a delegate that honours the ::item rules (the default one draws menu items and ignores them). A delegate the
+// code set itself is kept.
+void Application::roundComboPopup(QComboBox *box)
+{
+    if (box->property("qodeRoundPopup").toBool())
+        return;
+    box->setProperty("qodeRoundPopup", true);
+    if (qstrcmp(box->itemDelegate()->metaObject()->className(), "QComboMenuDelegate") == 0)
+        box->setItemDelegate(new QStyledItemDelegate(box));
+    QWidget *popup = box->view()->window();
+    if (popup == box->window())
+        return;
+    popup->setWindowFlags(popup->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    popup->setAttribute(Qt::WA_TranslucentBackground);
+}
+
+// Qt gives a window the minimum height of its layout at the layout's preferred width: made narrower, a dialog's
+// word-wrapped labels take more lines and were drawn over the list or buttons below them. The minimum height now
+// follows the width, and the content (a warning line shown later), never below the minimum the dialog set itself
+// (kept in "qodeMinHeight" when it is polished).
+void Application::fitWrappedText(QDialog *dialog)
+{
+    QLayout *l = dialog->layout();
+    if (!dialog->isWindow() || !l || !l->hasHeightForWidth() || dialog->property("qodeFitting").toBool())
+        return;
+    if (l->sizeConstraint() == QLayout::SetFixedSize || dialog->maximumHeight() < QWIDGETSIZE_MAX) // sized by the dialog itself
+        return;
+    int need = qMax(dialog->property("qodeMinHeight").toInt(), l->totalMinimumHeightForWidth(dialog->width()));
+    if (QScreen *screen = dialog->screen()) // never taller than the screen: the title bar must stay reachable
+        need = qMin(need, screen->availableGeometry().height() - 60);
+    if (need == dialog->minimumHeight())
+        return;
+    dialog->setProperty("qodeFitting", true);
+    dialog->setMinimumHeight(need);
+    if (dialog->height() < need)
+        dialog->resize(dialog->width(), need);
+    dialog->setProperty("qodeFitting", false);
+}
+
+// The app-wide sheet plus the dialogs' rules; applyTheme and applyZoom must set the same one.
+QString Application::fullStyleSheet(const Theme &t)
+{
+    return t.styleSheet() + t.dialogStyleSheet(chevronFile(t.textMuted), chevronFile(t.textMuted, true), checkFile(t.onAccent()));
 }
 
 void Application::applyTheme(const QString &name)
@@ -217,7 +342,7 @@ void Application::applyTheme(const QString &name)
     p.setColor(QPalette::Disabled, QPalette::Text, t.textMuted);
     p.setColor(QPalette::Disabled, QPalette::ButtonText, t.textMuted);
     setPalette(p);
-    setStyleSheet(scaled(t.styleSheet()));
+    setStyleSheet(scaled(fullStyleSheet(t)));
     // Since Qt 6.11 a new style sheet refills the per-class fonts (QLabel, QMenuBar, ...) with the desktop
     // font from the platform theme; setting the app font again clears them.
     setFont(font());

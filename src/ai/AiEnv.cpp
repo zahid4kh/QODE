@@ -1,5 +1,6 @@
 #include "AiEnv.h"
 #include "platform/AppPaths.h"
+#include "platform/Platform.h"
 #include "editor/TextEncoding.h"
 
 #include <QCoreApplication>
@@ -130,14 +131,14 @@ bool saveKey(Provider provider, const QString &key, QString *error)
             *error = f.errorString();
         return false;
     }
-    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    Platform::makeOwnerOnly(f);
     f.write(key.trimmed().toUtf8());
     if (!f.commit()) {
         if (error)
             *error = f.errorString();
         return false;
     }
-    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    Platform::makeOwnerOnly(path);
     return true;
 }
 

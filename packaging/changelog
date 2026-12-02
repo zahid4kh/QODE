@@ -1,3 +1,17 @@
+qode (2.2.0) unstable; urgency=low
+
+  * Android app development: Android App (Compose) template, SDK setup, build variants, run on a phone or emulator with live reload, debugger, Logcat panel with crash and ANR notices
+  * Android: build check on save, Android lint with quick fixes, Compose Preview panel, Run Preview lenses, R. / @string/ and manifest completion, Explorer's Android view
+  * Android resources: Resources section, strings and translations / colours / dimens tables, drawable gallery, vector icons from SVG, launcher icons, Extract String Resource
+  * Android devices: emulators, Wi-Fi pairing with a QR code, screen recording, App Data (SharedPreferences, DataStore, Room / SQLite), permission helper
+  * Android releases: New Keystore, Generate Signed Bundle / APK, R8 keep rule checks, release crashes decoded with mapping.txt, build size report
+  * QODE chat and Claude Code: Android tools (status, run, build check, Logcat, screenshots, resources)
+  * Rust and Python: project templates, rust-analyzer with Run / Run Test lenses and rustfmt, Cargo and Python run configurations
+  * Editor: templates after / with a preview, bracket-aware indentation; dependency search in Maven Central, Google's Maven, JitPack and the Gradle Plugin Portal
+  * Dialogs: rounder, roomier look with QODE's own check boxes and radio buttons; network requests no longer hang on broken IPv6
+
+ -- zahid4kh <halilzahid@gmail.com>  Fri, 27 Nov 2026 21:39:07 +0100
+
 qode (2.1.1) unstable; urgency=low
 
   * Claude Code view: QODE's IDE tools for the CLI (problems, diagnostics, servers, web preview, panels, terminal output, the Java / Kotlin debugger)

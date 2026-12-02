@@ -521,7 +521,10 @@ void TasksPanel::rebuildProblems()
         it->setData(0, RoleColumn, qMax(0, p.column - 1));
         it->setData(0, RoleTag, p.error ? QStringLiteral("error") : QStringLiteral("warning"));
         it->setData(0, RoleText, p.message);
-        it->setToolTip(0, p.message);
+        QString tip = p.code.isEmpty() ? p.message : p.message + QStringLiteral(" [") + p.code + QLatin1Char(']');
+        if (!p.detail.isEmpty())
+            tip += QStringLiteral("\n\n") + p.detail;
+        it->setToolTip(0, tip);
         fileItem->setData(0, RoleCount, fileItem->childCount());
         ++(p.error ? m_errorCount : m_warningCount);
     }
@@ -570,7 +573,7 @@ void TasksPanel::updateSummary()
     if (m_stack->currentWidget() == m_probTree) {
         if (problemCount() == 0) {
             text = tr("No compiler errors. Errors and warnings printed in the terminal (gcc, clang, rustc, javac, CMake) are listed "
-                      "here until the next command runs.");
+                      "here until the next command runs, and in an Android project those of the build check QODE runs after a save.");
         } else {
             QStringList parts;
             if (m_errorCount > 0)

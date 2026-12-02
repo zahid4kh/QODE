@@ -5,6 +5,7 @@
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
 
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -39,7 +40,7 @@ QIcon badge(QChar letter, const QColor &color, const QColor &fg, qreal dpr)
 
 } // namespace
 
-NewJvmClassDialog::NewJvmClassDialog(bool kotlin, const QString &dir, QWidget *parent)
+NewJvmClassDialog::NewJvmClassDialog(bool kotlin, const QString &dir, bool compose, QWidget *parent)
     : QDialog(parent)
     , m_kotlin(kotlin)
     , m_dir(dir)
@@ -76,7 +77,7 @@ NewJvmClassDialog::NewJvmClassDialog(bool kotlin, const QString &dir, QWidget *p
     m_kinds->setFocusPolicy(Qt::NoFocus);
     const QColor tones[] = {t.accent, t.gitAdded, t.number, t.keyword, t.textMuted};
     const qreal dpr = devicePixelRatioF();
-    const QList<JvmNewFile::KindInfo> kinds = JvmNewFile::kinds(kotlin);
+    const QList<JvmNewFile::KindInfo> kinds = JvmNewFile::kinds(kotlin, compose);
     for (const JvmNewFile::KindInfo &k : kinds) {
         auto *it = new QListWidgetItem(k.title, m_kinds);
         it->setData(kKindRole, static_cast<int>(k.kind));
@@ -130,6 +131,13 @@ void NewJvmClassDialog::update()
         return;
     }
     const JvmNewFile::Result r = JvmNewFile::generate(currentKind(), m_dir, text);
+    if (r.ok() && (!r.extraFiles.isEmpty() || QFileInfo(r.path).completeBaseName() != text.section(QLatin1Char('.'), -1))) {
+        // Compose kinds name the files themselves (ProfileScreen.kt + ProfileViewModel.kt, SettingsActivity.kt).
+        QStringList names{QFileInfo(r.path).fileName()};
+        for (const auto &extra : r.extraFiles)
+            names << QFileInfo(extra.first).fileName();
+        m_where->setText(m_where->text() + QLatin1Char('\n') + tr("Creates: %1").arg(names.join(QStringLiteral(", "))));
+    }
     m_error->setText(r.error);
     m_error->setVisible(!r.ok());
 }

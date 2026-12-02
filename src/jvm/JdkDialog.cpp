@@ -38,6 +38,8 @@ JdkDialog::JdkDialog(const QString &chosen, const QString &root, QWidget *parent
     m_list->setHeaderLabels({tr("Version"), tr("Vendor"), tr("Found in"), tr("Folder")});
     m_list->setRootIsDecorated(false);
     m_list->setUniformRowHeights(true);
+    m_list->setTextElideMode(Qt::ElideMiddle); // a path's end tells the folders apart
+    m_list->setMinimumHeight(150); // a few rows stay visible when the dialog is made small
     m_list->header()->setSectionResizeMode(3, QHeaderView::Stretch);
     m_list->header()->setStretchLastSection(true);
     connect(m_list, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *it) {
@@ -158,7 +160,16 @@ void JdkDialog::updateWarning()
         return;
     }
     QStringList bad, good;
-    const JdkScanner::Jdk sel = m_chosen.isEmpty() ? JdkScanner::defaultJdk(m_jdks) : JdkScanner::fromHome(m_chosen);
+    // With daemon JVM criteria Gradle's daemon runs on the JDK they name, not on the one chosen here.
+    const JdkScanner::Jdk sel = n.daemonJvmInstalled ? n.runner
+                                : m_chosen.isEmpty() ? JdkScanner::defaultJdk(m_jdks) : JdkScanner::fromHome(m_chosen);
+    if (n.daemonJava > 0)
+        good << (n.daemonJvmInstalled ? tr("✓ Gradle's daemon runs on JDK %1 (%2), as gradle/gradle-daemon-jvm.properties asks; the "
+                                           "language servers use the same one, so they share its daemon.")
+                                            .arg(n.daemonJava).arg(n.runner.label())
+                                      : tr("gradle/gradle-daemon-jvm.properties asks for JDK %1 to run Gradle's daemon; it is not "
+                                           "installed, so Gradle downloads it on its first run.")
+                                            .arg(n.daemonJava));
     if (!n.gradle.isEmpty()) {
         const int min = JvmTools::gradleMinJava(n.gradle), max = JvmTools::gradleMaxJava(n.gradle);
         const QString range = max > 0 ? tr("Java %1 to %2").arg(min).arg(max) : tr("Java %1 and newer").arg(min);
@@ -175,6 +186,17 @@ void JdkDialog::updateWarning()
         } else if (sel.isValid()) {
             good << tr("✓ The project's Gradle %1 runs on JDK %2.").arg(n.gradle).arg(sel.major);
         }
+    }
+    // The Android Gradle plugin runs inside Gradle's JVM and needs a newer Java than Gradle itself (AGP 8 and 9: 17).
+    if (n.agpJava > 0 && sel.isValid()) {
+        if (sel.major < n.agpJava)
+            bad << (n.runner.isValid() ? tr("The Android Gradle plugin %1 needs Java %2 or newer to run: builds fail on JDK %3. Choose JDK %4.")
+                                             .arg(n.agp).arg(n.agpJava).arg(sel.major).arg(n.runner.major)
+                                       : tr("The Android Gradle plugin %1 needs Java %2 or newer to run, and no installed JDK the project's "
+                                            "Gradle runs on is one of those: download one.")
+                                             .arg(n.agp).arg(n.agpJava));
+        else
+            good << tr("✓ The Android Gradle plugin %1 runs on JDK %2 (it needs Java %3 or newer).").arg(n.agp).arg(sel.major).arg(n.agpJava);
     }
     if (n.toolchainMissing)
         bad << tr("The build asks for a Java %1 toolchain (jvmToolchain(%1)), which is not installed, so Gradle fails with \"Cannot "

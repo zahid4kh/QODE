@@ -1,6 +1,8 @@
 // Java / Kotlin editing extras: Copy Reference, New Kotlin / Java class, Kotlin scratch files, and the completions that
 // need no language server (gradle.properties & co., @file: annotations with Maven coordinates).
 #include "MainWindow.h"
+
+#include "android/AndroidProject.h"
 #include "platform/Platform.h"
 #include "platform/AppPaths.h"
 
@@ -113,7 +115,14 @@ void MainWindow::copyReference()
 
 void MainWindow::newJvmClass(const QString &dir, bool kotlin)
 {
-    NewJvmClassDialog dlg(kotlin, dir, this);
+    // An Android module with Compose also gets Composable function, screen + ViewModel and Activity.
+    bool compose = false;
+    if (kotlin && m_projects->hasProject() && inAndroidModule(dir + QStringLiteral("/X.kt"))) {
+        const AndroidProject p = AndroidProject::detect(m_projects->root());
+        const AndroidProject::Module *m = p.moduleOf(dir);
+        compose = m && m->compose;
+    }
+    NewJvmClassDialog dlg(kotlin, dir, compose, this);
     if (dlg.exec() != QDialog::Accepted)
         return;
     const JvmNewFile::Result r = dlg.result();
@@ -126,11 +135,18 @@ void MainWindow::newJvmClass(const QString &dir, bool kotlin)
         QMessageBox::warning(this, dlg.windowTitle(), tr("Could not create %1: %2").arg(FileManager::displayPath(r.path), error));
         return;
     }
+    for (const auto &extra : r.extraFiles) // a screen's ViewModel
+        if (!QFileInfo::exists(extra.first) && !FileManager::writeFile(extra.first, extra.second.toUtf8(), &error))
+            QMessageBox::warning(this, dlg.windowTitle(), tr("Could not create %1: %2").arg(FileManager::displayPath(extra.first), error));
     m_editorHiddenByUser = false;
+    for (const auto &extra : r.extraFiles)
+        m_editors->openFile(extra.first);
     if (m_editors->openFileAt(r.path, r.caretLine + 1, r.caretColumn + 1)) {
         setEditorColumnVisible(true);
         m_editors->focusEditor();
     }
+    if (!r.activityClass.isEmpty())
+        offerManifestActivity(r.activityClass, QFileInfo(r.path).absolutePath());
 }
 
 // --- Scratch files ----------------------------------------------------------------------------------------------------

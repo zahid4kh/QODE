@@ -1,4 +1,5 @@
 #include "ktor/KtorBar.h"
+#include "app/NetworkManager.h"
 #include "filesystem/WatchGuard.h"
 
 #include "ktor/KtorConfigDialog.h"
@@ -28,7 +29,7 @@
 #include <QUrl>
 
 KtorBar::KtorBar(QWidget *parent)
-    : QWidget(parent), m_server(new KtorServer(this)), m_reloader(new KtorReloader(this)), m_net(new QNetworkAccessManager(this)),
+    : QWidget(parent), m_server(new KtorServer(this)), m_reloader(new KtorReloader(this)), m_net(new NetworkManager(this)),
       m_reloadWait(new QTimer(this)), m_watcher(new QFileSystemWatcher(this)), m_redetect(new QTimer(this))
 {
     m_net->setProxy(QNetworkProxy::NoProxy);

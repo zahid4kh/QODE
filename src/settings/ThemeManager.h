@@ -46,6 +46,8 @@ signals:
 private:
     ThemeManager();
     void reload();
+    // The theme files as they are on disk (names, times, sizes): what reload() read, compared when the watcher fires.
+    QString filesStamp() const;
     void announce();
 
     QHash<QString, Theme> m_user;
@@ -55,4 +57,5 @@ private:
     int m_revision = 0;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
+    QString m_filesStamp;
 };

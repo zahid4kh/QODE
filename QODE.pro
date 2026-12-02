@@ -28,7 +28,7 @@ CONFIG -= app_bundle
 
 TEMPLATE = app
 TARGET = qode
-VERSION = 2.1.1
+VERSION = 2.2.0
 # JarSource reads library source jars with zlib: the system's on Unix, the copy inside Qt Core on Windows.
 unix: LIBS += -lz
 win32: QT += zlib-private
@@ -65,6 +65,7 @@ SOURCES += \
     src/app/QodeFiles.cpp \
     src/app/InstanceRegistry.cpp \
     src/app/StartupProfile.cpp \
+    src/app/NetworkManager.cpp \
     src/settings/SettingsManager.cpp \
     src/settings/Theme.cpp \
     src/settings/ThemeManager.cpp \
@@ -78,6 +79,8 @@ SOURCES += \
     src/palette/PalettePopup.cpp \
     src/filesystem/FileManager.cpp \
     src/filesystem/WatchGuard.cpp \
+    src/filesystem/ZipExtract.cpp \
+    src/filesystem/ZipReader.cpp \
     src/project/ProjectFiles.cpp \
     src/project/ProjectManager.cpp \
     src/project/QmakeProject.cpp \
@@ -111,6 +114,7 @@ SOURCES += \
     src/agent/AgentToolsPreview.cpp \
     src/agent/AgentToolsHttp.cpp \
     src/agent/AgentToolsDebug.cpp \
+    src/agent/AgentToolsAndroid.cpp \
     src/agent/CodeChunks.cpp \
     src/agent/CodeIndex.cpp \
     src/agent/AgentTurnView.cpp \
@@ -174,6 +178,17 @@ SOURCES += \
     src/window/MainWindowCpp.cpp \
     src/window/MainWindowFix.cpp \
     src/window/MainWindowJvm.cpp \
+    src/window/MainWindowAndroid.cpp \
+    src/window/MainWindowAndroidCheck.cpp \
+    src/window/MainWindowAndroidLint.cpp \
+    src/window/MainWindowAndroidPermissions.cpp \
+    src/window/MainWindowAndroidRelease.cpp \
+    src/window/MainWindowAndroidRes.cpp \
+    src/window/MainWindowResources.cpp \
+    src/window/MainWindowResActions.cpp \
+    src/window/MainWindowCompose.cpp \
+    src/window/MainWindowComposePreview.cpp \
+    src/window/MainWindowAndroidDevices.cpp \
     src/window/MainWindowJvmEdit.cpp \
     src/window/MainWindowMaven.cpp \
     src/window/MainWindowUi.cpp \
@@ -191,6 +206,54 @@ SOURCES += \
     src/gradle/GradleBuildView.cpp \
     src/jvm/JvmTools.cpp \
     src/jvm/GradleProperties.cpp \
+    src/android/AndroidProject.cpp \
+    src/android/AndroidRunner.cpp \
+    src/android/AndroidSdk.cpp \
+    src/android/AppData.cpp \
+    src/android/AppDataDialog.cpp \
+    src/android/BuildSize.cpp \
+    src/android/BuildSizeDialog.cpp \
+    src/android/DexSize.cpp \
+    src/android/SqliteReader.cpp \
+    src/android/AndroidAppDebug.cpp \
+    src/android/AndroidBar.cpp \
+    src/android/AndroidCheck.cpp \
+    src/android/AndroidLint.cpp \
+    src/android/AndroidManifestSchema.cpp \
+    src/android/AndroidResources.cpp \
+    src/android/ResourceXml.cpp \
+    src/android/ResourceBrowser.cpp \
+    src/android/ResourcePreview.cpp \
+    src/android/NewResourceDialog.cpp \
+    src/android/ValuesTable.cpp \
+    src/android/SvgToVector.cpp \
+    src/android/DrawableImport.cpp \
+    src/android/LauncherIconDialog.cpp \
+    src/android/DrawableGallery.cpp \
+    src/android/ResourceDialogStyle.cpp \
+    src/android/ComposePreview.cpp \
+    src/android/ComposePreviewPanel.cpp \
+    src/android/LayoutlibSetup.cpp \
+    src/android/PreviewRenderer.cpp \
+    src/android/AndroidDevices.cpp \
+    src/android/AndroidEmulators.cpp \
+    src/android/AndroidSdkDialog.cpp \
+    src/android/AndroidSdkInstaller.cpp \
+    src/android/LogCalls.cpp \
+    src/android/PermissionCheck.cpp \
+    src/android/KeepRuleCheck.cpp \
+    src/android/Keystore.cpp \
+    src/android/KeystoreDialog.cpp \
+    src/android/ReleaseConfig.cpp \
+    src/android/Retrace.cpp \
+    src/android/SignedBuild.cpp \
+    src/android/SignedBuildDialog.cpp \
+    src/android/QrCode.cpp \
+    src/android/ScreenRecorder.cpp \
+    src/android/WirelessDebugDialog.cpp \
+    src/android/Logcat.cpp \
+    src/android/LogcatQuery.cpp \
+    src/android/LogcatPanel.cpp \
     src/jvm/JvmNewFile.cpp \
     src/jvm/JvmReference.cpp \
     src/jvm/KotlinAnnotations.cpp \
@@ -198,16 +261,22 @@ SOURCES += \
     src/jvm/JdkInstaller.cpp \
     src/jvm/JdkDialog.cpp \
     src/jvm/MavenCentral.cpp \
+    src/jvm/ArtifactSearch.cpp \
+    src/jvm/DependencyRecipes.cpp \
+    src/jvm/GradleDeps.cpp \
     src/jvm/DependencyEdit.cpp \
     src/jvm/DependencyDialog.cpp \
     src/jvm/ScriptCheck.cpp \
     src/debug/DebugWorker.cpp \
     src/debug/DebugSession.cpp \
     src/debug/DebugPanel.cpp \
+    src/media/GifExportDialog.cpp \
+    src/media/GifWriter.cpp \
     src/media/MediaPanel.cpp \
     src/explorer/ProjectExplorer.cpp \
     src/explorer/FileIcons.cpp \
     src/explorer/GitItemDelegate.cpp \
+    src/explorer/AndroidTreeModel.cpp \
     src/git/GitDiff.cpp \
     src/git/GitRepository.cpp \
     src/git/GitPanel.cpp \
@@ -311,6 +380,7 @@ SOURCES += \
     src/window/MainWindowIdeServers.cpp \
     src/window/MainWindowIdePreview.cpp \
     src/window/MainWindowIdeDebug.cpp \
+    src/window/MainWindowIdeAndroid.cpp \
     src/window/MainWindowHttp.cpp
 
 HEADERS += \
@@ -339,6 +409,7 @@ HEADERS += \
     src/app/QodeFiles.h \
     src/app/InstanceRegistry.h \
     src/app/StartupProfile.h \
+    src/app/NetworkManager.h \
     src/settings/SettingsManager.h \
     src/settings/Theme.h \
     src/settings/ThemeManager.h \
@@ -356,6 +427,8 @@ HEADERS += \
     src/palette/PalettePopup.h \
     src/filesystem/FileManager.h \
     src/filesystem/WatchGuard.h \
+    src/filesystem/ZipExtract.h \
+    src/filesystem/ZipReader.h \
     src/project/Project.h \
     src/project/ProjectFiles.h \
     src/project/ProjectManager.h \
@@ -450,6 +523,54 @@ HEADERS += \
     src/gradle/GradleBuildView.h \
     src/jvm/JvmTools.h \
     src/jvm/GradleProperties.h \
+    src/android/AndroidProject.h \
+    src/android/AndroidRunner.h \
+    src/android/AndroidSdk.h \
+    src/android/AppData.h \
+    src/android/AppDataDialog.h \
+    src/android/BuildSize.h \
+    src/android/BuildSizeDialog.h \
+    src/android/DexSize.h \
+    src/android/SqliteReader.h \
+    src/android/AndroidAppDebug.h \
+    src/android/AndroidBar.h \
+    src/android/AndroidCheck.h \
+    src/android/AndroidLint.h \
+    src/android/AndroidManifestSchema.h \
+    src/android/AndroidResources.h \
+    src/android/ResourceXml.h \
+    src/android/ResourceBrowser.h \
+    src/android/ResourcePreview.h \
+    src/android/NewResourceDialog.h \
+    src/android/ValuesTable.h \
+    src/android/SvgToVector.h \
+    src/android/DrawableImport.h \
+    src/android/LauncherIconDialog.h \
+    src/android/DrawableGallery.h \
+    src/android/ResourceDialogStyle.h \
+    src/android/ComposePreview.h \
+    src/android/ComposePreviewPanel.h \
+    src/android/LayoutlibSetup.h \
+    src/android/PreviewRenderer.h \
+    src/android/AndroidDevices.h \
+    src/android/AndroidEmulators.h \
+    src/android/AndroidSdkDialog.h \
+    src/android/AndroidSdkInstaller.h \
+    src/android/LogCalls.h \
+    src/android/PermissionCheck.h \
+    src/android/KeepRuleCheck.h \
+    src/android/Keystore.h \
+    src/android/KeystoreDialog.h \
+    src/android/ReleaseConfig.h \
+    src/android/Retrace.h \
+    src/android/SignedBuild.h \
+    src/android/SignedBuildDialog.h \
+    src/android/QrCode.h \
+    src/android/ScreenRecorder.h \
+    src/android/WirelessDebugDialog.h \
+    src/android/Logcat.h \
+    src/android/LogcatQuery.h \
+    src/android/LogcatPanel.h \
     src/jvm/JvmNewFile.h \
     src/jvm/JvmReference.h \
     src/jvm/KotlinAnnotations.h \
@@ -457,6 +578,9 @@ HEADERS += \
     src/jvm/JdkInstaller.h \
     src/jvm/JdkDialog.h \
     src/jvm/MavenCentral.h \
+    src/jvm/ArtifactSearch.h \
+    src/jvm/DependencyRecipes.h \
+    src/jvm/GradleDeps.h \
     src/jvm/DependencyEdit.h \
     src/jvm/DependencyDialog.h \
     src/jvm/ScriptCheck.h \
@@ -465,10 +589,13 @@ HEADERS += \
     src/debug/DebugWorker.h \
     src/debug/DebugSession.h \
     src/debug/DebugPanel.h \
+    src/media/GifExportDialog.h \
+    src/media/GifWriter.h \
     src/media/MediaPanel.h \
     src/explorer/ProjectExplorer.h \
     src/explorer/FileIcons.h \
     src/explorer/GitItemDelegate.h \
+    src/explorer/AndroidTreeModel.h \
     src/git/GitTypes.h \
     src/git/GitDiff.h \
     src/git/GitRepository.h \

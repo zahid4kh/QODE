@@ -18,6 +18,7 @@
         <file>new-icons/kotlin.svg</file>
         <file>new-icons/python.svg</file>
         <file>new-icons/rust.svg</file>
+        <file>new-icons/android.svg</file>
         <file>new-icons/bug.svg</file>
         <file>new-icons/step-over.svg</file>
         <file>new-icons/step-into.svg</file>
@@ -55,6 +56,7 @@
         <file>new-icons/claude.svg</file>
         <file>new-icons/claudecode.svg</file>
         <file>new-icons/scroll-text.svg</file>
+        <file>new-icons/list-checks.svg</file>
         <file>new-icons/eye.svg</file>
         <file>new-icons/globe.svg</file>
         <file>new-icons/route.svg</file>
@@ -63,6 +65,9 @@
         <file>new-icons/arrow-right.svg</file>
         <file>new-icons/external-link.svg</file>
         <file>new-icons/smartphone.svg</file>
+        <file>new-icons/wifi.svg</file>
+        <file>new-icons/unplug.svg</file>
+        <file>new-icons/video.svg</file>
         <file>new-icons/rotate-ccw.svg</file>
         <file>phone-mockup/iphone-mockup.png</file>
         <file>phone-mockup/pixel-9-pro-mockup.svg</file>
@@ -141,6 +146,31 @@
         <file>templates/_shared/gradle-wrapper/gradlew.bat</file>
         <file>templates/_shared/gradle-wrapper/gradle/wrapper/gradle-wrapper.jar</file>
         <file>templates/_shared/gradle-wrapper/gradle/wrapper/gradle-wrapper.properties</file>
+        <file>compose-preview/QodePreview.java</file>
+        <file>compose-preview/qode-preview.init.gradle</file>
+        <file>lsp/kotlin-import.init.gradle</file>
+        <file>templates/android-compose/template.json</file>
+        <file>templates/android-compose/files/README.md</file>
+        <file>templates/android-compose/files/app/build.gradle.kts</file>
+        <file>templates/android-compose/files/app/dot_gitignore</file>
+        <file>templates/android-compose/files/app/src/androidTest/java/__packagePath__/CounterScreenTest.kt</file>
+        <file>templates/android-compose/files/app/src/main/AndroidManifest.xml</file>
+        <file>templates/android-compose/files/app/src/main/java/__packagePath__/CounterViewModel.kt</file>
+        <file>templates/android-compose/files/app/src/main/java/__packagePath__/MainActivity.kt</file>
+        <file>templates/android-compose/files/app/src/main/java/__packagePath__/ui/theme/Color.kt</file>
+        <file>templates/android-compose/files/app/src/main/java/__packagePath__/ui/theme/Theme.kt</file>
+        <file>templates/android-compose/files/app/src/main/keepRules/rules.keep</file>
+        <file>templates/android-compose/files/app/src/main/res/drawable/ic_add.xml</file>
+        <file>templates/android-compose/files/app/src/main/res/drawable/ic_remove.xml</file>
+        <file>templates/android-compose/files/app/src/main/res/values/strings.xml</file>
+        <file>templates/android-compose/files/app/src/main/res/values/themes.xml</file>
+        <file>templates/android-compose/files/app/src/test/java/__packagePath__/CounterViewModelTest.kt</file>
+        <file>templates/android-compose/files/build.gradle.kts</file>
+        <file>templates/android-compose/files/dot_gitignore</file>
+        <file>templates/android-compose/files/gradle.properties</file>
+        <file>templates/android-compose/files/gradle/libs.versions.toml</file>
+        <file>templates/android-compose/files/local.properties</file>
+        <file>templates/android-compose/files/settings.gradle.kts</file>
         <file>templates/compose-desktop/template.json</file>
         <file>templates/compose-desktop/files/README.md</file>
         <file>templates/compose-desktop/files/build.gradle.kts</file>
@@ -258,6 +288,7 @@
         <file>templates/qt-widgets/files/src/main.cpp</file>
         <file>claude-code/plugin.json</file>
         <file>claude-code/system-prompt.md</file>
+        <file>claude-code/skills/android/SKILL.md</file>
         <file>claude-code/skills/check-ui/SKILL.md</file>
         <file>claude-code/skills/debug/SKILL.md</file>
         <file>claude-code/skills/dev-server/SKILL.md</file>

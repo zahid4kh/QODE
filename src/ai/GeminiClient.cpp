@@ -1,4 +1,5 @@
 #include "GeminiClient.h"
+#include "app/NetworkManager.h"
 
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
@@ -71,7 +72,7 @@ QString GeminiClient::errorText(const QJsonObject &errorBody, int status, const 
 
 GeminiClient::GeminiClient(QObject *parent)
     : QObject(parent)
-    , m_net(new QNetworkAccessManager(this))
+    , m_net(new NetworkManager(this))
 {
 }
 

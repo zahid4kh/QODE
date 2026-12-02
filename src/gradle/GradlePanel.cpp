@@ -1,4 +1,5 @@
 #include "GradlePanel.h"
+#include "app/NetworkManager.h"
 #include "platform/Platform.h"
 
 #include "gradle/GradleBuildView.h"
@@ -262,7 +263,7 @@ void GradlePanel::upgradeWrapper()
 {
     const JvmTools::Found current = JvmTools::wrapperVersion(m_dir);
     if (!m_net)
-        m_net = new QNetworkAccessManager(this);
+        m_net = new NetworkManager(this);
     QNetworkRequest req(QUrl(QStringLiteral("https://services.gradle.org/versions/current")));
     req.setTransferTimeout(15000);
     m_upgradeBtn->setEnabled(false);

@@ -10,7 +10,11 @@ class ProjectModel : public QSortFilterProxyModel
 {
     Q_OBJECT
 public:
-    enum Roles { PathRole = Qt::UserRole + 1 }; // absolute file path
+    enum Roles {
+        PathRole = Qt::UserRole + 1,    // absolute file path ("" for a row that only groups others)
+        SuffixRole = Qt::UserRole + 40, // grey text after the name ("(Module :app)", "(de)"): the Android view's rows
+                                        // (past QFileSystemModel's own roles, which this proxy passes on)
+    };
 
     explicit ProjectModel(QObject *parent = nullptr);
 

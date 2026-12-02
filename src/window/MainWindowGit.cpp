@@ -142,8 +142,10 @@ void MainWindow::setupGit()
 
     // Pick up changes made outside the editor (terminal, other tools).
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState st) {
-        if (st == Qt::ApplicationActive)
+        if (st == Qt::ApplicationActive) {
             m_git->scheduleRefresh();
+            refreshAndroidIfChanged();
+        }
     });
     auto *poll = new QTimer(this);
     poll->setInterval(10000);
@@ -158,6 +160,7 @@ void MainWindow::setupGit()
 
 void MainWindow::onGitStatusChanged()
 {
+    refreshAndroidIfChanged(); // a checkout or pull may have changed the build files
     m_ai->setGitRepo(m_git->isRepo());
     m_ai->setGitDirty(m_git->isRepo() && !m_git->changes().isEmpty());
     // Status bar branch indicator

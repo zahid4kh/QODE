@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <QVariant>
 
+class QFileDevice;
 class QFileInfo;
 class QProcess;
 
@@ -81,6 +82,15 @@ qint64 msBeforeMain();
 // Identifies the current OS user in names shared by every user of the machine (local socket / named pipe names).
 // Unix: the numeric uid. Windows: the user's SID.
 QString userKey();
+
+// Makes a file that holds a secret (API key, passwords) readable and writable by the current user only; true when done.
+// Unix: mode 0600. Windows: Qt's permission bits do not touch ACLs, so the file would keep its folder's inherited
+// entries (in a project on a data drive: Authenticated Users may modify); it gets a protected DACL with full access for
+// the user and SYSTEM only (SYSTEM as root on Unix). The QFileDevice form works on the open file, so a QSaveFile's
+// temporary file is private before the secret is written (the DACL moves with it on commit); the path form for a file
+// already in place.
+bool makeOwnerOnly(QFileDevice &file);
+bool makeOwnerOnly(const QString &path);
 
 // Replaces `link` with a symbolic link to `target` in one step (a half-written link is never visible). Returns false
 // when it could not. Windows: always false (creating symlinks needs Developer Mode or admin rights): use the functions
@@ -254,6 +264,35 @@ struct JdkPlace {
 QList<JdkPlace> jdkFolders();
 QList<JdkPlace> jdkHomes();
 
+// Android SDK places only this OS uses (android/AndroidSdk looks at local.properties, ANDROID_HOME and
+// ANDROID_SDK_ROOT first).
+// - androidSdkDirs: where Android Studio installs the SDK by default, those that exist. Unix: ~/Android/Sdk.
+//   Windows: %LOCALAPPDATA%\Android\Sdk.
+// - androidStudioConfigRoot: the folder holding Android Studio's per-version settings (AndroidStudio<version>/options,
+//   where android.sdk.path.xml records the SDK the user chose). Unix: ~/.config/Google. Windows: %APPDATA%\Google.
+QStringList androidSdkDirs();
+// Where Android Studio puts a new SDK, existing or not: ~/Android/Sdk (Windows: %LOCALAPPDATA%\Android\Sdk). QODE's
+// command-line tools download goes there too.
+QString androidSdkDefaultDir();
+QString androidStudioConfigRoot();
+
+// What the user can do when Android tools cannot reach a device or start an emulator, added after the tool's own text.
+// - androidNoPermissionsHint: adb lists a device as "no permissions". Unix: udev rules (Debian / Ubuntu's
+//   android-sdk-platform-tools-common package) and the plugdev group, then replug. Windows: empty (adb never says it).
+// - androidNoDeviceHint: no device at all. Unix: empty. Windows: a phone that is plugged in but not listed needs its
+//   maker's USB driver (Pixel: the SDK's Google USB Driver).
+// - emulatorAccelerationHint: the emulator ended because it has no hardware acceleration. Unix: KVM (virtualization
+//   on in the firmware, the kvm group). Windows: the Windows Hypervisor Platform feature or the SDK's Android Emulator
+//   hypervisor driver.
+QString androidNoPermissionsHint();
+QString androidNoDeviceHint();
+QString emulatorAccelerationHint();
+
+// Starts `process` (with startDetached) without a console window of its own. Unix: nothing to do. Windows: Qt opens a
+// new console for a console program started detached from a GUI app (emulator.exe, adb.exe); CREATE_NO_WINDOW instead.
+// Keeps a modifier the process already has.
+void setNoConsole(QProcess *process);
+
 // The folders the C / C++ compiler searches for <headers> (#include completion), those that exist. Unix: the newest
 // /usr/include/c++/<n>, the multiarch folders, /usr/local/include, /usr/include. Windows: MSVC's include folder and the
 // Windows SDK's ucrt / um / shared / winrt when Visual Studio's C++ tools are installed, else MSYS2's MinGW headers
@@ -277,6 +316,10 @@ QStringList languageServerDirs();
 // The current folder of process `pid`, empty when unknown. Unix: from /proc. Windows: always empty (another process's
 // folder cannot be read reliably); the terminal gets it from its shell integration instead.
 QString processCwd(qint64 pid);
+
+// True while process `pid` exists (a detached program QODE started, such as an Android emulator). Unix: kill(pid, 0).
+// Windows: OpenProcess + GetExitCodeProcess.
+bool processAlive(qint64 pid);
 
 // True while the terminal shell `pid` itself owns its terminal (it is at its prompt), not a program it started.
 // Unix: the shell's process group is the terminal's foreground group (/proc). Windows: the shell has no child process.

@@ -11,6 +11,7 @@
 #include <QStandardPaths>
 #include <QUrl>
 
+#include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <unistd.h>
@@ -128,6 +129,16 @@ qint64 Platform::msBeforeMain()
 QString Platform::userKey()
 {
     return QString::number(::getuid());
+}
+
+bool Platform::makeOwnerOnly(QFileDevice &file)
+{
+    return file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+bool Platform::makeOwnerOnly(const QString &path)
+{
+    return QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 }
 
 bool Platform::replaceSymlink(const QString &target, const QString &link)
@@ -396,6 +407,49 @@ QList<Platform::JdkPlace> Platform::jdkHomes()
     return {};
 }
 
+QString Platform::androidSdkDefaultDir()
+{
+    return QDir::homePath() + QStringLiteral("/Android/Sdk");
+}
+
+QStringList Platform::androidSdkDirs()
+{
+    const QString dir = androidSdkDefaultDir();
+    return QFileInfo(dir).isDir() ? QStringList{dir} : QStringList{};
+}
+
+QString Platform::androidNoPermissionsHint()
+{
+    return QCoreApplication::translate("Platform",
+                                       "Linux needs a udev rule for the device (Debian / Ubuntu: sudo apt install "
+                                       "android-sdk-platform-tools-common) and the user in the plugdev group; then unplug "
+                                       "and plug in the device again.");
+}
+
+QString Platform::androidNoDeviceHint()
+{
+    return {};
+}
+
+QString Platform::emulatorAccelerationHint()
+{
+    return QCoreApplication::translate("Platform",
+                                       "The emulator needs KVM: turn on virtualization (VT-x / AMD-V) in the firmware "
+                                       "settings and add the user to the kvm group (sudo usermod -aG kvm $USER, then log in again).");
+}
+
+void Platform::setNoConsole(QProcess *)
+{
+}
+
+QString Platform::androidStudioConfigRoot()
+{
+    QString config = qEnvironmentVariable("XDG_CONFIG_HOME");
+    if (config.isEmpty())
+        config = QDir::homePath() + QStringLiteral("/.config");
+    return config + QStringLiteral("/Google");
+}
+
 QStringList Platform::systemIncludeDirs()
 {
     static const QStringList dirs = [] {
@@ -477,6 +531,11 @@ QString Platform::fromShellPath(const QString &path)
 QString Platform::processCwd(qint64 pid)
 {
     return pid > 0 ? QFileInfo(QStringLiteral("/proc/%1/cwd").arg(pid)).symLinkTarget() : QString();
+}
+
+bool Platform::processAlive(qint64 pid)
+{
+    return pid > 0 && (::kill(pid_t(pid), 0) == 0 || errno == EPERM);
 }
 
 bool Platform::shellInForeground(qint64 pid)

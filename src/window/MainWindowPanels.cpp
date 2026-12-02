@@ -91,6 +91,7 @@ void MainWindow::updateRunToolbar()
     const bool expo = m_expoBar && m_expoBar->isAvailable();
     const bool spring = m_springBar && m_springBar->isAvailable();
     const bool ktor = ktorAvailable();
+    const bool android = androidAvailable();
     m_mainToolBar->removeAction(m_runAct);
     m_mainToolBar->removeAction(m_debugAct);
     m_mainToolBar->removeAction(m_runConfigAct);
@@ -103,7 +104,7 @@ void MainWindow::updateRunToolbar()
         m_springBarAct->setVisible(spring);
     if (m_ktorBarAct)
         m_ktorBarAct->setVisible(ktor);
-    if (!web && !expo && !spring && !ktor) {
+    if (!web && !expo && !spring && !ktor && !android) {
         m_mainToolBar->insertAction(m_serverBarAct, m_runAct);
         m_mainToolBar->insertAction(m_serverBarAct, m_debugAct);
         m_mainToolBar->insertAction(m_serverBarAct, m_runConfigAct);
@@ -112,8 +113,10 @@ void MainWindow::updateRunToolbar()
     m_mainToolBar->insertAction(m_serverBarAct, m_mavenAct);  // only in Maven projects (updateMavenUi)
     m_mainToolBar->insertAction(m_serverBarAct, m_pythonPkgAct); // next to the run buttons; visible only with a virtual environment
     m_serverBarAct->setVisible(web);
-    m_runAct->setText(web ? tr("Start / Restart Dev Server") : tr("Run File"));
-    m_runAct->setToolTip(web ? tr("Start the dev server, or restart it (F5)") : tr("Run the project, or this file (F5)"));
+    m_runAct->setText(web ? tr("Start / Restart Dev Server") : android ? tr("Run App") : tr("Run File"));
+    m_runAct->setToolTip(web       ? tr("Start the dev server, or restart it (F5)")
+                         : android ? tr("Install the app on the device and start it (F5)")
+                                   : tr("Run the project, or this file (F5)"));
     m_runConfigAct->setText(web ? tr("Dev Server Settings…") : tr("Run Configuration…"));
     m_runConfigAct->setToolTip(web ? tr("Package manager, script and port of the dev server")
                                    : tr("Set the command that runs the project or this type of file"));
@@ -723,7 +726,7 @@ void MainWindow::togglePreview()
 {
     Document *doc = m_editors->currentDocument();
     if (!EditorManager::isPreviewable(doc)) {
-        statusBar()->showMessage(tr("Preview is available for Markdown and SVG files"), 3000);
+        statusBar()->showMessage(tr("Preview is available for Markdown, SVG and vector drawable files"), 3000);
         return;
     }
     if (m_rightStack->parentWidget()->isVisible() && m_previewDoc == doc) {
@@ -757,11 +760,17 @@ void MainWindow::updatePreview()
         }
     } else {
         m_rightStack->setCurrentWidget(mediaPanel());
-        m_media->previewSvg(path, m_previewDoc->text());
+        if (path.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive)) { // an Android vector drawable, drawn as SVG
+            QString error;
+            const QString svg = androidVectorSvg(path, m_previewDoc->text(), &error);
+            m_media->previewSvg(path, svg, tr("Vector drawable"), error);
+        } else {
+            m_media->previewSvg(path, m_previewDoc->text());
+        }
     }
 }
 
-// An open preview follows the active tab when that is another Markdown / SVG file.
+// An open preview follows the active tab when that is another Markdown / SVG file or vector drawable.
 void MainWindow::followPreview()
 {
     if (!m_previewDoc || !m_rightStack->parentWidget()->isVisible())

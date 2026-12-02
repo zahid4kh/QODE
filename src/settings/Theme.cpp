@@ -177,6 +177,7 @@ Theme Theme::monoDark_()
     t.agentBorder = "#242424";
     t.brandGemini = "#d0d0d0";
     t.brandClaude = "#d0d0d0";
+    t.brandAndroid = "#d0d0d0";
     static const char *ansi[16] = {"#3f4451", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#abb2bf", "#5c6370", "#ef7a85", "#a9d98a", "#f0d08b", "#72bfff", "#d689ee", "#67c7d3", "#ffffff"};
     for (int i = 0; i < 16; ++i)
         t.ansi[i] = QColor(QLatin1String(ansi[i]));
@@ -237,6 +238,7 @@ Theme Theme::monoLight_()
     t.agentBorder = "#9a9a9a";
     t.brandGemini = "#2e2e2e";
     t.brandClaude = "#2e2e2e";
+    t.brandAndroid = "#2e2e2e";
     static const char *ansi[16] = {"#1a1a1a", "#b3362b", "#2f6f2e", "#8a5a00", "#1f55d0", "#8a1c88", "#00637f", "#5a5a5a", "#4a4a4a", "#c4453a", "#3a803a", "#9a6a00", "#2f65e0", "#9a2c98", "#0a7390", "#ffffff"};
     for (int i = 0; i < 16; ++i)
         t.ansi[i] = QColor(QLatin1String(ansi[i]));
@@ -331,6 +333,7 @@ const QList<Theme::Field> &Theme::fields()
         FIELD(findMatchBg, "findMatchBg", "Find match", "Editor"),
         FIELD(brandGemini, "brandGemini", "Gemini logo", "AI agent"),
         FIELD(brandClaude, "brandClaude", "Claude logo", "AI agent"),
+        FIELD(brandAndroid, "brandAndroid", "Android logo", "Interface"),
         FIELD(agentBg, "agentBg", "Agent background", "AI agent"),
         FIELD(agentPanel, "agentPanel", "Agent header and messages", "AI agent"),
         FIELD(agentInput, "agentInput", "Agent input and diffs", "AI agent"),
@@ -440,6 +443,70 @@ QColor Theme::gitColor(GitKind kind) const
     case GitKind::None: break;
     }
     return editorFg;
+}
+
+QString Theme::dialogStyleSheet(const QString &chevronFile, const QString &chevronUpFile, const QString &checkFile) const
+{
+    const QColor strong = dark ? accent.lighter(115) : accent.darker(110);
+    const QString hover = QStringLiteral("rgba(%1, %2, %3, 30)").arg(accent.red()).arg(accent.green()).arg(accent.blue());
+    // Scoped to dialogs: panels, toolbars and the find bar keep their compact fields.
+    return QStringLiteral(R"(
+QDialog QLineEdit, QDialog QComboBox, QDialog QSpinBox, QDialog QDoubleSpinBox { background: %6; color: %7; border: 1px solid %2; border-radius: 8px; padding: 5px 10px; selection-background-color: %4; selection-color: %7; }
+QDialog QLineEdit:hover, QDialog QComboBox:hover, QDialog QSpinBox:hover, QDialog QDoubleSpinBox:hover { border-color: %5; }
+QDialog QLineEdit:focus, QDialog QComboBox:focus, QDialog QComboBox:on, QDialog QSpinBox:focus, QDialog QDoubleSpinBox:focus { border-color: %3; }
+QDialog QLineEdit:disabled, QDialog QComboBox:disabled, QDialog QSpinBox:disabled { color: %5; }
+QDialog QComboBox { combobox-popup: 0; padding-right: 30px; }
+QDialog QComboBox::drop-down { border: 0; width: 30px; subcontrol-origin: padding; subcontrol-position: center right; }
+QDialog QComboBox::down-arrow { image: url("%9"); width: 12px; height: 12px; }
+QDialog QComboBoxPrivateContainer { background: transparent; border: none; }
+QDialog QComboBox QAbstractItemView { background: %1; color: %7; border: 1px solid %2; border-radius: 10px; padding: 5px; outline: 0; }
+QDialog QComboBox QAbstractItemView::item { min-height: 28px; padding: 0 10px; border-radius: 6px; }
+QDialog QComboBox QAbstractItemView::item:hover { background: %10; color: %7; }
+QDialog QComboBox QAbstractItemView::item:selected { background: %3; color: %8; }
+QDialog QPushButton { background: %1; color: %7; border: 1px solid %2; border-radius: 8px; padding: 6px 16px; }
+QDialog QPushButton:hover { background: %10; border-color: %3; }
+QDialog QPushButton:pressed { background: %4; }
+QDialog QPushButton:disabled { background: %1; color: %5; border-color: %2; }
+QDialog QPushButton:default { background: %3; color: %8; border-color: %3; font-weight: 600; }
+QDialog QPushButton:default:hover { background: %11; border-color: %11; }
+QDialog QPushButton:default:disabled { background: %1; color: %5; border-color: %2; font-weight: 400; }
+QDialog QListView { background: %6; color: %7; border: 1px solid %2; border-radius: 10px; padding: 4px; outline: 0; }
+QDialog QListView::item { border-radius: 6px; padding: 4px 6px; }
+QDialog QListView::item:hover { background: %10; }
+QDialog QListView::item:selected { background: %4; color: %7; }
+QDialog QTreeView, QDialog QTableView { background: %6; color: %7; border: 1px solid %2; border-radius: 10px; padding: 4px; outline: 0; show-decoration-selected: 1; gridline-color: %2; }
+QDialog QTreeView::item, QDialog QTableView::item { min-height: 24px; padding: 0 6px; border: none; }
+QDialog QTreeView::item:hover, QDialog QTableView::item:hover { background: %10; }
+QDialog QTreeView::item:selected, QDialog QTableView::item:selected { background: %4; color: %7; }
+QDialog QTreeView::branch:hover { background: %10; }
+QDialog QTreeView::branch:selected { background: %4; }
+QDialog QHeaderView { background: transparent; border: none; }
+QDialog QHeaderView::section { background: transparent; color: %5; border: none; border-bottom: 1px solid %2; padding: 5px 8px; font-size: 8pt; font-weight: 600; }
+QDialog QHeaderView::section:vertical { border-bottom: none; border-right: 1px solid %2; padding: 0 6px; }
+QDialog QTableView QTableCornerButton::section { background: transparent; border: none; border-bottom: 1px solid %2; }
+QDialog QCheckBox, QDialog QRadioButton { spacing: 8px; }
+QDialogButtonBox { dialogbuttonbox-buttons-have-icons: 0; }
+QDialog QSpinBox, QDialog QDoubleSpinBox { padding-right: 26px; }
+QDialog QSpinBox::up-button, QDialog QDoubleSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 24px; border: none; border-top-right-radius: 8px; }
+QDialog QSpinBox::down-button, QDialog QDoubleSpinBox::down-button { subcontrol-origin: border; subcontrol-position: bottom right; width: 24px; border: none; border-bottom-right-radius: 8px; }
+QDialog QSpinBox::up-button:hover, QDialog QDoubleSpinBox::up-button:hover, QDialog QSpinBox::down-button:hover, QDialog QDoubleSpinBox::down-button:hover { background: %10; }
+QDialog QSpinBox::up-arrow, QDialog QDoubleSpinBox::up-arrow { image: url("%12"); width: 11px; height: 11px; }
+QDialog QSpinBox::down-arrow, QDialog QDoubleSpinBox::down-arrow { image: url("%9"); width: 11px; height: 11px; }
+QCheckBox::indicator, QRadioButton::indicator { width: 14px; height: 14px; border: 1px solid %5; background: %6; }
+QCheckBox::indicator { width: 12px; height: 12px; border-radius: 4px; padding: 1px; }
+QRadioButton::indicator { border-radius: 8px; }
+QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: %3; }
+QCheckBox::indicator:checked { background: %3; border-color: %3; image: url("%13"); }
+QCheckBox::indicator:checked:hover { background: %11; border-color: %11; }
+QCheckBox::indicator:indeterminate { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %6, stop:0.4 %6, stop:0.41 %3, stop:0.59 %3, stop:0.6 %6, stop:1 %6); }
+QRadioButton::indicator:checked { border-color: %3; background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 %3, stop:0.42 %3, stop:0.52 %6, stop:1 %6); }
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled { border-color: %2; background: %1; }
+QCheckBox::indicator:checked:disabled { background: %2; border-color: %2; }
+QRadioButton::indicator:checked:disabled { background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 %5, stop:0.42 %5, stop:0.52 %1, stop:1 %1); }
+)")
+        .arg(panel.name(), border.name(), accent.name(), selection.name(), textMuted.name(), editorBg.name(), editorFg.name(), onAccent().name(),
+             chevronFile)
+        .arg(hover, strong.name(), chevronUpFile, checkFile);
 }
 
 QString Theme::styleSheet() const

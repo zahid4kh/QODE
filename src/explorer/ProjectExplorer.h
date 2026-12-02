@@ -15,6 +15,8 @@ class QTimer;
 class QToolButton;
 class ProjectModel;
 class GitRepository;
+class AndroidProject;
+class AndroidTreeModel;
 
 class ProjectExplorer : public QWidget
 {
@@ -26,6 +28,11 @@ public:
     void setGitRepository(GitRepository *repo); // enables status colours/badges and Git context actions
     void setShowHidden(bool on); // dot files/folders (except .env*)
     QString projectRoot() const { return m_root; }
+    // An Android build (valid project) offers the Android view (AndroidTreeModel) beside the folders, picked with
+    // viewButton(); an invalid one goes back to the folders.
+    void setAndroidProject(const AndroidProject &project);
+    QToolButton *viewButton() const { return m_viewButton; } // "Android ⌄" / "Project ⌄", for the section header
+    bool androidViewShown() const { return m_androidView; }
 
     // Directory that "New File"/"New Folder" should target by default.
     QString currentDirectory() const;
@@ -79,6 +86,14 @@ public:
 
 
 private:
+    ExplorerTree *view() const; // the tree shown: the folders or the Android view
+    void setupTree(ExplorerTree *tree);
+    void showAndroidView(bool on);
+    void updateViewButton();
+    void expandPath(const QString &dir);
+    QModelIndex indexForPath(const QString &path) const; // in the shown tree
+    void saveAndroidState();
+    void restoreAndroidState();
     void onDoubleClicked(const QModelIndex &proxyIndex);
     void showContextMenu(const QPoint &pos);
     QString pathFor(const QModelIndex &proxyIndex) const;
@@ -99,6 +114,17 @@ private:
     QFileSystemModel *m_fsModel;
     ProjectModel *m_proxy;
     GitRepository *m_git = nullptr;
+
+    AndroidTreeModel *m_android = nullptr;
+    ExplorerTree *m_androidTree = nullptr;
+    QToolButton *m_viewButton = nullptr;
+    bool m_androidView = false;
+    bool m_androidFresh = true; // the next reset opens the default rows instead of the saved ones
+    QString m_androidKey;       // the build the model shows (root + modules), to skip identical updates
+    QString m_androidRoot;      // its root ("" = none): it may come before setProjectRoot
+    QStringList m_androidExpanded, m_androidExpandedPaths; // paths: rows whose label changed (Compact Middle Packages)
+    QString m_androidCurrent;
+    int m_androidScroll = 0;
 
     void layoutNotice();
     QFrame *m_notice = nullptr;

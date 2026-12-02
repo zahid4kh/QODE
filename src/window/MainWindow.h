@@ -748,6 +748,8 @@ private:
         qint64 buildStarted = 0;  // when Run's last build began (ms)
         QString emulatorFailed;   // "<avd>\n<why>": the emulator android_run started did not come up
     } m_androidAgent;
+    QString m_androidInstallFailure; // what adb's "Failure [...]" said in Run's last build ("" when none)
+    QString androidInstallFailureText() const; // a sentence for it, "" when none
     bool androidLintRunning() const; // QODE started lint and its report has not been read yet
     QList<BuildProblem> androidLintProblems() const;
 

@@ -927,6 +927,10 @@ void MainWindow::setupAndroidRunner()
     connect(m_androidRunner, &AndroidRunner::line, this, [this](const QString &line) {
         if (line.startsWith(QLatin1String("Exiting continuous build")))
             statusBar()->showMessage(tr("Live reload ended: Gradle cannot watch this project's files (the Logcat panel's Run page says why)"), 12000);
+        // adb install's refusal (printed by the deploy task): the build itself went through, so say what adb said.
+        static const QRegularExpression failure(QStringLiteral("Failure \\[([^\\]]+)\\]"));
+        if (const QRegularExpressionMatch fm = failure.match(line); fm.hasMatch())
+            m_androidInstallFailure = fm.captured(1).trimmed();
         const QList<BuildProblem> found = m_androidProblems->feed(line.toUtf8() + '\n');
         if (!found.isEmpty()) {
             m_tasks->addProblems(m_androidRunner, found);
@@ -939,11 +943,15 @@ void MainWindow::setupAndroidRunner()
         m_androidProblems->reset();
         m_tasks->clearProblems(m_androidRunner);
         m_gradle->buildView()->follow();
+        m_androidInstallFailure.clear();
     });
     connect(m_androidRunner, &AndroidRunner::buildFinished, this, [this](bool failed) {
         if (!failed)
             return;
-        statusBar()->showMessage(m_androidRunner->isLive() ? tr("Build failed: fix it and save, live reload builds again (Logcat panel > Run shows why)")
+        if (const QString install = androidInstallFailureText(); !install.isEmpty())
+            statusBar()->showMessage(install, 15000);
+        else
+            statusBar()->showMessage(m_androidRunner->isLive() ? tr("Build failed: fix it and save, live reload builds again (Logcat panel > Run shows why)")
                                                            : tr("Build failed: the Logcat panel's Run page and Tasks > Problems show why"),
                                  10000);
         if (m_logcatPanel && rightPanelShows(m_logcatPanel))
@@ -1016,6 +1024,17 @@ void MainWindow::setupAndroidRunner()
         if (m_androidAgent.run == QLatin1String("building"))
             m_androidAgent.run = QStringLiteral("failed"); // ended before the app started (stopped)
     });
+}
+
+QString MainWindow::androidInstallFailureText() const
+{
+    if (m_androidInstallFailure.isEmpty())
+        return {};
+    // The common one: a release build (or one from another computer) is on the device, so the debug key does not match.
+    if (m_androidInstallFailure.startsWith(QLatin1String("INSTALL_FAILED_UPDATE_INCOMPATIBLE")))
+        return tr("The app could not be installed: the one on the device is signed with another key (a release build or "
+                  "another computer's). Uninstall it from the device menu, then run again.");
+    return tr("adb could not install the app: %1").arg(m_androidInstallFailure);
 }
 
 void MainWindow::pollAndroidApp()

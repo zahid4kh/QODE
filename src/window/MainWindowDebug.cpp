@@ -101,7 +101,9 @@ void MainWindow::setupDebugger()
     // A failed build never starts the program: stop waiting for it.
     connect(m_gradle->buildView(), &GradleBuildView::buildFinished, this, [this](bool failed) {
         if (failed && m_debug->state() == DebugSession::State::Connecting) {
-            m_debug->stop(true, tr("The build failed: Tasks > Problems and the Gradle panel's Build tab show why."));
+            // An Android run whose build went through but adb refused the install: Problems and Build show nothing.
+            const QString install = androidInstallFailureText();
+            m_debug->stop(true, !install.isEmpty() ? install : tr("The build failed: Tasks > Problems and the Gradle panel's Build tab show why."));
         }
     });
     connect(m_debug, &DebugSession::stopped, this, [this](const DebugStop &) {

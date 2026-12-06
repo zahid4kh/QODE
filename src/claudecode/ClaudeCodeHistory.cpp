@@ -1,6 +1,7 @@
 #include "ClaudeCodeHistory.h"
 
 #include "ai/AiQuote.h"
+#include "platform/Platform.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -8,6 +9,7 @@
 #include <QJsonDocument>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QSet>
 #include <algorithm>
 
 namespace claudecode::history {
@@ -80,6 +82,85 @@ QString titleOf(const QString &path)
     }
     return {};
 }
+
+// The CLI's folder name for a path: every character but A-Z, a-z and 0-9 becomes '-'. A name longer than this is cut
+// there and gets '-' and a hash of the path, which QODE does not compute: such a folder is told by its entries' cwd.
+constexpr int kMaxFolderName = 200;
+
+QString folderName(const QString &projectRoot)
+{
+    QString name = QDir::cleanPath(projectRoot);
+    for (QChar &c : name)
+        if (!c.isLetterOrNumber() || c.unicode() > 127)
+            c = QLatin1Char('-');
+    return name;
+}
+
+// The folder a conversation ran in and the client that started it, from its first entry that has them.
+struct Head {
+    QString cwd;
+    QString entrypoint;
+};
+
+Head headOf(const QString &path)
+{
+    Head h;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return h;
+    for (int n = 0; n < 50 && !f.atEnd(); ++n) {
+        const QByteArray line = f.readLine();
+        if (!line.contains("\"cwd\""))
+            continue;
+        const QJsonObject o = QJsonDocument::fromJson(line).object();
+        h.cwd = QDir::cleanPath(QDir::fromNativeSeparators(o.value(QStringLiteral("cwd")).toString()));
+        h.entrypoint = o.value(QStringLiteral("entrypoint")).toString();
+        if (!h.cwd.isEmpty())
+            break;
+    }
+    return h;
+}
+
+QString sourceOf(const QString &entrypoint)
+{
+    if (entrypoint == QLatin1String("claude-vscode"))
+        return QStringLiteral("VS Code");
+    if (entrypoint == QLatin1String("cli"))
+        return QStringLiteral("Terminal");
+    if (entrypoint == QLatin1String("claude-desktop"))
+        return QStringLiteral("Claude Desktop");
+    return {}; // sdk-cli: QODE, or another program that runs `claude -p`
+}
+
+// The folders that hold the project's conversations, as the CLI's own resume picker finds them: the project's folder
+// and those of its worktrees in .claude/worktrees/<name> (Claude Desktop and `claude --worktree` work there; the name
+// is the project's and "--claude-worktrees-<name>"). With a name cut at kMaxFolderName the folders are only guessed by
+// that prefix, so `verify` asks for each conversation's cwd.
+struct Folder {
+    QString path;
+    bool verify = false;
+};
+
+QVector<Folder> foldersOf(const QString &projectRoot)
+{
+    QVector<Folder> out;
+    if (projectRoot.isEmpty())
+        return out;
+    const QString projects = configDir() + QStringLiteral("/projects");
+    const QString name = Platform::pathKey(folderName(projectRoot));
+    const bool cut = name.size() > kMaxFolderName;
+    const QString worktrees = name + QStringLiteral("--claude-worktrees-");
+    for (const QString &d : QDir(projects).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString key = Platform::pathKey(d);
+        if (!cut && key == name)
+            out.prepend({projects + QLatin1Char('/') + d, false});
+        else if (!cut && key.startsWith(worktrees))
+            out.append({projects + QLatin1Char('/') + d, false});
+        else if (cut && key.startsWith(name.left(kMaxFolderName) + QLatin1Char('-')))
+            out.append({projects + QLatin1Char('/') + d, true});
+    }
+    return out;
+}
 } // namespace
 
 QString fileBlock(const QString &relativePath)
@@ -94,30 +175,42 @@ QString fileOfBlock(const QString &text)
     return m.hasMatch() ? m.captured(1) + m.captured(2) : QString();
 }
 
-QString folderFor(const QString &projectRoot)
-{
-    QString name = QDir::cleanPath(projectRoot);
-    for (QChar &c : name)
-        if (!c.isLetterOrNumber() || c.unicode() > 127)
-            c = QLatin1Char('-');
-    return configDir() + QStringLiteral("/projects/") + name;
-}
-
 QVector<Info> list(const QString &projectRoot, int max)
 {
     QVector<Info> out;
-    if (projectRoot.isEmpty())
-        return out;
-    const QFileInfoList files = QDir(folderFor(projectRoot)).entryInfoList({QStringLiteral("*.jsonl")}, QDir::Files, QDir::Time);
-    for (const QFileInfo &fi : files) {
+    struct File {
+        QFileInfo info;
+        bool verify;
+    };
+    QVector<File> files;
+    for (const Folder &folder : foldersOf(projectRoot))
+        for (const QFileInfo &fi : QDir(folder.path).entryInfoList({QStringLiteral("*.jsonl")}, QDir::Files))
+            files.append({fi, folder.verify});
+    std::sort(files.begin(), files.end(), [](const File &a, const File &b) { return a.info.lastModified() > b.info.lastModified(); });
+    const QString root = QDir::cleanPath(projectRoot);
+    QSet<QString> seen;
+    for (const File &file : files) {
         if (out.size() >= max)
             break;
+        const QString path = file.info.absoluteFilePath();
+        const Head head = headOf(path);
+        const bool below = !head.cwd.isEmpty() && Platform::isUnder(head.cwd, root);
+        if (file.verify && !Platform::samePath(head.cwd, root) && !Platform::isUnder(head.cwd, root + QStringLiteral("/.claude/worktrees")))
+            continue;
         Info i;
-        i.id = fi.completeBaseName();
-        i.title = titleOf(fi.absoluteFilePath());
-        i.updated = fi.lastModified();
-        if (!i.title.isEmpty()) // nothing was asked in it (an empty or aborted start)
-            out.append(i);
+        i.id = file.info.completeBaseName();
+        if (seen.contains(i.id))
+            continue;
+        i.title = titleOf(path);
+        if (i.title.isEmpty()) // nothing was asked in it (an empty or aborted start)
+            continue;
+        i.updated = file.info.lastModified();
+        i.path = path;
+        i.source = sourceOf(head.entrypoint);
+        if (below)
+            i.location = QDir(root).relativeFilePath(head.cwd);
+        seen.insert(i.id);
+        out.append(i);
     }
     return out;
 }
@@ -126,8 +219,13 @@ Conversation load(const QString &projectRoot, const QString &id)
 {
     Conversation conv;
     QVector<QJsonObject> &out = conv.entries;
-    QFile f(folderFor(projectRoot) + QLatin1Char('/') + id + QStringLiteral(".jsonl"));
-    if (!f.open(QIODevice::ReadOnly))
+    QFile f;
+    for (const Folder &folder : foldersOf(projectRoot)) {
+        f.setFileName(folder.path + QLatin1Char('/') + id + QStringLiteral(".jsonl"));
+        if (f.exists())
+            break;
+    }
+    if (f.fileName().isEmpty() || !f.open(QIODevice::ReadOnly))
         return conv;
     while (!f.atEnd()) {
         const QByteArray line = f.readLine();

@@ -1080,7 +1080,18 @@ void ClaudeCodePanel::rebuildHistoryMenu()
         QString title = i.title.simplified();
         if (title.size() > 70)
             title = title.left(70) + QStringLiteral("…");
-        QAction *a = menu->addAction(QStringLiteral("%1   ·   %2").arg(title, when(i.updated)));
+        // Where it came from, when not from QODE in the project folder itself.
+        QStringList where;
+        if (!i.source.isEmpty())
+            where << i.source;
+        if (i.location.startsWith(QLatin1String(".claude/worktrees/")))
+            where << tr("worktree %1").arg(i.location.section(QLatin1Char('/'), 2, 2));
+        else if (!i.location.isEmpty())
+            where << i.location;
+        where << when(i.updated);
+        QAction *a = menu->addAction(title + QStringLiteral("   ·   ") + where.join(QStringLiteral("  ·  ")));
+        if (!i.location.isEmpty())
+            a->setToolTip(tr("Ran in %1; continues in the project folder").arg(QDir::toNativeSeparators(i.location)));
         a->setCheckable(true);
         a->setChecked(i.id == m_sessionId);
         connect(a, &QAction::triggered, this, [this, id = i.id] { openConversation(id); });

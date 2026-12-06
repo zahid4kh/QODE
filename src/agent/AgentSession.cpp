@@ -134,6 +134,8 @@ QJsonObject Message::toJson() const
         o.insert(QStringLiteral("files"), QJsonArray::fromStringList(files));
     if (!quote.isEmpty())
         o.insert(QStringLiteral("quote"), quote);
+    if (!images.isEmpty())
+        o.insert(QStringLiteral("images"), images);
     if (!blocks.isEmpty()) {
         QJsonArray a;
         for (const Block &b : blocks)
@@ -170,6 +172,7 @@ Message Message::fromJson(const QJsonObject &o)
     m.model = o.value(QStringLiteral("model")).toString();
     m.sent = o.value(QStringLiteral("sent")).toString();
     m.quote = o.value(QStringLiteral("quote")).toString();
+    m.images = o.value(QStringLiteral("images")).toArray();
     m.turn = o.value(QStringLiteral("turn")).toInt(-1);
     const QJsonObject u = o.value(QStringLiteral("usage")).toObject();
     m.requests = u.value(QStringLiteral("requests")).toInt();
@@ -187,6 +190,16 @@ Message Message::fromJson(const QJsonObject &o)
     return m;
 }
 
+QJsonArray userParts(const QString &text, const QJsonArray &images)
+{
+    QJsonArray parts;
+    for (const QJsonValue &img : images)
+        parts.append(QJsonObject{{QStringLiteral("inlineData"), img}});
+    if (!text.isEmpty() || parts.isEmpty())
+        parts.append(QJsonObject{{QStringLiteral("text"), text}});
+    return parts;
+}
+
 Session Session::create(const QString &model)
 {
     Session s;
@@ -200,15 +213,20 @@ QJsonArray Session::history() const
 {
     struct Turn {
         QString role, text;
+        QJsonArray images;
     };
     QVector<Turn> turns;
-    auto add = [&turns](const QString &role, const QString &text) {
-        if (text.trimmed().isEmpty())
+    auto add = [&turns](const QString &role, const QString &text, const QJsonArray &images = {}) {
+        if (text.trimmed().isEmpty() && images.isEmpty())
             return;
-        if (!turns.isEmpty() && turns.last().role == role)
-            turns.last().text += QStringLiteral("\n\n") + text; // the API wants the roles to alternate
-        else
-            turns.append({role, text});
+        if (!turns.isEmpty() && turns.last().role == role) { // the API wants the roles to alternate
+            Turn &last = turns.last();
+            last.text += (last.text.isEmpty() || text.isEmpty() ? QString() : QStringLiteral("\n\n")) + text;
+            for (const QJsonValue &img : images)
+                last.images.append(img);
+        } else {
+            turns.append({role, text, images});
+        }
     };
     int from = 0;
     for (int i = messages.size() - 1; i >= 0; --i)
@@ -222,7 +240,7 @@ QJsonArray Session::history() const
             add(QStringLiteral("user"), QStringLiteral("[Summary of the earlier conversation, which was compacted]\n\n%1").arg(m.text));
             add(QStringLiteral("model"), QStringLiteral("Understood. I will continue from this summary."));
         } else if (m.role == QLatin1String("user")) {
-            add(QStringLiteral("user"), m.sent.isEmpty() ? m.text : m.sent);
+            add(QStringLiteral("user"), m.sent.isEmpty() ? m.text : m.sent, m.images);
         } else if (m.role == QLatin1String("assistant")) {
             QString text = m.answer();
             const QString acts = m.actions();
@@ -235,8 +253,7 @@ QJsonArray Session::history() const
         turns.removeFirst();
     QJsonArray out;
     for (const Turn &t : turns)
-        out.append(QJsonObject{{QStringLiteral("role"), t.role},
-                               {QStringLiteral("parts"), QJsonArray{QJsonObject{{QStringLiteral("text"), t.text}}}}});
+        out.append(QJsonObject{{QStringLiteral("role"), t.role}, {QStringLiteral("parts"), userParts(t.text, t.images)}});
     return out;
 }
 

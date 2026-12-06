@@ -53,6 +53,7 @@ struct Message {
     QString sent;           // user: the full text sent to the model (editor context + request); replayed verbatim so the prefix stays cacheable
     QStringList files;      // user: project-relative files that were pointed at
     QString quote;          // user: text quoted from a reply (already part of `sent`)
+    QJsonArray images;      // user: pasted or dropped pictures, {"mimeType", "data" (base64)}; sent ahead of the text
     QVector<Block> blocks;  // assistant
     QString model;
     QDateTime time;
@@ -71,6 +72,9 @@ struct Message {
     static Message fromJson(const QJsonObject &o);
 };
 
+// The Gemini `parts` of one turn: the pictures as `inlineData` (images first, as both APIs advise), then the text.
+QJsonArray userParts(const QString &text, const QJsonArray &images);
+
 struct Session {
     QString id;
     QString title;
@@ -82,8 +86,8 @@ struct Session {
     QStringList toolGroups;
 
     static Session create(const QString &model);
-    // Gemini `contents` of the earlier turns: prompts and final answers (the tool traces are not replayed). Starts at the
-    // last summary when the chat was compacted.
+    // Gemini `contents` of the earlier turns: prompts (with their pictures as `inlineData` parts) and final answers (the
+    // tool traces are not replayed). Starts at the last summary when the chat was compacted.
     QJsonArray history() const;
     QJsonObject toJson() const;
     static Session fromJson(const QJsonObject &o);

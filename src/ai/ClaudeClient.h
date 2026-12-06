@@ -45,7 +45,8 @@ public:
 
     // --- shared with the streaming agent run ---------------------------------------------------------------------
     static QNetworkRequest makeRequest(const QString &apiKey, const QStringList &betas = {});
-    // [{role, parts:[{text}]}] -> [{role: "user"|"assistant", content: text}] (same roles merged).
+    // [{role, parts:[{text} | {inlineData}]}] -> [{role: "user"|"assistant", content}] (same roles merged). The content
+    // is the text, or with pictures the image blocks followed by a text block.
     static QJsonArray messagesFromContents(const QJsonArray &contents);
     // The `thinking` object for the model (adaptive with summarized display on current models, a token budget on the
     // older ones); empty = leave the field out.

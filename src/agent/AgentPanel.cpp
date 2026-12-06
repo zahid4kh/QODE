@@ -8,6 +8,8 @@
 #include "agent/AgentToolHelpers.h"
 #include "agent/AgentTurnView.h"
 #include "claudecode/ClaudeCodeInfo.h"
+#include "claudecode/ClaudeCodePrompt.h"
+#include "dialogs/FileDialogs.h"
 #include "mcp/McpClient.h"
 #include "mcp/McpDialog.h"
 #include "mcp/McpManager.h"
@@ -301,16 +303,29 @@ AgentPanel::AgentPanel(QWidget *parent)
         setQuote(QString());
         m_input->setFocus();
     });
+    // Pictures (a screenshot of a bug, a design to build) go with the message; both providers read images.
+    m_attach = new claudecode::AttachmentBar(m_inputBox);
+    m_attachBtn = new QToolButton(m_inputBox);
+    m_attachBtn->setObjectName(QStringLiteral("aiAttach"));
+    m_attachBtn->setAutoRaise(true);
+    m_attachBtn->setCursor(Qt::PointingHandCursor);
+    m_attachBtn->setToolTip(tr("Attach images (or paste / drop them into the input)"));
+    m_attachBtn->setFixedSize(28, 28);
     auto *ibCol = new QVBoxLayout(m_inputBox);
     ibCol->setContentsMargins(8, 4, 6, 4);
     ibCol->setSpacing(2);
     auto *ib = new QHBoxLayout;
     ib->setSpacing(6);
     ib->addWidget(m_input, 1);
+    ib->addWidget(m_attachBtn, 0, Qt::AlignVCenter);
     ib->addWidget(m_send, 0, Qt::AlignVCenter);
     ibCol->addWidget(m_quote);
+    ibCol->addWidget(m_attach);
     ibCol->addLayout(ib);
     m_input->installEventFilter(this); // focus outlines the box
+    m_input->setAcceptsImages(true);
+    connect(m_input, &AiInput::imagesPasted, this, &AgentPanel::addImages);
+    connect(m_attachBtn, &QToolButton::clicked, this, &AgentPanel::pickImages);
 
     auto *bottom = m_bottom = new QVBoxLayout;
     bottom->setContentsMargins(10, 4, 10, 10);
@@ -784,6 +799,7 @@ void AgentPanel::setProject(const QString &root)
         m_session = Session::create(SettingsManager::instance().aiModel());
     followChatProvider();
     setQuote(QString());
+    m_attach->clearImages(); // pictures of the other project
     loadJournal();
     setBusy(false);
     updateNotice();
@@ -838,6 +854,7 @@ void AgentPanel::updateNotice()
     m_noticeBtn->setVisible(!button.isEmpty());
     const bool usable = text.isEmpty();
     m_input->setEnabled(usable);
+    m_attachBtn->setEnabled(usable);
     m_send->setEnabled(usable || m_busy);
     m_modelBtn->setEnabled(!m_busy);
 }
@@ -1028,19 +1045,52 @@ void AgentPanel::send()
     if (m_busy)
         return;
     const QString prompt = m_input->toPlainText().trimmed();
-    if (prompt.isEmpty())
+    if (prompt.isEmpty() && !m_attach->hasImages())
         return;
     updateNotice();
     if (!m_input->isEnabled())
         return;
-    if (prompt.startsWith(QLatin1Char('/')) && runSlash(prompt)) {
+    if (prompt.startsWith(QLatin1Char('/')) && runSlash(prompt)) { // the pictures wait for the next message
         m_input->clear();
         return;
     }
     const QString quote = m_quote->isHidden() ? QString() : m_quote->text();
     const QString lead = m_quoteLead;
     setQuote(QString());
-    startRun(prompt, prompt, mentionedFiles(prompt), quote, lead);
+    QJsonArray images;
+    for (const claudecode::ImageAttachment &img : m_attach->images())
+        images.append(QJsonObject{{"mimeType", img.mediaType}, {"data", QString::fromLatin1(img.data.toBase64())}});
+    m_attach->clearImages();
+    startRun(prompt, prompt, mentionedFiles(prompt), quote, lead, images);
+}
+
+void AgentPanel::addImages(const QList<QImage> &images)
+{
+    for (const QImage &img : images)
+        if (img.isNull() || !m_attach->addImage(claudecode::ImageAttachment::fromImage(img))) {
+            if (!img.isNull())
+                addNote(tr("A message takes up to %1 images.").arg(claudecode::AttachmentBar::kMaxImages));
+            break;
+        }
+    m_input->setFocus();
+}
+
+void AgentPanel::pickImages()
+{
+    const QStringList files = FileDialogs::getOpenFileNames(this, tr("Attach Images"), m_root,
+                                                            tr("Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp)"));
+    QList<QImage> images;
+    QStringList unreadable;
+    for (const QString &f : files) {
+        const QImage img(f);
+        if (img.isNull())
+            unreadable << QFileInfo(f).fileName();
+        else
+            images << img;
+    }
+    if (!unreadable.isEmpty())
+        addNote(tr("Could not read %1 as an image.").arg(unreadable.join(QStringLiteral(", "))));
+    addImages(images);
 }
 
 void AgentPanel::askAbout(const QString &text)
@@ -1120,7 +1170,7 @@ void AgentPanel::prepareToolGroups()
 
 // Runs one request. `display` is what the chat shows as the user's message, `request` what the model is asked.
 void AgentPanel::startRun(const QString &display, const QString &request, const QStringList &mentioned, const QString &quote,
-                          const QString &quoteLead)
+                          const QString &quoteLead, const QJsonArray &images)
 {
     const int turn = int(m_session.messages.size());
     const QString sent = contextFor(mentioned) + (quote.isEmpty() ? QString() : AiQuote::block(quote, quoteLead) + QStringLiteral("\n\n")) + request;
@@ -1135,7 +1185,7 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
     cfg.systemInstruction = AgentRun::systemPrompt(m_root) + m_tools.environmentPrompt() + m_tools.groupPrompt() + m_mcp->promptSection();
     prepareMcpTools();
     cfg.contents = m_session.history();
-    cfg.contents.append(QJsonObject{{"role", "user"}, {"parts", QJsonArray{QJsonObject{{"text", sent}}}}});
+    cfg.contents.append(QJsonObject{{"role", "user"}, {"parts", userParts(sent, images)}});
 
     Message user;
     user.role = QStringLiteral("user");
@@ -1143,12 +1193,13 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
     user.sent = sent; // replayed as it was, so the start of every later request stays identical and can be cached
     user.files = mentioned;
     user.quote = quote;
+    user.images = images;
     user.time = QDateTime::currentDateTime();
     user.turn = turn;
     m_session.messages.append(user);
     m_session.model = m_modelName;
     if (m_session.title.isEmpty())
-        m_session.title = display.simplified().left(60);
+        m_session.title = display.isEmpty() ? tr("Image") : display.simplified().left(60);
 
     m_live = Message();
     m_liveRequest = RequestStats();
@@ -1826,11 +1877,22 @@ QWidget *AgentPanel::userBubble(const Message &m)
         quote->setText(m.quote);
         l->addWidget(quote);
     }
-    auto *text = new QLabel(m.text, box);
-    text->setTextFormat(Qt::PlainText);
-    text->setWordWrap(true);
-    text->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    l->addWidget(text);
+    if (!m.text.isEmpty()) {
+        auto *text = new QLabel(m.text, box);
+        text->setTextFormat(Qt::PlainText);
+        text->setWordWrap(true);
+        text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        l->addWidget(text);
+    }
+    if (!m.images.isEmpty()) {
+        auto *row = new claudecode::FlowLayout;
+        for (const QJsonValue &v : m.images) {
+            const QJsonObject img = v.toObject();
+            row->addWidget(claudecode::thumbnailLabel(
+                claudecode::ImageAttachment::fromBase64(img.value("mimeType").toString(), img.value("data").toString().toLatin1()), 64, box));
+        }
+        l->addLayout(row);
+    }
     return box;
 }
 
@@ -2059,6 +2121,14 @@ void AgentPanel::applyTheme()
                       "QLabel#agentFooter { color: %2; font-size: 8pt; background: transparent; }"
                       "QPushButton#agentFooterBtn { background: transparent; border: 1px solid %5; border-radius: 6px; padding: 2px 10px; font-size: 8pt; }"
                       "QPushButton#agentFooterBtn:hover { border-color: %7; }"
+                      "QToolButton#aiAttach { background: transparent; border: none; border-radius: 6px; padding: 0px; }"
+                      "QToolButton#aiAttach:hover { background: %4; }"
+                      // image chips (claudecode::AttachmentBar) and the bubble's thumbnails, as in the Claude Code view
+                      "QFrame#ccChip { background: %4; border: 1px solid %5; border-radius: 6px; }"
+                      "QPushButton#ccChipText { background: transparent; border: none; padding: 1px 3px; text-align: left; }"
+                      "QToolButton#ccChipX { background: transparent; border: none; border-radius: 4px; padding: 0px; }"
+                      "QToolButton#ccChipX:hover { background: %5; }"
+                      "QLabel#ccThumb { background: %6; border: 1px solid %5; border-radius: 4px; }"
                       // The /mcp card (claudecode::McpCard, shared with the Claude Code view)
                       "QFrame#ccInfo { background: %4; border: 1px solid %5; border-radius: 10px; }"
                       "QFrame#ccInfo QLabel, QFrame#ccInfo QWidget { background: transparent; }"
@@ -2077,6 +2147,8 @@ void AgentPanel::applyTheme()
     updateModelButton();
     m_send->setIcon(Icons::tinted(res, t.onAccent()));
     m_send->setIconSize(QSize(16, 16));
+    m_attachBtn->setIcon(Icons::tinted(QStringLiteral(":/new-icons/image.svg"), t.textMuted));
+    m_attachBtn->setIconSize(QSize(16, 16));
 }
 
 } // namespace agent

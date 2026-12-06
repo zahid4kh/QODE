@@ -7,6 +7,8 @@
 
 #include <QElapsedTimer>
 #include <QHash>
+#include <QImage>
+#include <QJsonArray>
 #include <QSet>
 #include <QPointer>
 #include <QWidget>
@@ -31,6 +33,9 @@ class QVBoxLayout;
 
 namespace mcp {
 class Manager;
+}
+namespace claudecode {
+class AttachmentBar;
 }
 
 namespace agent {
@@ -89,9 +94,12 @@ private:
     void saveJournal();
     // running
     void send();
-    // `quoteLead`: where the quote is from, for the model ("" = its earlier reply).
+    void addImages(const QList<QImage> &images); // pasted, dropped or picked: chips above the input
+    void pickImages();
+    // `quoteLead`: where the quote is from, for the model ("" = its earlier reply). `images`: {"mimeType", "data"}
+    // objects that go ahead of the text.
     void startRun(const QString &display, const QString &request, const QStringList &mentioned, const QString &quote = QString(),
-                  const QString &quoteLead = QString());
+                  const QString &quoteLead = QString(), const QJsonArray &images = {});
     void askAbout(const QString &text); // "Ask about this": sent right away, the draft stays
     void setQuote(const QString &text); // "Quote this": goes with the next message ("" = none)
     bool runSlash(const QString &prompt);
@@ -199,6 +207,8 @@ private:
     AiQuote *m_quote;
     QString m_quoteLead; // where the quote waiting in the input is from ("" = an earlier reply)
     QToolButton *m_send;
+    QToolButton *m_attachBtn;            // pick pictures from disk (pasting or dropping them works too)
+    claudecode::AttachmentBar *m_attach; // the pictures that go with the next message
     QFrame *m_inputBox;
     AiMentionPopup *m_popup;
     bool m_stick = true;          // the transcript follows new output until the user scrolls up

@@ -78,24 +78,44 @@ QJsonArray ClaudeClient::messagesFromContents(const QJsonArray &contents)
 {
     QJsonArray out;
     QString role, text;
+    QJsonArray images; // image blocks of the current message, which then goes as blocks: the images, then the text
     auto flush = [&] {
-        if (!role.isEmpty() && !text.trimmed().isEmpty())
+        if (role.isEmpty() || (text.trimmed().isEmpty() && images.isEmpty()))
+            return;
+        if (images.isEmpty()) {
             out.append(QJsonObject{{"role", role}, {"content", text}});
+            return;
+        }
+        QJsonArray blocks = images;
+        if (!text.trimmed().isEmpty())
+            blocks.append(QJsonObject{{"type", "text"}, {"text", text}});
+        out.append(QJsonObject{{"role", role}, {"content", blocks}});
     };
     for (const QJsonValue &v : contents) {
         const QJsonObject turn = v.toObject();
         const QString r = turn.value("role").toString() == QLatin1String("model") ? QStringLiteral("assistant") : QStringLiteral("user");
         QStringList parts;
-        for (const QJsonValue &p : turn.value("parts").toArray())
-            if (p.toObject().contains("text"))
-                parts << p.toObject().value("text").toString();
+        QJsonArray pictures;
+        for (const QJsonValue &p : turn.value("parts").toArray()) {
+            const QJsonObject part = p.toObject();
+            if (part.contains("text")) {
+                parts << part.value("text").toString();
+            } else if (part.contains("inlineData")) {
+                const QJsonObject d = part.value("inlineData").toObject();
+                pictures.append(QJsonObject{{"type", "image"},
+                                            {"source", QJsonObject{{"type", "base64"}, {"media_type", d.value("mimeType")}, {"data", d.value("data")}}}});
+            }
+        }
         const QString t = parts.join(QStringLiteral("\n\n"));
         if (r == role) {
-            text += QStringLiteral("\n\n") + t;
+            text += (text.isEmpty() || t.isEmpty() ? QString() : QStringLiteral("\n\n")) + t;
+            for (const QJsonValue &img : pictures)
+                images.append(img);
         } else {
             flush();
             role = r;
             text = t;
+            images = pictures;
         }
     }
     flush();

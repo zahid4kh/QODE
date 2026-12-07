@@ -497,6 +497,7 @@ bool AgentRun::runTools()
     QVector<QJsonObject> calls;
     QVector<ToolResult> results;
     bool end = true; // every call finished the user's request (see AgentTools::endsTurn)
+    m_tools->beginRound();
     for (const QJsonValue &v : std::as_const(m_modelParts)) {
         const QJsonObject call = v.toObject().value("functionCall").toObject();
         if (call.isEmpty())
@@ -553,6 +554,9 @@ bool AgentRun::runTools()
 // run. Shown as a row of its own. False when the run was stopped meanwhile.
 bool AgentRun::checkEdits(QVector<ToolResult> *results)
 {
+    // A web app's dev server: its output is noted and the edits are saved now, so it rebuilds while the language
+    // servers are checked; its answer is read after them.
+    const AgentTools::DevCheck dev = m_tools->startDevCheck(*results);
     const QStringList files = m_tools->filesToCheck(*results);
     for (const QString &path : files) {
         const QString name = QStringLiteral("check_errors");
@@ -572,6 +576,26 @@ bool AgentRun::checkEdits(QVector<ToolResult> *results)
             ToolResult &r = (*results)[i];
             if (r.ok && r.hasChange && r.change.path == path) {
                 r.response.insert("diagnostics_after_edit", check.response);
+                break;
+            }
+        }
+    }
+    if (!dev.server.isEmpty()) {
+        const QString name = QStringLiteral("check_dev_server");
+        emit status(tr("Checking the dev server…"));
+        emit toolStarted(name, AgentTools::devCheckCall(dev.server));
+        m_inTools = true;
+        const ToolResult check = m_tools->finishDevCheck(dev);
+        m_inTools = false;
+        emit toolFinished(name, check);
+        if (m_cancelled) {
+            finish(tr("Stopped."));
+            return false;
+        }
+        for (int i = int(results->size()) - 1; i >= 0; --i) {
+            ToolResult &r = (*results)[i];
+            if (r.ok && r.hasChange && r.change.path == dev.path) {
+                r.response.insert("dev_server_after_edit", check.response);
                 break;
             }
         }

@@ -729,6 +729,8 @@ private:
     // The web app at a glance (MainWindowIdeWeb.cpp): package.json, framework and versions, installed or not, config
     // files, dev server, web language servers, preview, and what to do next.
     QJsonObject ideWebProject();
+    // The chat's dev server check after edits (MainWindowIdePreview.cpp): phases marks / mark / read.
+    QJsonObject ideWebCheck(const QJsonObject &args);
     // A language server's stderr / QODE's notes about it (`server` id, or the servers of the file `path`).
     QJsonObject ideLspLog(const QString &server, const QString &path, int lines, const QString &grep);
     QJsonObject ideServerLog(const QString &id, int lines, const QString &grep);

@@ -110,6 +110,7 @@ public:
     bool currentRoute(WebRoute *route, QString *file);
     PageError pageError() const; // the framework's error overlay, a hydration mismatch or a crash; empty when none
     QString errorReport() const; // that error with the page's address and console errors
+    void checkPageError() { pollOverlay(); } // look for the error overlay now instead of at the next poll
     void reloadPage();
     void goBack();
 

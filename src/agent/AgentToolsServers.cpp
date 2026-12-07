@@ -4,6 +4,9 @@
 // in one call.
 #include "AgentToolHelpers.h"
 
+#include <QDateTime>
+#include <QFileInfo>
+
 namespace agent {
 
 namespace {
@@ -150,7 +153,11 @@ void AgentTools::registerServerTools()
                                       "framework's dev cache (.next, node_modules/.vite ...) and starts it again. Say so to the user first.\n"
                                       "- Debugging a web app: combine server_log (the server side: build errors, server components, API "
                                       "routes), preview_console (the browser side), get_diagnostics (TypeScript and ESLint as the editor sees "
-                                      "them) and language_server_log (when the editor's diagnostics look missing or wrong)."));
+                                      "them) and language_server_log (when the editor's diagnostics look missing or wrong).\n"
+                                      "- While a web app's dev server runs, your edits of its files are saved after each round of tool calls and "
+                                      "the last edit of such a file answers with dev_server_after_edit: the errors the server printed since "
+                                      "(build errors, failed requests), the error overlay the preview's page shows and its new console errors. "
+                                      "Fix what your edits broke before you answer; {\"ok\": true} means the server and the page took the change."));
     auto serverParam = Param{"server", "string", "Server id from server_status (web, expo:<folder>, spring, ktor). Optional when there is only one.", false};
     auto detail = [this](const QString &verb) {
         return [this, verb](const QJsonObject &a) {
@@ -224,6 +231,132 @@ void AgentTools::registerServerTools()
              }, {}};
     log.group = QStringLiteral("servers");
     add(log);
+}
+
+namespace {
+// Files a web dev server rebuilds the page from.
+bool webSource(const QString &path)
+{
+    static const QStringList exts{"js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts", "vue", "svelte", "astro", "css", "scss",
+                                  "sass", "less", "mdx", "md", "html", "json"};
+    return exts.contains(QFileInfo(path).suffix().toLower());
+}
+
+// The lines of a dev server's output that report a failure, each with the lines that follow it up to a blank one (the
+// code frame, the import trace), at most `limit` characters.
+QString serverErrors(const QString &output, int limit = 3000)
+{
+    static const QRegularExpression bad(
+        QStringLiteral(R"re(\berror\b|⨯|✖|✘|failed to (?:compile|load|resolve)|module not found|can(?:no|')t find module|cannot resolve|)re"
+                       R"re(syntaxerror|typeerror|referenceerror|unexpected token|internal server error|pre-transform error|\[plugin:|)re"
+                       R"re(\b(?:GET|POST|PUT|PATCH|DELETE)\b\s+\S+\s+5\d\d\b)re"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression none(QStringLiteral(R"(\b0 errors?\b|\bno errors?\b|errorBoundary|error\.(?:tsx|jsx|js|vue|svelte)\b)"),
+                                         QRegularExpression::CaseInsensitiveOption);
+    const QStringList lines = output.split(QLatin1Char('\n'));
+    QStringList out;
+    int size = 0;
+    for (int i = 0; i < lines.size() && size < limit; ++i) {
+        if (!bad.match(lines.at(i)).hasMatch() || none.match(lines.at(i)).hasMatch())
+            continue;
+        for (int j = i; j < lines.size() && j < i + 12; ++j) {
+            if (j > i && lines.at(j).trimmed().isEmpty())
+                break;
+            out << lines.at(j).trimmed().left(400);
+            size += int(out.last().size()) + 1;
+            i = j;
+        }
+    }
+    QString text = out.join(QLatin1Char('\n'));
+    if (text.size() > limit)
+        text = text.left(limit) + QStringLiteral("\n…");
+    return maskSecrets(text);
+}
+} // namespace
+
+void AgentTools::beginRound()
+{
+    // Taken before the round's edits: the editor's autosave may save them (and the server rebuild) before the check.
+    m_roundMarks = m_hooks.ide ? m_hooks.ide(QStringLiteral("web_check"), QJsonObject{{"phase", "marks"}}).value("servers").toObject() : QJsonObject();
+}
+
+AgentTools::DevCheck AgentTools::startDevCheck(const QVector<ToolResult> &results)
+{
+    DevCheck c;
+    if (!m_hooks.ide)
+        return c;
+    QJsonArray files;
+    for (const ToolResult &r : results) {
+        QString abs, err;
+        if (r.ok && r.hasChange && webSource(r.change.path) && resolve(r.change.path, &abs, &err)) {
+            files.append(abs);
+            c.path = r.change.path;
+        }
+    }
+    if (files.isEmpty())
+        return c;
+    const QJsonObject m = m_hooks.ide(QStringLiteral("web_check"), QJsonObject{{"phase", "mark"}, {"files", files}});
+    c.server = m.value("server").toString();
+    if (c.server.isEmpty())
+        return c;
+    const QJsonObject before = m_roundMarks.value(c.server).toObject();
+    const QJsonObject &from = before.isEmpty() ? m : before;
+    c.mark = qint64(from.value("mark").toDouble());
+    c.console = from.value("console").toInt(-1);
+    flushEdits(); // the server rebuilds from what is on disk
+    c.savedAt = QDateTime::currentMSecsSinceEpoch();
+    return c;
+}
+
+ToolResult AgentTools::finishDevCheck(const DevCheck &c)
+{
+    QJsonObject r;
+    auto read = [&] {
+        r = m_hooks.ide(QStringLiteral("web_check"), QJsonObject{{"phase", "read"}, {"server", c.server}, {"mark", double(c.mark)}, {"console", c.console}});
+    };
+    // A bundler sees a saved file within a few hundred ms and the page reloads after it: at least 2 s after the save,
+    // then until the server has printed nothing for 0.8 s and the page is not loading, 8 s at most.
+    waitUntil([&] {
+        read();
+        const qint64 since = QDateTime::currentMSecsSinceEpoch() - c.savedAt;
+        if (since < 2000)
+            return false;
+        return since >= 8000 || (r.value("quiet_ms").toInt() >= 800 && !r.value("loading").toBool());
+    }, 9000, m_cancelled);
+    read();
+    if (r.contains("error"))
+        return fail(r.value("error").toString());
+
+    QJsonObject out;
+    QStringList found;
+    const QString errors = serverErrors(r.value("output").toString());
+    if (!errors.isEmpty()) {
+        out.insert("server_output", errors);
+        found << QStringLiteral("errors in the server's output");
+    }
+    const QJsonObject page = r.value("page_error").toObject();
+    if (!page.isEmpty()) {
+        out.insert("page_error", page);
+        found << QStringLiteral("the page shows %1").arg(page.value("title").toString());
+    }
+    const QJsonArray console = r.value("console_errors").toArray();
+    if (!console.isEmpty()) {
+        out.insert("console_errors", console);
+        found << plural(int(console.size()), "console error", "console errors");
+    }
+    if (found.isEmpty()) {
+        out.insert("ok", true);
+        if (!r.value("page_shown").toBool())
+            out.insert("note", QStringLiteral("only the server's output was checked: the page is not open in the preview, so a page error would not show here"));
+    } else {
+        out.insert("fix", QStringLiteral("fix what your edits broke before you answer; errors that are not about your change may be older"));
+        out.insert("page", r.value("url").toString());
+    }
+    if (m_cancelled)
+        out.insert("note", QStringLiteral("stopped waiting (the user pressed Stop)"));
+    ToolResult t = success(out, found.isEmpty() ? QStringLiteral("no errors") : found.join(QStringLiteral(", ")));
+    t.call = devCheckCall(c.server);
+    return t;
 }
 
 } // namespace agent

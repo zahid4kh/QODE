@@ -4,6 +4,7 @@
 #include "platform/Platform.h"
 #include "platform/ProcessTree.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QProcessEnvironment>
@@ -70,6 +71,7 @@ void DevServer::start(const QString &command, const QString &workDir, int port)
     m_port = 0;
     m_error.clear();
     m_log.clear();
+    m_outputTotal = 0;
     m_pending.clear();
     m_stopping = false;
     m_restart = false;
@@ -133,12 +135,22 @@ void DevServer::killTree()
     ProcessTree::kill(m_proc->processId());
 }
 
+QString DevServer::outputSince(qint64 mark) const
+{
+    const qint64 n = m_outputTotal - mark;
+    if (mark < 0 || n < 0 || n > m_log.size())
+        return m_log;
+    return m_log.right(int(n));
+}
+
 void DevServer::onOutput()
 {
     const QString text = stripAnsi(Platform::decodeOutput(m_proc->readAll()));
     if (text.isEmpty())
         return;
     m_log += text;
+    m_outputTotal += text.size();
+    m_lastOutputAt = QDateTime::currentMSecsSinceEpoch();
     if (m_log.size() > 200000)
         m_log.remove(0, m_log.size() - 150000);
     emit output(text);

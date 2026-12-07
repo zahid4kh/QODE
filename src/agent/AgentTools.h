@@ -149,6 +149,24 @@ public:
     ToolResult checkEdited(const QString &relativePath, bool settle);
     static QString checkCall(const QString &relativePath) { return QStringLiteral("Check %1 for errors").arg(relativePath); }
 
+    // The web dev server after edits: when the round changed files of a web app whose dev server runs, startDevCheck
+    // notes how much the server has printed (and the preview's console), then saves the agent's edits so the server
+    // rebuilds; finishDevCheck waits for it to go quiet and answers with the errors it printed since, the error overlay
+    // the page shows and the page's new console errors. AgentRun puts the answer into the round's last edit of such a
+    // file as dev_server_after_edit.
+    struct DevCheck
+    {
+        QString server; // empty: nothing to check
+        QString path;   // the edited file the answer goes to (project-relative)
+        qint64 mark = 0;
+        int console = -1;
+        qint64 savedAt = 0;
+    };
+    void beginRound(); // notes how far each running web server's output and the preview's console are
+    DevCheck startDevCheck(const QVector<ToolResult> &results);
+    ToolResult finishDevCheck(const DevCheck &check);
+    static QString devCheckCall(const QString &server) { return QStringLiteral("Check the %1 dev server for errors").arg(server); }
+
 private:
     struct Spec {
         QString name, description;
@@ -249,6 +267,7 @@ private:
     int m_turn = 0;
     QProcess *m_process = nullptr;
     bool m_cancelled = false;
+    QJsonObject m_roundMarks; // beginRound: server id -> {mark, console}
     Platform::ChatShell m_shell = Platform::chatShell(QString());
 };
 

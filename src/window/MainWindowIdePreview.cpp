@@ -4,11 +4,15 @@
 #include "MainWindow.h"
 
 #include "expo/ExpoBar.h"
+#include "platform/Platform.h"
+#include "project/ProjectManager.h"
 #include "webdev/DevServer.h"
 #include "webdev/DevServerBar.h"
 #include "webdev/WebPreview.h"
 
 #include <QBuffer>
+#include <QDateTime>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QJsonArray>
@@ -369,4 +373,92 @@ QJsonObject MainWindow::idePreviewAction(const QString &action, const QJsonObjec
         return o;
     }
     return error(QStringLiteral("unknown preview action '%1'").arg(action));
+}
+
+// The chat's check of a web dev server after its edits (AgentTools::beginRound / startDevCheck / finishDevCheck).
+//  marks: every running web / Expo server's output count and the preview's console serial, before a round's edits.
+//  mark:  the running server whose folder holds one of `files` (the deepest), with the same counts.
+//  read:  what `server` printed since `mark`, how long it has been quiet, and, when the preview shows its page, the
+//         error the page shows and its console errors newer than `console`.
+QJsonObject MainWindow::ideWebCheck(const QJsonObject &args)
+{
+    const QString phase = args.value("phase").toString();
+    const QVector<IdeServer> servers = ideServers();
+    const QString root = m_projects->hasProject() ? m_projects->root() : QString();
+    auto running = [](const IdeServer &s) { return s.server && s.server->state() == DevServer::State::Running; };
+    auto consoleSerial = [this](const QString &id) {
+#ifdef QODE_HAS_WEBENGINE
+        if (m_webPreview && m_webPreview->currentTarget() == id && m_webPreview->pageShown())
+            return m_webPreview->consoleSerial();
+#else
+        Q_UNUSED(id)
+#endif
+        return -1;
+    };
+    auto marks = [&](const IdeServer &s) {
+        return QJsonObject{{"mark", double(s.server->outputTotal())}, {"console", consoleSerial(s.id)}};
+    };
+    if (phase == QLatin1String("marks")) {
+        QJsonObject out;
+        for (const IdeServer &s : servers)
+            if ((s.id == QLatin1String("web") || s.id.startsWith(QLatin1String("expo:"))) && running(s))
+                out.insert(s.id, marks(s));
+        return QJsonObject{{"servers", out}};
+    }
+    if (phase == QLatin1String("mark")) {
+        const IdeServer *best = nullptr;
+        int bestLength = -1;
+        for (const IdeServer &s : servers) {
+            if (!(s.id == QLatin1String("web") || s.id.startsWith(QLatin1String("expo:"))) || !running(s) || root.isEmpty())
+                continue;
+            const QString dir = s.folder.isEmpty() ? root : QDir(root).filePath(s.folder);
+            for (const QJsonValue &f : args.value("files").toArray())
+                if (Platform::isUnder(f.toString(), dir) && int(dir.size()) > bestLength) {
+                    best = &s;
+                    bestLength = int(dir.size());
+                }
+        }
+        if (!best)
+            return {};
+        QJsonObject o = marks(*best);
+        o.insert("server", best->id);
+        return o;
+    }
+    // read
+    QString err;
+    const IdeServer *s = ideFindServer(servers, args.value("server").toString(), &err);
+    if (!s)
+        return error(err);
+    if (!s->server)
+        return error(QStringLiteral("%1 is not running").arg(s->id));
+    QString output = s->server->outputSince(qint64(args.value("mark").toDouble()));
+    if (output.size() > 20000)
+        output = output.right(20000);
+    const qint64 last = s->server->lastOutputAt();
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    QJsonObject o{{"output", output}, {"quiet_ms", last > 0 ? double(now - last) : 1e9}, {"state", stateName(s->server)}, {"page_shown", false}};
+#ifdef QODE_HAS_WEBENGINE
+    WebPreview *p = m_webPreview;
+    if (p && p->currentTarget() == s->id && p->pageShown()) {
+        p->checkPageError(); // the overlay is polled; ask now so the next read is current
+        o.insert("page_shown", true);
+        o.insert("loading", p->isLoading());
+        o.insert("url", p->currentUrl().toString());
+        const WebPreview::PageError pe = p->pageError();
+        if (!pe.isEmpty()) {
+            QJsonObject e{{"title", pe.title}, {"message", pe.message.left(1500)}};
+            if (!pe.details.isEmpty())
+                e.insert("details", pe.details.left(2500));
+            o.insert("page_error", e);
+        }
+        const int since = args.value("console").toInt(-1);
+        QJsonArray errors;
+        for (const WebPreview::ConsoleEntry &e : p->console())
+            if (e.level == 2 && e.serial > since && errors.size() < 5)
+                errors.append(e.message.left(500) + (place(e).isEmpty() ? QString() : QStringLiteral(" (%1)").arg(place(e))));
+        if (!errors.isEmpty())
+            o.insert("console_errors", errors);
+    }
+#endif
+    return o;
 }

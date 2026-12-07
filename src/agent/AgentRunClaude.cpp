@@ -412,6 +412,7 @@ bool AgentRun::runClaudeTools(const QJsonArray &content, const QVector<bool> &ba
     QVector<QJsonObject> calls;
     QVector<ToolResult> toolResults;
     bool end = true; // every call finished the user's request (see AgentTools::endsTurn)
+    m_tools->beginRound();
     for (int i = 0; i < content.size(); ++i) {
         const QJsonObject block = content.at(i).toObject();
         if (kindOf(block) != QLatin1String("tool_use"))

@@ -188,6 +188,8 @@ QJsonObject MainWindow::ideAction(const QString &action, const QJsonObject &args
         return ideServerStatus(args.value("server").toString());
     if (action == QLatin1String("server_control"))
         return ideServerControl(args.value("server").toString(), args.value("what").toString(), args.value("clean").toBool());
+    if (action == QLatin1String("web_check"))
+        return ideWebCheck(args);
     if (action == QLatin1String("server_log"))
         return ideServerLog(args.value("server").toString(), args.value("lines").toInt(80), args.value("grep").toString());
     return error(QStringLiteral("unknown IDE action '%1'").arg(action));

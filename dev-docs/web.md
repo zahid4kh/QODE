@@ -50,4 +50,5 @@ React Native Expo support; QODE shows nothing React-Native-specific unless `Expo
 - **Expo:** the `(cd … && npx expo …)` lines run unchanged in PowerShell and cmd. iOS stays off outside macOS. Expo finds the Android SDK itself.
 - WebEngine is optional on both OSes (`noweb` builds): code that uses it stays behind `QODE_HAS_WEBENGINE`.
 - **Route list:** `WebRoutes` walks folders with `QDir` (forward slashes on both OSes) and compares route files case-sensitively as the frameworks do; it was only tried on Linux.
+- **Dev server output:** `DevServer::outputSince` counts characters of the decoded output, so it is the same on both OSes; the chat's check after edits (see [agent.md](agent.md)) was only tried on Linux.
 - **Error overlay:** the overlay check runs in Chromium and is the same on both OSes. `fixPreviewError` turns the URLs in the error into `path:line` before `fixLocations` matches them, so Windows paths work as for terminal errors. Only tried on Linux.

@@ -521,6 +521,12 @@ WebPreview *MainWindow::webPreview()
         SettingsManager::instance().setExpo(cfg);
     });
     connect(m_webPreview, &WebPreview::startRequested, this, &MainWindow::startPreviewTarget);
+    connect(m_webPreview, &WebPreview::fileRequested, this, [this](const QString &path, int line) {
+        if (line > 0)
+            m_editors->openFileAt(path, line);
+        else
+            m_editors->openFile(path);
+    });
     connect(m_webPreview, &WebPreview::logRequested, this, [this](const QString &id) {
         if (id.startsWith(QLatin1String("expo:")))
             m_expoBar->showWebLog();
@@ -554,6 +560,8 @@ void MainWindow::updatePreviewTargets()
                 web.where.clear();
         }
         web.server = m_serverBar->server();
+        web.dir = dir;
+        web.routes = [dir] { return WebRoutes::scan(dir); };
         targets.append(web);
     }
     ExpoWebServer *metro = m_expoBar->webServer();
@@ -565,13 +573,18 @@ void MainWindow::updatePreviewTargets()
         t.mobile = true;
         if (metro && metro->appDir() == a.dir && metro->state() != DevServer::State::Stopped)
             t.server = metro;
-        t.routesDir = ExpoRoutes::routesDir(a.dir);
-        if (!t.routesDir.isEmpty())
-            t.routes = [dir = a.dir] {
-                QVector<WebPreview::Route> routes;
-                for (const ExpoRoute &r : ExpoRoutes::scan(dir))
-                    routes.append({r.path, r.file});
-                return routes;
+        t.dir = a.dir;
+        const QString routesDir = ExpoRoutes::routesDir(a.dir);
+        if (!routesDir.isEmpty())
+            t.routes = [dir = a.dir, routesDir] {
+                WebRouteSet set{QStringLiteral("Expo Router"), routesDir, false, {}};
+                for (const ExpoRoute &r : ExpoRoutes::scan(dir)) {
+                    WebRoute w;
+                    w.path = r.path;
+                    w.file = r.file;
+                    set.routes << w;
+                }
+                return QList<WebRouteSet>{set};
             };
         if (a.dependencies.contains(QLatin1String("expo-sqlite"))) {
             t.minChromium = 108; // synchronous OPFS access handles

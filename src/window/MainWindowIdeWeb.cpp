@@ -9,6 +9,7 @@
 #include "webdev/DevServer.h"
 #include "webdev/DevServerBar.h"
 #include "webdev/WebProject.h"
+#include "webdev/WebRoutes.h"
 
 #include <QDir>
 #include <QFile>
@@ -110,14 +111,32 @@ QJsonObject MainWindow::ideWebProject()
     QStringList envFiles = QDir(dir).entryList({QStringLiteral(".env*")}, QDir::Files | QDir::Hidden);
     if (!envFiles.isEmpty())
         o.insert("env_files", QJsonArray::fromStringList(envFiles));
-    if (web.framework == QLatin1String("Next.js")) {
-        const QString app = QFileInfo::exists(QDir(dir).filePath(QStringLiteral("src/app"))) ? QStringLiteral("src/app")
-                            : QFileInfo::exists(QDir(dir).filePath(QStringLiteral("app"))) ? QStringLiteral("app")
-                                                                                            : QString();
-        if (!app.isEmpty())
-            o.insert("routes_folder", app + QStringLiteral(" (App Router)"));
-        else if (QFileInfo::exists(QDir(dir).filePath(QStringLiteral("pages"))) || QFileInfo::exists(QDir(dir).filePath(QStringLiteral("src/pages"))))
-            o.insert("routes_folder", QStringLiteral("pages (Pages Router)"));
+    // The routes, as the preview's route list shows them.
+    QJsonArray routes;
+    int routeCount = 0;
+    for (const WebRouteSet &set : WebRoutes::scan(dir)) {
+        QJsonObject r{{"router", set.source}};
+        if (!set.where.isEmpty())
+            r.insert(set.fromCode ? "declared_in" : "folder", set.where);
+        QJsonArray pages, api, files;
+        for (const WebRoute &route : set.routes) {
+            QJsonArray &list = route.kind == WebRoute::Kind::Api ? api : route.kind == WebRoute::Kind::File ? files : pages;
+            if (list.size() < 150)
+                list.append(QStringLiteral("%1  <- %2%3").arg(route.path, route.file, route.line > 0 ? QStringLiteral(":%1").arg(route.line) : QString()));
+            ++routeCount;
+        }
+        r.insert("pages", pages);
+        if (!api.isEmpty())
+            r.insert("api_routes", api);
+        if (!files.isEmpty())
+            r.insert("files", files);
+        routes.append(r);
+    }
+    if (!routes.isEmpty()) {
+        o.insert("routes", routes);
+        o.insert("routes_note", QStringLiteral("Read from the files without running the app. [id] is a dynamic segment, [[id]] an optional one, "
+                                               "[...rest] a catch-all, [[...rest]] an optional catch-all; groups and layouts that are not part of "
+                                               "the URL are left out. Open a page with preview_navigate and a real value for each segment."));
     }
     const QStringList caches = web.cacheDirs(dir);
     if (!caches.isEmpty())
@@ -179,7 +198,7 @@ QJsonObject MainWindow::ideWebProject()
         next.append(QStringLiteral("Not installed: %1 language server(s). Without them there is no type checking or completion in the editor and get_diagnostics reports nothing for these files. Offer to set them up (install_language_server typescript sets up all web servers at once).")
                         .arg(missing.join(QStringLiteral(", "))));
     o.insert("next_steps", next);
-    o.insert("summary", QStringLiteral("%1, server %2%3").arg(web.framework.isEmpty() ? QStringLiteral("web app") : web.framework, state.isEmpty() ? QStringLiteral("stopped") : state,
-                                                             installed ? QString() : QStringLiteral(", dependencies not installed")));
+    o.insert("summary", QStringLiteral("%1, server %2%3, %4 route(s)").arg(web.framework.isEmpty() ? QStringLiteral("web app") : web.framework, state.isEmpty() ? QStringLiteral("stopped") : state,
+                                                             installed ? QString() : QStringLiteral(", dependencies not installed")).arg(routeCount));
     return o;
 }

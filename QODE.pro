@@ -54,6 +54,8 @@ SOURCES += \
     src/expo/ExpoWebServer.cpp \
     src/expo/ExpoConfigDialog.cpp \
     src/webdev/WebProject.cpp \
+    src/webdev/WebRoutes.cpp \
+    src/webdev/RoutePopup.cpp \
     src/webdev/DevServer.cpp \
     src/webdev/DevServerBar.cpp \
     src/webdev/ServerDialogs.cpp \
@@ -397,6 +399,8 @@ HEADERS += \
     src/expo/ExpoWebServer.h \
     src/expo/ExpoConfigDialog.h \
     src/webdev/WebProject.h \
+    src/webdev/WebRoutes.h \
+    src/webdev/RoutePopup.h \
     src/webdev/DevServer.h \
     src/webdev/DevServerBar.h \
     src/webdev/ServerDialogs.h \

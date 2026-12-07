@@ -6,6 +6,8 @@
 #include <QVector>
 #include <QWidget>
 
+#include "webdev/WebRoutes.h"
+
 #include <functional>
 
 class DevServer;
@@ -16,8 +18,8 @@ class QMenu;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
+class RoutePopup;
 class QStackedWidget;
-class QStringListModel;
 class QTimer;
 class QToolButton;
 #ifdef QODE_HAS_WEBENGINE
@@ -35,7 +37,8 @@ class PreviewPage;
 // A project can have several things to preview (a web app and Expo apps): the header picks the target, and the
 // placeholder offers to start any of them. An Expo app is shown only in the phone mockup, and it is the app's web
 // version (react-native-web), which the panel says wherever that matters: native-only modules do not exist there.
-// A target that knows its routes (Expo Router's app/ folder) lists them next to the address bar.
+// A target that knows its routes lists them under the address bar when it is clicked (RoutePopup): the web app's from
+// WebRoutes (file-based routers, routes in code, HTML files), an Expo app's from Expo Router's app/ folder.
 class WebPreview : public QWidget
 {
     Q_OBJECT
@@ -48,11 +51,6 @@ public:
         int serial = 0; // counts up across page loads (the chat's preview_console reads what is new)
     };
     enum class Device { Fit, Phone, Tablet, Desktop };
-    struct Route
-    {
-        QString path; // "/friend/[id]": bracketed segments are asked for when the route is opened
-        QString file; // the screen's file, relative to the app
-    };
     // Something the panel can show: the web dev server or an Expo app run for web.
     struct Target
     {
@@ -62,8 +60,8 @@ public:
         DevServer *server = nullptr; // the server running this target, nullptr while it is not running
         bool mobile = false;        // an Expo app: phone mockup only
         QString problem;            // why it cannot run yet (offered a fix), empty when it can
-        std::function<QVector<Route>()> routes; // read again each time the list opens; unset = no route list
-        QString routesDir;          // where they come from ("app"), for the list's heading
+        std::function<QList<WebRouteSet>()> routes; // read again each time the list opens; unset = no route list
+        QString dir;                // absolute folder the routes' files are relative to
         int minChromium = 0;        // the page needs at least this Chromium; an older preview engine says so
         QString minChromiumWhy;     // what needs it: "expo-sqlite"
     };
@@ -109,6 +107,7 @@ signals:
     void startRequested(const QString &id);
     void logRequested(const QString &id);
     void fixRequested(const QString &id); // the target's problem: "Add Web Support"
+    void fileRequested(const QString &path, int line); // a route's file, from the route list (line 0: none)
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -126,9 +125,9 @@ private:
     void ensureView();
     void loadFromServer();
     void navigate(const QString &text);
-    void refreshRoutes();
-    void rebuildRoutesMenu();
+    void showRoutes();
     void openRoute(const QString &pattern);
+    QString currentPath() const; // the open page's URL path when it is the target's server, else ""
     void checkCrash();
     void showCrash(const QString &message);
     void setDevice(Device d);
@@ -158,19 +157,16 @@ private:
     int m_loadsFinished = 0;
     int m_errors = 0, m_warnings = 0;
     bool m_pendingLoad = false; // the server came up while the panel was hidden: load once it is shown
-    QVector<Route> m_routes;
-    QHash<QString, QString> m_paramValues; // last value typed for a dynamic segment, by its name
+    QList<WebRouteSet> m_routeSets; // as the route list last read them
     QString m_firstError;                  // the first uncaught error since the page loaded
     QTimer *m_crashCheck;                  // after it: is the page still blank?
-    bool m_routePicked = false;            // a completion was picked; it navigates, not returnPressed
 
     QLabel *m_icon, *m_title, *m_sizeLabel;
     QToolButton *m_targetBtn;
     QMenu *m_targetMenu;
     QToolButton *m_fit, *m_phone, *m_tablet, *m_desktop, *m_rotate, *m_devTools, *m_external, *m_closeBtn;
     QToolButton *m_back, *m_forward, *m_reload, *m_consoleBtn, *m_routesBtn;
-    QMenu *m_routesMenu;
-    QStringListModel *m_routeModel; // the address bar's completions
+    RoutePopup *m_routePopup;
     QLineEdit *m_address;
     QWidget *m_notice; // over the page: it crashed while starting
     QLabel *m_noticeIcon, *m_noticeText;

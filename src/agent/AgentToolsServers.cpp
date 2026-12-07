@@ -205,7 +205,8 @@ void AgentTools::registerServerTools()
 
     Spec info{"web_project_info", "The web app QODE runs (web projects only): framework, package.json name and scripts, the versions of the "
                                   "main packages as installed, package manager and lockfile, whether the dependencies are installed, config "
-                                  "and .env file names, dev caches, the dev server's state and url, the web language servers, the preview, "
+                                  "and .env file names, the routes (pages, API routes and generated files with the file of each, from the file-based "
+                                  "router or the routes declared in code), dev caches, the dev server's state and url, the web language servers, the preview, "
                                   "and next_steps (what to offer the user). Changes nothing.",
               makeSchema({}), Risk::ReadOnly,
               [this](const QJsonObject &) { return ideTool(QStringLiteral("web_project"), {}, QStringLiteral("read")); },

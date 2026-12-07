@@ -2,23 +2,24 @@
 #include "platform/AppPaths.h"
 
 #include "DevServer.h"
+#include "RoutePopup.h"
 #include "settings/Icons.h"
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
 
 #include <QBuffer>
-#include <QCompleter>
 #include <QDesktopServices>
 #include <QEvent>
+#include <QDir>
 #include <QEventLoop>
 #include <QFile>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QImageReader>
-#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMouseEvent>
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
@@ -29,7 +30,6 @@
 #include <QRegularExpression>
 #include <QStackedWidget>
 #include <QStandardPaths>
-#include <QStringListModel>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -405,23 +405,6 @@ private:
     QVariantAnimation *m_anim;
 };
 
-// "/friend/[id]" as a regular expression for the URL path it stands for.
-QRegularExpression routePattern(const QString &route)
-{
-    QString re;
-    for (const QString &seg : route.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
-        if (seg.startsWith(QLatin1String("[[...")))
-            re += QStringLiteral("(?:/.*)?");
-        else if (seg.startsWith(QLatin1String("[...")))
-            re += QStringLiteral("/.+");
-        else if (seg.startsWith(QLatin1Char('[')))
-            re += QStringLiteral("/[^/]+");
-        else
-            re += QLatin1Char('/') + QRegularExpression::escape(seg);
-    }
-    return QRegularExpression(QLatin1Char('^') + (re.isEmpty() ? QStringLiteral("/?") : re + QStringLiteral("/?")) + QLatin1Char('$'));
-}
-
 bool isLocalHost(const QString &host)
 {
     return host == QLatin1String("localhost") || host == QLatin1String("127.0.0.1") || host == QLatin1String("::1")
@@ -563,29 +546,12 @@ WebPreview::WebPreview(QWidget *parent) : QWidget(parent)
     m_back = button(QStringLiteral(":/new-icons/arrow-left.svg"), tr("Back"));
     m_forward = button(QStringLiteral(":/new-icons/arrow-right.svg"), tr("Forward"));
     m_reload = button(QStringLiteral(":/new-icons/refresh-cw.svg"), tr("Reload the page"));
-    m_routesMenu = new QMenu(this);
-    m_routesBtn = button(QStringLiteral(":/new-icons/route.svg"), tr("Go to a screen of the app"));
-    m_routesBtn->setPopupMode(QToolButton::InstantPopup);
-    m_routesBtn->setMenu(m_routesMenu);
+    m_routesBtn = button(QStringLiteral(":/new-icons/route.svg"), tr("Routes of the app"));
     m_routesBtn->hide();
     m_address = new QLineEdit(this);
     m_address->setPlaceholderText(tr("/route or full address"));
-    m_address->setToolTip(tr("Type a route (/about) or an address and press Enter"));
-    m_routeModel = new QStringListModel(this);
-    auto *completer = new QCompleter(m_routeModel, this);
-    completer->setCaseSensitivity(Qt::CaseInsensitive);
-    completer->setFilterMode(Qt::MatchContains);
-    completer->setCompletionMode(QCompleter::PopupCompletion);
-    m_address->setCompleter(completer);
-    // A picked route with [params] asks for their values instead of loading the brackets.
-    // Enter in its popup also reaches the address bar's returnPressed: only one of them goes.
-    connect(completer, QOverload<const QString &>::of(&QCompleter::activated), this, [this](const QString &text) {
-        m_routePicked = true;
-        QTimer::singleShot(0, this, [this, text] {
-            m_routePicked = false;
-            navigate(text);
-        });
-    });
+    m_address->installEventFilter(this);
+    m_routePopup = new RoutePopup(m_address, this);
     auto *nav = new QWidget(this);
     auto *nl = new QHBoxLayout(nav);
     nl->setContentsMargins(6, 4, 6, 4);
@@ -745,13 +711,21 @@ WebPreview::WebPreview(QWidget *parent) : QWidget(parent)
             QDesktopServices::openUrl(url);
     });
     connect(m_devTools, &QToolButton::clicked, this, &WebPreview::openDevTools);
-    connect(m_address, &QLineEdit::returnPressed, this, [this] {
-        if (!m_routePicked)
-            navigate(m_address->text());
+    connect(m_address, &QLineEdit::returnPressed, this, [this] { navigate(m_address->text()); });
+    // Typing a route opens the list filtered by it, as a browser's address bar suggests pages.
+    connect(m_address, &QLineEdit::textEdited, this, [this](const QString &text) {
+        const Target *t = target();
+        if (!m_routePopup->isVisible() && t && t->routes && !text.trimmed().isEmpty()) {
+            showRoutes();
+            m_routePopup->setFilter(text);
+        }
     });
-    connect(m_routesMenu, &QMenu::aboutToShow, this, [this] {
-        refreshRoutes();
-        rebuildRoutesMenu();
+    connect(m_routesBtn, &QToolButton::clicked, this, &WebPreview::showRoutes);
+    connect(m_routePopup, &RoutePopup::routeChosen, this, [this](const QString &path) { navigate(path); });
+    connect(m_routePopup, &RoutePopup::fileRequested, this, [this](const QString &file, int line) {
+        const Target *t = target();
+        if (t && !t->dir.isEmpty())
+            emit fileRequested(QDir(t->dir).filePath(file), line);
     });
     connect(m_consoleBtn, &QToolButton::toggled, m_consoleView, &QWidget::setVisible);
 #ifdef QODE_HAS_WEBENGINE
@@ -830,7 +804,7 @@ void WebPreview::selectTarget(const QString &id)
     m_targetBtn->setVisible(m_targets.size() > 1);
     rebuildTargetMenu();
     applyTargetKind();
-    refreshRoutes();
+    m_routePopup->hide();
     attach(t ? t->server : nullptr);
 }
 
@@ -953,6 +927,10 @@ void WebPreview::onServerState()
                        static_cast<QWidget *>(m_address), static_cast<QWidget *>(m_external), static_cast<QWidget *>(m_devTools)})
         w->setEnabled(running);
     m_routesBtn->setVisible(running && t && t->routes);
+    m_address->setToolTip(t && t->routes ? tr("Click to see the app's routes, or type a route (/about) or an address and press Enter")
+                                         : tr("Type a route (/about) or an address and press Enter"));
+    if (!running)
+        m_routePopup->hide();
     const bool mobile = t && t->mobile;
     m_startBtn->setText(mobile ? tr("Start Expo for Web") : tr("Start Dev Server"));
     if (!t) {
@@ -1141,95 +1119,43 @@ void WebPreview::navigate(const QString &text)
 #endif
 }
 
-void WebPreview::refreshRoutes()
+QString WebPreview::currentPath() const
 {
-    const Target *t = target();
-    m_routes = t && t->routes ? t->routes() : QVector<Route>();
-    QStringList paths;
-    for (const Route &r : std::as_const(m_routes))
-        paths << r.path;
-    m_routeModel->setStringList(paths);
-}
-
-// Routes in a folder with several screens ("/settings/…") go into a submenu; the open one is checked.
-void WebPreview::rebuildRoutesMenu()
-{
-    m_routesMenu->clear();
-    const Target *t = target();
-    if (m_routes.isEmpty()) {
-        m_routesMenu->addAction(tr("No screens found in %1/").arg(t ? t->routesDir : QString()))->setEnabled(false);
-        return;
-    }
-    m_routesMenu->addAction(tr("Screens in %1/").arg(t ? t->routesDir : QString()))->setEnabled(false); // addSection has no text in Fusion
-    m_routesMenu->addSeparator();
-    QString current;
 #ifdef QODE_HAS_WEBENGINE
-    if (m_view && m_view->url().scheme().startsWith(QLatin1String("http")))
-        current = m_view->url().path();
+    const QUrl url = m_view ? m_view->url() : QUrl();
+    if (url.scheme().startsWith(QLatin1String("http")) && url.host() == m_base.host() && url.port() == m_base.port())
+        return url.path();
 #endif
-    QHash<QString, int> perFolder;
-    for (const Route &r : std::as_const(m_routes))
-        ++perFolder[r.path.section(QLatin1Char('/'), 1, 1)];
-    QHash<QString, QMenu *> submenus;
-    for (const Route &r : std::as_const(m_routes)) {
-        const QString folder = r.path.section(QLatin1Char('/'), 1, 1);
-        QMenu *menu = m_routesMenu;
-        if (perFolder.value(folder) > 1 && !folder.isEmpty()) {
-            QMenu *&sub = submenus[folder];
-            if (!sub)
-                sub = m_routesMenu->addMenu(QLatin1Char('/') + folder);
-            menu = sub;
-        }
-        const bool params = r.path.contains(QLatin1Char('['));
-        QAction *a = menu->addAction(params ? r.path + QStringLiteral("…") : r.path);
-        a->setToolTip(params ? tr("%1 — asks for the values of its [parameters]").arg(r.file) : r.file);
-        a->setCheckable(true);
-        a->setChecked(!current.isEmpty() && routePattern(r.path).match(current).hasMatch());
-        connect(a, &QAction::triggered, this, [this, path = r.path] { openRoute(path); });
-    }
-    m_routesMenu->setToolTipsVisible(true);
-    m_routesMenu->addSeparator();
-    QAction *note = m_routesMenu->addAction(tr("A screen behind a login sends you to it until you sign in here"));
-    note->setEnabled(false);
+    return {};
 }
 
-// Fills the route's [params] (the last value typed for each is offered again) and loads it.
+// The route list under the address bar, read again each time (new pages show up without a watcher).
+void WebPreview::showRoutes()
+{
+    const Target *t = target();
+    if (!t || !t->routes)
+        return;
+    m_routeSets = t->routes();
+    m_routePopup->setSets(m_routeSets);
+    m_routePopup->setCurrentPath(currentPath());
+    m_routePopup->setNote(tr("A page behind a login sends you to it until you sign in here."));
+    m_routePopup->open();
+}
+
+// A route as listed ("/blog/[slug]", typed or from the chat): the popup asks for its parameters, then it loads.
 void WebPreview::openRoute(const QString &pattern)
 {
-    QStringList out;
-    for (const QString &seg : pattern.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
-        if (!(seg.startsWith(QLatin1Char('[')) && seg.endsWith(QLatin1Char(']')))) {
-            out << seg;
-            continue;
-        }
-        QString name = seg.mid(1, seg.size() - 2);
-        const bool optional = name.startsWith(QLatin1Char('['));
-        if (optional)
-            name = name.mid(1, name.size() - 2);
-        const bool rest = name.startsWith(QLatin1String("..."));
-        if (rest)
-            name = name.mid(3);
-        QString label = tr("Value for <b>%1</b> in %2").arg(name.toHtmlEscaped(), pattern.toHtmlEscaped());
-        if (rest)
-            label += QStringLiteral("<br>") + (optional ? tr("Any number of segments separated by /, or none.") : tr("One or more segments separated by /."));
-        bool ok = false;
-        QString value = QInputDialog::getText(this, tr("Open %1").arg(pattern), label, QLineEdit::Normal, m_paramValues.value(name), &ok).trimmed();
-        if (!ok)
-            return;
-        while (value.startsWith(QLatin1Char('/')))
-            value.remove(0, 1);
-        while (value.endsWith(QLatin1Char('/')))
-            value.chop(1);
-        if (value.isEmpty() && !optional)
-            return;
-        m_paramValues.insert(name, value);
-        if (value.isEmpty())
-            continue;
-        const QStringList parts = rest ? value.split(QLatin1Char('/'), Qt::SkipEmptyParts) : QStringList{value};
-        for (const QString &part : parts)
-            out << QString::fromUtf8(QUrl::toPercentEncoding(part));
+    WebRoute route;
+    route.path = pattern;
+    for (const WebRouteSet &set : std::as_const(m_routeSets))
+        for (const WebRoute &r : set.routes)
+            if (r.path == pattern)
+                route = r;
+    if (WebRoutes::params(pattern).isEmpty()) {
+        navigate(pattern);
+        return;
     }
-    navigate(QLatin1Char('/') + out.join(QLatin1Char('/')));
+    m_routePopup->openRoute(route);
 }
 
 void WebPreview::checkCrash()
@@ -1322,6 +1248,24 @@ bool WebPreview::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_viewport && event->type() == QEvent::Resize)
         layoutView();
+    if (watched == m_address && m_address->isEnabled()) {
+        const Target *t = target();
+        const bool routes = t && t->routes;
+        // A click shows the route list (the whole address selected on the first click, so typing replaces it); a
+        // click while it is open closes it, as the popup goes away on that very click.
+        if (routes && event->type() == QEvent::MouseButtonPress && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton
+            && !m_routePopup->recentlyClosed()) {
+            const bool hadFocus = m_address->hasFocus();
+            QTimer::singleShot(0, this, [this, hadFocus] {
+                if (!hadFocus)
+                    m_address->selectAll();
+                showRoutes();
+            });
+        } else if (routes && event->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Down && !m_routePopup->isVisible()) {
+            showRoutes();
+            return true;
+        }
+    }
     return QWidget::eventFilter(watched, event);
 }
 
@@ -1547,6 +1491,7 @@ void WebPreview::restyle()
                                   .arg(t.accent.name()));
     m_consoleView->setStyleSheet(QStringLiteral("QPlainTextEdit { border: none; border-top: 1px solid %1; }").arg(t.border.name()));
     m_noticeIcon->setPixmap(Icons::pixmap(QStringLiteral(":/new-icons/triangle-alert.svg"), t.warning, 16, devicePixelRatioF()));
+    m_routePopup->restyle(t);
     m_notice->setStyleSheet(QStringLiteral("QWidget#previewNotice { background: %1; border-bottom: 1px solid %2; }"
                                            "QWidget#previewNotice QLabel { background: transparent; }")
                                 .arg(t.panel.name(), t.warning.name()));

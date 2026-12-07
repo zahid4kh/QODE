@@ -9,7 +9,7 @@ QODE runs the app's dev server from its toolbar, shows its page in the web previ
 
 ## Start here
 
-Call `mcp__qode__web_project_info`. It answers with the framework, the versions installed, the scripts, the package manager, whether `node_modules` is installed, the config files, the dev server's state and url, the web language servers and the preview, and `next_steps`. Act on the steps in order:
+Call `mcp__qode__web_project_info`. It answers with the framework, the versions installed, the scripts, the package manager, whether `node_modules` is installed, the config files, the routes (every page, API route and generated file with the file that defines it), the dev server's state and url, the web language servers and the preview, and `next_steps`. Act on the steps in order:
 
 - **Dependencies not installed**: nothing runs yet. Offer to install (`<manager> install` with Bash in the app folder). If the user just created the project, QODE may already be installing in its terminal: check `mcp__qode__terminal_output` first instead of starting a second install.
 - **Server stopped**: when the user wants to see or try the app, offer to start it, or start it when the request needs it running (`mcp__qode__server_start`, the user approves). Do not start it for a question about the code.
@@ -33,6 +33,6 @@ Look on both sides before changing code:
 
 ## Next.js notes
 
-- The App Router lives in `src/app` or `app` (`web_project_info` says which): a folder with `page.tsx` is a route, `layout.tsx` wraps its children, `"use client"` marks a client component.
+- The App Router lives in `src/app` or `app` (`web_project_info`'s `routes` says which and lists the pages): a folder with `page.tsx` is a route, `layout.tsx` wraps its children, `"use client"` marks a client component.
 - Newer Next.js versions write an `AGENTS.md` with version notes and point at their own docs in `node_modules/next/dist/docs/`. Read them before using an API you are unsure of: they match the installed version.
 - With `cacheComponents` on, code that reads request data or the current time must sit inside `<Suspense>` or a cached function; the server log names the route and the call when it is not.

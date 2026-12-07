@@ -32,5 +32,6 @@
   "cnVersion": "0.5.2",
   "lucideVersion": "1.88.0",
   "shadcnVersion": "4.24.1",
-  "twAnimateVersion": "1.4.0"
+  "twAnimateVersion": "1.4.0",
+  "geistVersion": "1.9.2"
 }

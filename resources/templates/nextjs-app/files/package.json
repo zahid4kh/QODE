@@ -15,6 +15,7 @@
     "@base-ui/react": "^{{baseUiVersion}}",
     "class-variance-authority": "^{{cvaVersion}}",
     "cn": "^{{cnVersion}}",
+    "geist": "^{{geistVersion}}",
     "lucide-react": "^{{lucideVersion}}",
     "next": "{{nextVersion}}",
     "react": "{{reactVersion}}",

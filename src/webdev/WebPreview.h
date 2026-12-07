@@ -51,6 +51,13 @@ public:
         int serial = 0; // counts up across page loads (the chat's preview_console reads what is new)
     };
     enum class Device { Fit, Phone, Tablet, Desktop };
+    struct PageError
+    {
+        QString title;   // "Build Error", "Runtime Error", "Hydration error", Vite's plugin name
+        QString message;
+        QString details; // the build output, code frame or stack frames
+        bool isEmpty() const { return message.isEmpty(); }
+    };
     // Something the panel can show: the web dev server or an Expo app run for web.
     struct Target
     {
@@ -101,6 +108,8 @@ public:
     // The route the open page is served by (its pattern, and its file as an absolute path), from the target's routes
     // read at most every few seconds. False when the page is not the target's or no route matches.
     bool currentRoute(WebRoute *route, QString *file);
+    PageError pageError() const; // the framework's error overlay, a hydration mismatch or a crash; empty when none
+    QString errorReport() const; // that error with the page's address and console errors
     void reloadPage();
     void goBack();
 
@@ -111,6 +120,7 @@ signals:
     void logRequested(const QString &id);
     void fixRequested(const QString &id); // the target's problem: "Add Web Support"
     void fileRequested(const QString &path, int line); // a route's file, from the route list (line 0: none)
+    void fixErrorRequested(const QString &title, const QString &message, const QString &report); // Fix with QODE
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -131,6 +141,9 @@ private:
     void showRoutes();
     void openRoute(const QString &pattern);
     QString currentPath() const; // the open page's URL path when it is the target's server, else ""
+    enum class Notice { None, Engine, Crash, Overlay, Hydration };
+    void pollOverlay();
+    void showError(Notice kind);
     void checkCrash();
     void showCrash(const QString &message);
     void setDevice(Device d);
@@ -166,6 +179,11 @@ private:
     QString m_routeCacheTarget;
     QString m_firstError;                  // the first uncaught error since the page loaded
     QTimer *m_crashCheck;                  // after it: is the page still blank?
+    QTimer *m_overlayPoll = nullptr;       // looks for the dev server's error overlay
+    PageError m_overlay;                   // what it shows now
+    QString m_dismissedOverlay;            // the overlay whose notice was closed (title + message)
+    QString m_hydration;                   // the first hydration error since the page loaded
+    Notice m_noticeKind = Notice::None;
 
     QLabel *m_icon, *m_title, *m_sizeLabel;
     QToolButton *m_targetBtn;
@@ -176,6 +194,7 @@ private:
     QLineEdit *m_address;
     QWidget *m_notice; // over the page: it crashed while starting
     QLabel *m_noticeIcon, *m_noticeText;
+    QPushButton *m_noticeFix, *m_noticeBrowser;
     QProgressBar *m_progress;
     QStackedWidget *m_stack;
     QLabel *m_placeholder;

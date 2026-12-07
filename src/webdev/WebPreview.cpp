@@ -172,6 +172,36 @@ p.style[k]=own.replace(re,function(m,side){return(insets[side]||0)+'px';});
 w.__qodeSafeArea={set:function(n){insets=n;seen.forEach(function(el){if(!el.isConnected){seen.delete(el);return;}
 ['webkitTransitionEnd','transitionend'].forEach(function(e){el.dispatchEvent(new Event(e));});});}};})(%1))";
 
+// The dev server's error overlay, if the page shows one: Next.js (the dialog in <nextjs-portal>'s open shadow root:
+// "Build Error" / "Runtime Error" with its message, the terminal text of a build error or the code frame, the first
+// stack frames; with the dialog closed, the issue count of its badge) or Vite's <vite-error-overlay> (SvelteKit, Nuxt,
+// Astro, Vite apps; Astro fills it with its own template, hence the whole text as a fallback). Polled; returns
+// {title, message, details} or {issues: n}, or null.
+[[maybe_unused]] const char *kOverlayJs = R"((function(){
+function t(e){return e?(e.innerText||e.textContent||'').trim():'';}
+var p=document.querySelector('nextjs-portal'),r=p&&p.shadowRoot;
+if(r){var d=r.querySelector('[data-nextjs-dialog]');
+if(d){var det=t(r.querySelector('[data-nextjs-terminal]'))||t(r.querySelector('[data-nextjs-codeframe]'));
+var fr=[].slice.call(r.querySelectorAll('[data-nextjs-call-stack-frame]'),0,6).map(t).join('\n');
+return {title:t(r.querySelector('.nextjs__container_errors_label'))||'Error',message:t(r.querySelector('.nextjs__container_errors_desc')).slice(0,3000),
+details:(det+(fr?'\n\n'+fr:'')).slice(0,4000)};}
+var b=r.querySelector('[data-issues-open][data-issues-tab=errors]'),n=b?parseInt((b.getAttribute('aria-label')||'').replace(/\D+/g,' ').trim(),10):0;
+if(n>0)return {issues:n};}
+var v=document.querySelector('vite-error-overlay'),s=v&&v.shadowRoot;
+if(s){var m=t(s.querySelector('.message-body'));
+if(m)return {title:t(s.querySelector('.plugin'))||'Error',message:m.slice(0,3000),
+details:[t(s.querySelector('.file')),t(s.querySelector('.frame')),t(s.querySelector('.stack')).split('\n').slice(0,8).join('\n')].filter(Boolean).join('\n\n').slice(0,4000)};
+var all=t(s.querySelector('#message-content'))||t(s.host);if(!all)all=(s.textContent||'').trim();
+return {title:t(s.querySelector('#title'))||'Error',message:all.slice(0,3000),details:t(s.querySelector('#code')).slice(0,3000)};}
+return null;})())";
+
+// React's hydration mismatch, as React 18 and 19 word it in the console.
+[[maybe_unused]] bool isHydrationError(const QString &m)
+{
+    return m.contains(QLatin1String("Hydration failed")) || m.contains(QLatin1String("hydrated but some attributes"))
+           || m.contains(QLatin1String("did not match. Server:")) || m.contains(QLatin1String("error while hydrating"));
+}
+
 } // namespace
 
 // What the page sits on. In a device mode it draws the device around the page: the phone mockup or the tablet with a
@@ -578,7 +608,10 @@ WebPreview::WebPreview(QWidget *parent) : QWidget(parent)
     m_noticeText->setWordWrap(true);
     m_noticeText->setTextFormat(Qt::RichText);
     m_noticeText->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    auto *noticeBrowser = new QPushButton(tr("Open in Browser"), m_notice);
+    m_noticeFix = new QPushButton(tr("Fix with QODE"), m_notice);
+    m_noticeFix->setToolTip(tr("Start a QODE chat with this error, the page's console errors and the files they name"));
+    m_noticeFix->hide();
+    auto *noticeBrowser = m_noticeBrowser = new QPushButton(tr("Open in Browser"), m_notice);
     noticeBrowser->setToolTip(tr("Open the page in the system browser, a newer Chromium or Firefox than the preview's engine"));
     auto *noticeConsole = new QPushButton(tr("Console"), m_notice);
     noticeConsole->setToolTip(tr("Show the page's console with the whole error"));
@@ -593,6 +626,7 @@ WebPreview::WebPreview(QWidget *parent) : QWidget(parent)
     nol->addWidget(m_noticeText, 0, 1);
     nol->addWidget(noticeClose, 0, 2, Qt::AlignTop);
     auto *noticeButtons = new QHBoxLayout;
+    noticeButtons->addWidget(m_noticeFix);
     noticeButtons->addWidget(noticeBrowser);
     noticeButtons->addWidget(noticeConsole);
     noticeButtons->addStretch(1);
@@ -601,7 +635,19 @@ WebPreview::WebPreview(QWidget *parent) : QWidget(parent)
     m_notice->hide();
     connect(noticeConsole, &QPushButton::clicked, this, [this] { m_consoleBtn->setChecked(true); });
     connect(noticeBrowser, &QPushButton::clicked, m_external, &QToolButton::click);
-    connect(noticeClose, &QToolButton::clicked, m_notice, &QWidget::hide);
+    connect(noticeClose, &QToolButton::clicked, this, [this] {
+        if (m_noticeKind == Notice::Overlay)
+            m_dismissedOverlay = m_overlay.title + m_overlay.message; // until another error shows
+        m_notice->hide();
+    });
+    connect(m_noticeFix, &QPushButton::clicked, this, [this] {
+        const PageError e = pageError();
+        if (!e.isEmpty())
+            emit fixErrorRequested(e.title, e.message, errorReport());
+    });
+    m_overlayPoll = new QTimer(this);
+    m_overlayPoll->setInterval(1500);
+    connect(m_overlayPoll, &QTimer::timeout, this, &WebPreview::pollOverlay);
     m_crashCheck = new QTimer(this);
     m_crashCheck->setSingleShot(true);
     m_crashCheck->setInterval(1500);
@@ -793,6 +839,8 @@ void WebPreview::selectTarget(const QString &id)
         m_address->clear();
         m_notice->hide();
         m_crashCheck->stop();
+        m_overlay = {};
+        m_hydration.clear();
 #ifdef QODE_HAS_WEBENGINE
         if (m_view) {
             m_view->setUrl(QUrl(QStringLiteral("about:blank"))); // the other app stops (hot reload, sockets, timers)
@@ -1020,9 +1068,15 @@ void WebPreview::ensureView()
             if (!m_notice->isVisible())
                 m_crashCheck->start();
         }
+        if (e.level == 2 && m_hydration.isEmpty() && isHydrationError(e.message)) {
+            m_hydration = e.message;
+            if (m_overlay.isEmpty())
+                showError(Notice::Hydration);
+        }
     };
     m_view = new QWebEngineView(m_viewport);
     m_view->setPage(m_page);
+    m_overlayPoll->start();
     connect(m_view, &QWebEngineView::urlChanged, this, [this](const QUrl &url) {
         if (!url.scheme().startsWith(QLatin1String("http")))
             return; // about:blank after switching targets
@@ -1037,6 +1091,8 @@ void WebPreview::ensureView()
         m_consoleView->clear();
         m_errors = m_warnings = 0;
         m_firstError.clear();
+        m_hydration.clear();
+        m_overlay = {};
         m_crashCheck->stop();
         m_notice->hide();
         updateConsoleButton();
@@ -1059,6 +1115,9 @@ void WebPreview::ensureView()
                                       .arg(t->minChromium)
                                       .arg(QLatin1String(qVersion()))
                                       .arg(engine));
+            m_noticeKind = Notice::Engine;
+            m_noticeFix->hide();
+            m_noticeBrowser->show();
             m_notice->show();
         }
     });
@@ -1211,7 +1270,104 @@ void WebPreview::showCrash(const QString &message)
                    .arg(t->name.toHtmlEscaped(), error.toHtmlEscaped(), theme.textMuted.name());
     else
         text = tr("<b>The page stopped while starting.</b><br><code>%1</code>").arg(error.toHtmlEscaped());
+    if (m_noticeKind == Notice::Overlay && m_notice->isVisible())
+        return; // the framework's own report says more
     m_noticeText->setText(text);
+    m_noticeKind = Notice::Crash;
+    m_noticeFix->setVisible(!(t && t->mobile)); // a native-only module is not a bug to fix here
+    m_noticeBrowser->show();
+    m_notice->show();
+}
+
+// The error the page shows now, most telling first: the framework's overlay, a hydration mismatch, the error that
+// left it blank. Empty when none.
+WebPreview::PageError WebPreview::pageError() const
+{
+    if (!m_overlay.isEmpty())
+        return m_overlay;
+    if (!m_hydration.isEmpty())
+        return {tr("Hydration error"), m_hydration.left(3000), QString()};
+    if (m_noticeKind == Notice::Crash && m_notice->isVisible() && !m_firstError.isEmpty())
+        return {tr("The page stopped while starting"), m_firstError.left(3000), QString()};
+    return {};
+}
+
+// The error with the page's address and its console errors, for a chat to start from.
+QString WebPreview::errorReport() const
+{
+    const PageError e = pageError();
+    QStringList out;
+    out << QStringLiteral("Page: %1").arg(currentUrl().toString());
+    if (!e.isEmpty()) {
+        out << QString() << QStringLiteral("%1: %2").arg(e.title, e.message);
+        if (!e.details.isEmpty())
+            out << QString() << e.details;
+    }
+    QStringList errors;
+    for (const ConsoleEntry &c : m_console)
+        if (c.level == 2 && !e.message.startsWith(c.message.left(80)) && errors.size() < 8)
+            errors << c.message.left(800) + (c.source.isEmpty() ? QString() : QStringLiteral(" (%1:%2)").arg(c.source).arg(c.line));
+    if (!errors.isEmpty())
+        out << QString() << QStringLiteral("Console errors:") << errors;
+    return out.join(QLatin1Char('\n'));
+}
+
+void WebPreview::pollOverlay()
+{
+#ifdef QODE_HAS_WEBENGINE
+    if (!m_page || !m_view || !m_view->url().scheme().startsWith(QLatin1String("http")))
+        return;
+    m_page->runJavaScript(QString::fromLatin1(kOverlayJs), QWebEngineScript::ApplicationWorld, [this, page = QPointer<PreviewPage>(m_page)](const QVariant &v) {
+        if (!page)
+            return;
+        const QVariantMap m = v.toMap();
+        PageError e;
+        if (m.contains(QStringLiteral("issues"))) {
+            // Next.js counts issues with its dialog closed: the first console error is the one it means.
+            const int n = m.value(QStringLiteral("issues")).toInt();
+            for (const ConsoleEntry &c : std::as_const(m_console))
+                if (c.level == 2) {
+                    e = {tr("Next.js reports %n issue(s)", nullptr, n), c.message.left(3000), QString()};
+                    break;
+                }
+        } else if (!m.isEmpty()) {
+            e = {m.value(QStringLiteral("title")).toString(), m.value(QStringLiteral("message")).toString(), m.value(QStringLiteral("details")).toString()};
+        }
+        const bool changed = e.title != m_overlay.title || e.message != m_overlay.message;
+        m_overlay = e;
+        if (!changed)
+            return;
+        if (e.isEmpty()) {
+            if (m_noticeKind == Notice::Overlay)
+                m_notice->hide(); // fixed: hot reload took the overlay away
+            m_dismissedOverlay.clear();
+            if (!m_hydration.isEmpty())
+                showError(Notice::Hydration);
+            return;
+        }
+        if (e.title + e.message != m_dismissedOverlay)
+            showError(Notice::Overlay);
+    });
+#endif
+}
+
+// A notice with Fix with QODE over the page, for the framework's overlay or a hydration mismatch.
+void WebPreview::showError(Notice kind)
+{
+    const PageError e = pageError();
+    if (e.isEmpty() || (m_noticeKind == Notice::Engine && m_notice->isVisible()))
+        return;
+    QString first = e.message.section(QLatin1Char('\n'), 0, 0).trimmed();
+    if (first.size() > 240)
+        first = first.left(240) + QStringLiteral("…");
+    QString text = QStringLiteral("<b>%1</b><br><code>%2</code>").arg(e.title.toHtmlEscaped(), first.toHtmlEscaped());
+    if (kind == Notice::Hydration)
+        text += tr("<br>The server's HTML and the first render in the browser differ (often dates, random values, "
+                   "<code>window</code> checks or invalid nesting such as a &lt;div&gt; inside a &lt;p&gt;).");
+    m_noticeText->setText(text);
+    m_noticeKind = kind;
+    m_noticeFix->show();
+    m_noticeBrowser->hide();
     m_notice->show();
 }
 

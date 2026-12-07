@@ -67,8 +67,9 @@ void AgentTools::registerPreviewTools()
                                       "shown and what it shows without a picture; show_panel web_preview opens it."));
 
     Spec status{"preview_status", "Whether the web preview is shown, which app (server id) it follows and that server's state, and, when a "
-                                  "page is up, its url, title, device, viewport and console error count, and the route and file that serve the page "
-                                  "(route). Changes nothing and returns no picture.",
+                                  "page is up, its url, title, device, viewport and console error count, the route and file that serve the page (route), and the "
+                                  "error the page shows (page_error: the dev server's error overlay such as a Next.js Build Error or Vite's, a "
+                                  "hydration mismatch, or a crash that left it blank). Changes nothing and returns no picture.",
                 makeSchema({}), Risk::ReadOnly, [this](const QJsonObject &a) { return previewTool(QStringLiteral("preview_status"), a); },
                 [](const QJsonObject &) { return QStringLiteral("Check the preview"); }, {}};
     status.group = QStringLiteral("preview");

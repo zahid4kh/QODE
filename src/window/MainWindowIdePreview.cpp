@@ -141,6 +141,14 @@ QJsonObject MainWindow::idePreviewState(WebPreview *p) const
             r.insert("line", route.line);
         o.insert("route", r);
     }
+    // The framework's error overlay (or a hydration error, or a crash) as the user sees it over the page.
+    const WebPreview::PageError pe = p->pageError();
+    if (!pe.isEmpty()) {
+        QJsonObject e{{"title", pe.title}, {"message", pe.message.left(1500)}};
+        if (!pe.details.isEmpty())
+            e.insert("details", pe.details.left(2500));
+        o.insert("page_error", e);
+    }
     if (!firstErrors.isEmpty())
         o.insert("errors", firstErrors);
     return o;

@@ -13,7 +13,10 @@
 #include "tasks/TasksPanel.h"
 #include "terminal/Terminal.h"
 #include "terminal/TerminalPanel.h"
+#include "webdev/WebPreview.h"
 #include "editor/TextEncoding.h"
+#include "expo/ExpoBar.h"
+#include "webdev/DevServerBar.h"
 
 #include <QDir>
 #include <QFile>
@@ -310,4 +313,49 @@ void MainWindow::fixAndroidCrash(const QString &trace)
                              "Find the cause and fix it in the project's code; when a \"Caused by\" is listed, the last one is usually the root. "
                              "Then check that the app still builds. The user runs it again on the device to confirm.");
     startFixChat(display, intro, lines.join(QLatin1Char('\n')), QStringLiteral("The crash in the device log (Logcat):"), spots);
+}
+
+// An error the web preview shows (the framework's overlay, a hydration mismatch, a page that went blank): the report
+// quoted, the files it names and the open page's route file pointed at.
+void MainWindow::fixPreviewError(const QString &title, const QString &message, const QString &report)
+{
+    if (!m_projects->hasProject() || !m_webPreview)
+        return;
+    // Locations as the overlays and bundlers write them: "./app/page.tsx:5:3", "app/page.tsx (5:3) @ Home",
+    // "webpack-internal:///(app-pages-browser)/./app/page.tsx:5", "http://localhost:3000/src/App.tsx?t=123:12:3".
+    QString text = report;
+    static const QRegularExpression internal(QStringLiteral(R"(webpack-internal:///(?:\([^)]*\)/)?|https?://(?:localhost|127\.0\.0\.1)(?::\d+)?/)"));
+    static const QRegularExpression query(QStringLiteral(R"((\.[A-Za-z]{1,5})\?[\w=&.-]*:(\d+))"));
+    static const QRegularExpression paren(QStringLiteral(R"(([\w./@-]+\.[A-Za-z]{1,5}) \((\d+):(\d+)\))"));
+    text.replace(internal, QString()).replace(query, QStringLiteral("\\1:\\2")).replace(paren, QStringLiteral("\\1:\\2:\\3"));
+
+    QString folder = m_projects->root();
+    if (m_serverBar && m_webPreview->currentTarget() == QLatin1String("web"))
+        folder = m_serverBar->workDir();
+    for (const ExpoApp &a : m_expoBar->apps())
+        if (m_webPreview->currentTarget() == QLatin1String("expo:") + a.rel)
+            folder = a.dir;
+    QList<QPair<QString, int>> spots = fixLocations(text, folder);
+    WebRoute route;
+    QString routeFile;
+    const bool hasRoute = m_webPreview->currentRoute(&route, &routeFile);
+    if (hasRoute && !AiEnv::isSensitive(routeFile)) {
+        bool known = false;
+        for (const auto &s : std::as_const(spots))
+            known = known || Platform::samePath(s.first, routeFile);
+        if (!known)
+            spots.append({routeFile, route.line});
+    }
+
+    const QString url = m_webPreview->currentUrl().toString();
+    QString first = message.section(QLatin1Char('\n'), 0, 0).trimmed();
+    if (first.size() > 100)
+        first = first.left(100) + QStringLiteral("…");
+    const QString display = tr("Fix this error in the preview: %1: %2").arg(title, first);
+    QString intro = tr("The web app's page %1 in QODE's preview shows the error quoted above (%2). ").arg(url, title);
+    if (hasRoute)
+        intro += tr("The page is the route %1, served by %2. ").arg(route.path, ideRelative(routeFile));
+    intro += tr("Find the cause and fix it. The dev server reloads saved files by itself; afterwards check that the error is gone "
+                "(preview_status, or preview_screenshot to look at the page) and, for a build error, the server's output (server_log).");
+    startFixChat(display, intro, report, QStringLiteral("The error in the web preview:"), spots);
 }

@@ -297,6 +297,10 @@ QJsonObject MainWindow::ideSummary()
                     file += QStringLiteral(":%1").arg(route.value("line").toInt());
                 line += QStringLiteral(" (route %1, served by %2)").arg(route.value("pattern").toString(), file);
             }
+            const QJsonObject pageError = p.value("page_error").toObject();
+            if (!pageError.isEmpty())
+                line += QStringLiteral(", the page shows an error: %1: %2 (preview_status has it in full)")
+                            .arg(pageError.value("title").toString(), pageError.value("message").toString().section(QLatin1Char('\n'), 0, 0).left(200));
             const int errors = p.value("console").toObject().value("errors").toInt();
             if (errors > 0)
                 line += QStringLiteral(", %1 console error%2").arg(errors).arg(errors == 1 ? "" : "s");

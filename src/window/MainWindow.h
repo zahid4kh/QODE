@@ -402,6 +402,8 @@ private:
     void recheckAndroidSdk(); // updateJvmStatus when the SDK or its adb appeared / went since (ANDROID_HOME, bar, status)
     void refreshAndroidAppUid(int pid); // the app's uid for the log's "This app" (asked again for each new process)
     void fixAndroidCrash(const QString &trace); // "Fix with QODE" on a crash in the log (MainWindowFix.cpp)
+    // "Fix with QODE" on the preview's notice: the dev server's error overlay, a hydration error, a crash (MainWindowFix.cpp)
+    void fixPreviewError(const QString &title, const QString &message, const QString &report);
     // The Android build check after a save, the Kotlin server's false errors in Android code, and AGP's Compose Preview
     // task that breaks the server's import (MainWindowAndroidCheck.cpp).
     void setupAndroidCheck();

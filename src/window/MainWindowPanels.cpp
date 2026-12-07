@@ -533,6 +533,7 @@ WebPreview *MainWindow::webPreview()
         else
             m_serverBar->showLog();
     });
+    connect(m_webPreview, &WebPreview::fixErrorRequested, this, &MainWindow::fixPreviewError);
     connect(m_webPreview, &WebPreview::fixRequested, this, [this](const QString &id) {
         for (const ExpoApp &a : m_expoBar->apps())
             if (id == QLatin1String("expo:") + a.rel)

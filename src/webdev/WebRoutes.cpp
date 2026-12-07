@@ -1215,4 +1215,21 @@ QString fill(const QString &path, const QHash<QString, QString> &values)
     return url;
 }
 
+const WebRoute *match(const QList<WebRouteSet> &sets, const QString &urlPath, const WebRouteSet **set)
+{
+    QString path = urlPath.isEmpty() ? QStringLiteral("/") : urlPath;
+    if (path.size() > 1 && path.endsWith(QLatin1Char('/')))
+        path.chop(1);
+    for (int pass = 0; pass < 2; ++pass)
+        for (const WebRouteSet &s : sets)
+            for (const WebRoute &r : s.routes)
+                if (pass == 0 ? r.path.compare(path, Qt::CaseInsensitive) == 0
+                              : r.path.contains(QLatin1Char('[')) && regex(r.path).match(path).hasMatch()) {
+                    if (set)
+                        *set = &s;
+                    return &r;
+                }
+    return nullptr;
+}
+
 } // namespace WebRoutes

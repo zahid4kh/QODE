@@ -132,6 +132,15 @@ QJsonObject MainWindow::idePreviewState(WebPreview *p) const
             firstErrors.append(e.message.left(300) + (place(e).isEmpty() ? QString() : QStringLiteral(" (%1)").arg(place(e))));
     }
     o.insert("console", QJsonObject{{"errors", errors}, {"warnings", warnings}});
+    // Which route (and file) serves the open page, so "this page" points at code.
+    WebRoute route;
+    QString file;
+    if (p->currentRoute(&route, &file)) {
+        QJsonObject r{{"pattern", route.path}, {"file", ideRelative(file)}};
+        if (route.line > 0)
+            r.insert("line", route.line);
+        o.insert("route", r);
+    }
     if (!firstErrors.isEmpty())
         o.insert("errors", firstErrors);
     return o;

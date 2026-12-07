@@ -289,6 +289,14 @@ QJsonObject MainWindow::ideSummary()
         QString line = p.value("visible").toBool() ? QStringLiteral("Web preview: shown") : QStringLiteral("Web preview: hidden");
         if (p.value("visible").toBool() && p.contains("url")) {
             line += QStringLiteral(", %1 on %2").arg(p.value("url").toString(), p.value("device").toString());
+            // The page's route and the file behind it: what "this page" means in the user's message.
+            const QJsonObject route = p.value("route").toObject();
+            if (!route.isEmpty()) {
+                QString file = route.value("file").toString();
+                if (route.contains("line"))
+                    file += QStringLiteral(":%1").arg(route.value("line").toInt());
+                line += QStringLiteral(" (route %1, served by %2)").arg(route.value("pattern").toString(), file);
+            }
             const int errors = p.value("console").toObject().value("errors").toInt();
             if (errors > 0)
                 line += QStringLiteral(", %1 console error%2").arg(errors).arg(errors == 1 ? "" : "s");

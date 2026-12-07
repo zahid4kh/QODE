@@ -8,6 +8,7 @@
 #include "settings/Theme.h"
 
 #include <QBuffer>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QEvent>
 #include <QDir>
@@ -1127,6 +1128,26 @@ QString WebPreview::currentPath() const
         return url.path();
 #endif
     return {};
+}
+
+bool WebPreview::currentRoute(WebRoute *route, QString *file)
+{
+    const Target *t = target();
+    const QString path = currentPath();
+    if (!t || !t->routes || path.isEmpty())
+        return false;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (m_routeCacheTarget != t->id || now - m_routeCacheAt > 5000) {
+        m_routeCache = t->routes();
+        m_routeCacheAt = now;
+        m_routeCacheTarget = t->id;
+    }
+    const WebRoute *r = WebRoutes::match(m_routeCache, path);
+    if (!r)
+        return false;
+    *route = *r;
+    *file = QDir(t->dir).filePath(r->file);
+    return true;
 }
 
 // The route list under the address bar, read again each time (new pages show up without a watcher).

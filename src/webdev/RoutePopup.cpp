@@ -97,11 +97,11 @@ public:
         const QString concretePath = f.section(QLatin1Char('?'), 0, 0).section(QLatin1Char('#'), 0, 0);
         const QStringList words = f.toLower().split(QLatin1Char(' '), Qt::SkipEmptyParts);
         if (sets.isEmpty()) {
-            rows << Row{Row::Header, tr("No routes found"), QString(), {}, 0, false};
+            rows << Row{Row::Header, tr("No routes found"), QString(), {}, 0, false, QString()};
             for (const QString &line : {tr("QODE looks for file-based routing (Next.js, Nuxt, SvelteKit, Astro, Remix, React Router,"),
                                         tr("TanStack, SolidStart, Qwik, Gatsby), for routes declared in code (<Route path>, { path: … })"),
                                         tr("and for HTML files. Type a path and press Enter to open it.")})
-                rows << Row{Row::Message, line, QString(), {}, 0, false};
+                rows << Row{Row::Message, line, QString(), {}, 0, false, QString()};
             finish();
             return;
         }
@@ -117,7 +117,7 @@ public:
                 bool ok = std::all_of(words.cbegin(), words.cend(), [&hay](const QString &w) { return hay.contains(w); });
                 if (!ok && !dynamicMatch)
                     continue;
-                Row row{Row::Route, QString(), QString(), r, 0, dynamicMatch};
+                Row row{Row::Route, QString(), QString(), r, 0, dynamicMatch, QString()};
                 found << row;
             }
             QStringList counts;
@@ -126,11 +126,11 @@ public:
                     counts << kindTitle(WebRoute::Kind(k), perKind.value(k));
             if (!words.isEmpty() && found.isEmpty())
                 continue;
-            Row header{Row::Header, set.source, counts.join(QStringLiteral(", ")), {}, 0, false};
+            Row header{Row::Header, set.source, counts.join(QStringLiteral(", ")), {}, 0, false, QString()};
             header.extra = set.where;
             rows << header;
             if (set.routes.isEmpty()) {
-                rows << Row{Row::Message, set.fromCode ? tr("No routes declared in code were found.") : tr("No pages here yet."), QString(), {}, 0, false};
+                rows << Row{Row::Message, set.fromCode ? tr("No routes declared in code were found.") : tr("No pages here yet."), QString(), {}, 0, false, QString()};
                 continue;
             }
             // Dynamic routes the typed path matches go first.
@@ -141,7 +141,7 @@ public:
                 if (int(row.route.kind) != kind) {
                     if (kind != -1 || row.route.kind != WebRoute::Kind::Page)
                         rows << Row{Row::Sub, row.route.kind == WebRoute::Kind::Api ? tr("API routes") : row.route.kind == WebRoute::Kind::File ? tr("Files") : tr("Pages"),
-                                    QString(), {}, 0, false};
+                                    QString(), {}, 0, false, QString()};
                     kind = int(row.route.kind);
                     prev.clear();
                 }
@@ -157,7 +157,7 @@ public:
         }
         if (shown == 0 && !f.isEmpty()) {
             rows.clear();
-            rows << Row{Row::Message, tr("No route matches “%1”. Enter opens it as typed.").arg(f), QString(), {}, 0, false};
+            rows << Row{Row::Message, tr("No route matches “%1”. Enter opens it as typed.").arg(f), QString(), {}, 0, false, QString()};
         }
         finish();
     }

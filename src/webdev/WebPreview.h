@@ -98,6 +98,9 @@ public:
     // page's own scripts' world, else in an isolated one (same DOM, no page globals).
     QVariant evaluate(const QString &script, int timeoutMs, bool mainWorld = false, bool *timedOut = nullptr);
     void navigateTo(const QString &text) { navigate(text); }
+    // The route the open page is served by (its pattern, and its file as an absolute path), from the target's routes
+    // read at most every few seconds. False when the page is not the target's or no route matches.
+    bool currentRoute(WebRoute *route, QString *file);
     void reloadPage();
     void goBack();
 
@@ -158,6 +161,9 @@ private:
     int m_errors = 0, m_warnings = 0;
     bool m_pendingLoad = false; // the server came up while the panel was hidden: load once it is shown
     QList<WebRouteSet> m_routeSets; // as the route list last read them
+    QList<WebRouteSet> m_routeCache; // currentRoute's copy, and when / for which target it was read
+    qint64 m_routeCacheAt = 0;
+    QString m_routeCacheTarget;
     QString m_firstError;                  // the first uncaught error since the page loaded
     QTimer *m_crashCheck;                  // after it: is the page still blank?
 

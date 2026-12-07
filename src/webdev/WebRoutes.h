@@ -51,4 +51,7 @@ QList<Param> params(const QString &path);
 // The URL path with each param's value put in (catch-alls split at /, each part percent-encoded); an empty optional
 // segment is left out. Empty when a required value is missing.
 QString fill(const QString &path, const QHash<QString, QString> &values);
+// The route a URL path is served by: one written exactly like it first, else the first whose pattern matches (the
+// sets' order puts static segments before dynamic ones). nullptr when none does; `set` gets the route's set.
+const WebRoute *match(const QList<WebRouteSet> &sets, const QString &urlPath, const WebRouteSet **set = nullptr);
 }

@@ -9,7 +9,7 @@ QODE shows the dev server's page in its web preview panel (a Chromium inside QOD
 
 ## Steps
 
-1. **State.** `mcp__qode__preview_status` says whether the preview is shown, which server it follows and that server's state, and the current url, device and console error count. If the server is not running, start it first (see the dev-server skill). If the preview is hidden, `mcp__qode__show_panel` with `web_preview` opens it (a screenshot also opens it).
+1. **State.** `mcp__qode__preview_status` says whether the preview is shown, which server it follows and that server's state, and the current url, device and console error count, and the route and file behind the page (`route`). If the server is not running, start it first (see the dev-server skill). If the preview is hidden, `mcp__qode__show_panel` with `web_preview` opens it (a screenshot also opens it).
 2. **Go to the page you changed.** `mcp__qode__preview_navigate` with `path` (e.g. `/pricing`). Hot-reloading servers update the page after a save; a plain static server does not: pass `reload: true` to the screenshot.
 3. **Look.** `mcp__qode__preview_screenshot` (`full_page: true` for the whole scroll height). Compare it with what was asked: spacing, alignment, overflow, text that is cut off, contrast, images that did not load.
 4. **Other sizes**, when the change affects layout or the user asked about mobile: `mcp__qode__preview_set_viewport` with `device: "phone"` (`phone_os: "ios"` iPhone 15 393×852 or `"android"` Pixel 9 Pro 412×915), `"tablet"` (820×1180), `"desktop"` (1440 wide), screenshot each. Put the device back to what `preview_status` showed before when you are done: the user sees the switch.

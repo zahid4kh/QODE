@@ -107,6 +107,20 @@ ProjectTemplates::Values withBuiltins(const ProjectTemplates::Values &in)
     if (v.value(QStringLiteral("appName")).trimmed().isEmpty())
         v.insert(QStringLiteral("appName"), name);
     v.insert(QStringLiteral("nameId"), ProjectTemplates::identifier(v.value(QStringLiteral("appName"))));
+    // package.json's "name": lower case, letters, digits, '-', '.', '_' (npm rejects capitals and spaces).
+    QString npm;
+    for (const QChar c : name.toLower()) {
+        if ((c >= QLatin1Char('a') && c <= QLatin1Char('z')) || (c >= QLatin1Char('0') && c <= QLatin1Char('9')) || c == QLatin1Char('-') ||
+            c == QLatin1Char('_') || c == QLatin1Char('.'))
+            npm.append(c);
+        else if (!npm.isEmpty() && !npm.endsWith(QLatin1Char('-')))
+            npm.append(QLatin1Char('-'));
+    }
+    while (npm.startsWith(QLatin1Char('.')) || npm.startsWith(QLatin1Char('_')) || npm.startsWith(QLatin1Char('-')))
+        npm.remove(0, 1);
+    while (npm.endsWith(QLatin1Char('-')))
+        npm.chop(1);
+    v.insert(QStringLiteral("npmName"), npm.isEmpty() ? QStringLiteral("app") : npm.left(214));
     // PascalCase of the app name: the JVM class of Main.kt (@file:JvmName), which also names the window in docks.
     QString cls;
     bool up = true;
@@ -490,6 +504,17 @@ const QList<ProjectTemplates::Template> &ProjectTemplates::all()
                 t.runCommands.append({QString(), run.toString()});
             }
             t.venvOption = o.value(QStringLiteral("venv")).toString();
+            for (const QJsonValue &r : o.value(QStringLiteral("setupCommand")).toArray())
+                t.setupCommands.append({r.toObject().value(QStringLiteral("when")).toString(), r.toObject().value(QStringLiteral("command")).toString()});
+            const QJsonObject web = o.value(QStringLiteral("webServer")).toObject();
+            for (auto w = web.begin(); w != web.end(); ++w)
+                t.webServer.insert(w.key(), w.value().toString());
+            const QJsonObject ls = o.value(QStringLiteral("languageServers")).toObject();
+            for (const QJsonValue &v : ls.value(QStringLiteral("servers")).toArray())
+                t.languageServers << v.toString();
+            t.languageServersTitle = ls.value(QStringLiteral("title")).toString();
+            t.languageServersText = ls.value(QStringLiteral("text")).toString();
+            t.languageServersDetails = ls.value(QStringLiteral("details")).toString();
             const QJsonObject when = o.value(QStringLiteral("when")).toObject();
             for (auto w = when.begin(); w != when.end(); ++w)
                 t.when.insert(w.key(), w.value().toString());
@@ -753,6 +778,13 @@ ProjectTemplates::Result ProjectTemplates::instantiate(const Template &t, const 
 
     r.runCommand = runCommand(t, trimmed);
     r.createVenv = !t.venvOption.isEmpty() && truthy(vars.value(t.venvOption));
+    for (const auto &sc : t.setupCommands)
+        if (conditions(vars, sc.first)) {
+            r.setupCommand = substitute(sc.second, vars, nullptr);
+            break;
+        }
+    for (auto it = t.webServer.begin(); it != t.webServer.end(); ++it)
+        r.webServer.insert(it.key(), substitute(it.value(), vars, nullptr));
     for (const QString &f : t.openFiles) { // files an option left out are skipped (main.rs or lib.rs)
         const QString path = destDir + QLatin1Char('/') + substitute(f, vars, nullptr);
         if (QFileInfo(path).isFile())

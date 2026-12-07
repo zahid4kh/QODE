@@ -1,0 +1,35 @@
+{
+  "id": "nextjs-app",
+  "order": 10,
+  "category": "Web",
+  "name": "Web App (Next.js)",
+  "icon": "globe.svg",
+  "attribution": "Next.js is a trademark of Vercel, Inc. Tailwind CSS is a trademark of Tailwind Labs Inc. QODE is not affiliated with or endorsed by either.",
+  "description": "A Next.js app with the App Router, TypeScript, Tailwind CSS 4 and shadcn/ui components, and a monochrome starter page instead of the default one. QODE installs the dependencies in the terminal; then press F5 to start the dev server and open the page in the web preview.",
+  "requires": ["tool:node", "tool:{{packageManager}}"],
+  "options": [
+    {"key": "packageManager", "label": "Package manager", "type": "choice", "choices": [
+      {"value": "npm", "label": "npm"},
+      {"value": "pnpm", "label": "pnpm"},
+      {"value": "bun", "label": "Bun"},
+      {"value": "yarn", "label": "Yarn"}
+    ], "default": "npm", "hint": "Installs the dependencies and runs the dev server. npm comes with Node.js; pnpm, Bun and Yarn must be installed already."},
+    {"key": "install", "label": "Install dependencies now", "type": "bool", "default": "true", "hint": "Runs the package manager's install in the terminal once the project is open (about a minute the first time). Without it, run it yourself before starting the server."},
+    {"key": "eslint", "label": "ESLint", "type": "bool", "default": "true", "hint": "eslint.config.mjs with Next.js' recommended rules (Core Web Vitals and TypeScript) and a lint script. QODE's ESLint language server shows its findings as you type."}
+  ],
+  "when": {
+    "eslint.config.mjs": "eslint",
+    "pnpm-workspace.yaml": "packageManager=pnpm"
+  },
+  "setupCommand": [
+    {"when": "install", "command": "{{packageManager}} install"}
+  ],
+  "webServer": {"manager": "{{packageManager}}"},
+  "languageServers": {
+    "servers": ["typescript", "css", "tailwindcss", "eslint", "json"],
+    "title": "Set up the web language servers?",
+    "text": "This is a web app, but the language servers for TypeScript, CSS and Tailwind are not set up yet. Would you like to add them?",
+    "details": "With them QODE understands the project as you type:\n\n• TypeScript errors in the editor and in Problems, before the dev server or a build finds them\n• Completion of components, props, imports and Tailwind class names, with auto-imports\n• Go to definition, find references and rename across the project\n• Hover help, Tailwind colour previews and ESLint findings\n\nThe QODE chat and Claude Code read the same errors, so they can check their own changes.\n\nQODE installs them with one npm install into its own folder (Node.js is needed); nothing is installed globally or into the project."
+  },
+  "openFiles": ["src/app/page.tsx"]
+}

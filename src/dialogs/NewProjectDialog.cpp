@@ -403,6 +403,48 @@ void NewProjectDialog::refreshDefaults()
 namespace {
 // Package that provides a tool, for the hint (Debian/Ubuntu names; other distributions name them alike).
 // Windows: how to get a missing tool there.
+// Node.js and the JavaScript package managers: the same advice on every OS (npm comes with Node.js).
+QString nodeToolHint(const QString &tool, bool windows)
+{
+    if (tool == QLatin1String("node") || tool == QLatin1String("npm"))
+        return windows ? QObject::tr("Node.js was not found on PATH. Install the LTS version (winget install OpenJS.NodeJS.LTS, or "
+                                     "https://nodejs.org), then restart QODE. The project is still created.")
+                       : QObject::tr("Node.js was not found on PATH. Install the LTS version from https://nodejs.org, with nvm, or with "
+                                     "your package manager (sudo apt install nodejs npm). The project is still created.");
+    if (tool == QLatin1String("pnpm"))
+        return QObject::tr("pnpm was not found on PATH. Install it with npm install -g pnpm (or corepack enable pnpm), or pick npm. "
+                           "The project is still created.");
+    if (tool == QLatin1String("yarn"))
+        return QObject::tr("Yarn was not found on PATH. Install it with npm install -g yarn (or corepack enable yarn), or pick npm. "
+                           "The project is still created.");
+    if (tool == QLatin1String("bun"))
+        return windows ? QObject::tr("Bun was not found on PATH. Install it with winget install Oven-sh.Bun (or see https://bun.sh), "
+                                     "or pick npm. The project is still created.")
+                       : QObject::tr("Bun was not found on PATH. Install it from https://bun.sh (curl -fsSL https://bun.sh/install | bash), "
+                                     "or pick npm. The project is still created.");
+    return {};
+}
+
+// Node.js tools are often only on a login shell's PATH (nvm, fnm, Volta, ~/.bun/bin), which the terminal has but a QODE
+// started from the desktop does not: look next to the Node.js QODE finds and in the usual install folders too.
+bool nodeToolFound(const QString &tool)
+{
+    if (tool == QLatin1String("node"))
+        return !LspServers::nodeExecutable().isEmpty();
+    if (!QStandardPaths::findExecutable(tool).isEmpty())
+        return true;
+    QStringList dirs;
+    const QString node = LspServers::nodeExecutable();
+    if (!node.isEmpty())
+        dirs << QFileInfo(node).absolutePath();
+    const QString home = QDir::homePath();
+    dirs << home + QStringLiteral("/.bun/bin") << home + QStringLiteral("/.local/share/pnpm") << home + QStringLiteral("/.local/bin")
+         << home + QStringLiteral("/.yarn/bin");
+    for (const QString &d : Platform::extraBinDirs())
+        dirs << QDir::fromNativeSeparators(d);
+    return !QStandardPaths::findExecutable(tool, dirs).isEmpty();
+}
+
 QString windowsInstallFor(const QString &tool)
 {
     if (tool == QLatin1String("msvc"))
@@ -572,14 +614,18 @@ void NewProjectDialog::updateRequirements()
                 }
             } else if (req.startsWith(QLatin1String("tool:"))) {
                 const QString tool = ProjectTemplates::expand(*t, req.mid(5), vals);
-                const bool found = tool == QLatin1String("msvc") ? Platform::hasMsvc() : !QStandardPaths::findExecutable(tool).isEmpty();
+                static const QStringList nodeTools{"node", "npm", "pnpm", "yarn", "bun"};
+                const bool found = tool == QLatin1String("msvc") ? Platform::hasMsvc()
+                                   : nodeTools.contains(tool)    ? nodeToolFound(tool)
+                                                                 : !QStandardPaths::findExecutable(tool).isEmpty();
                 if (!found && !missingTools.contains(tool))
                     missingTools << tool;
             }
         }
     }
     for (const QString &tool : std::as_const(missingTools))
-        warnings << (windows ? windowsInstallFor(tool)
+        warnings << (!nodeToolHint(tool, windows).isEmpty() ? nodeToolHint(tool, windows)
+                     : windows ? windowsInstallFor(tool)
                              : tr("%1 was not found. Install it with your package manager (for example: sudo apt install %2). The project is still created.")
                                    .arg(tool, packageFor(tool)));
     const Theme theme = Theme::byName(SettingsManager::instance().theme());

@@ -291,6 +291,9 @@ private:
     // missing): explains it once per project and session and offers a JDK download or a Gradle upgrade.
     void offerJdkFix(const QString &serverName);
     void offerRustSrc();
+    // After New Project: offers to set up the language servers a template asks for that are not installed (one question;
+    // servers sharing an install are set up together).
+    void offerTemplateServers(const QStringList &servers, const QString &title, const QString &text, const QString &details);
     // Downloads Eclipse Temurin `major` into ~/.jdks (JdkInstaller) with a progress dialog; with `useForProject` it
     // becomes the project JDK and the Java / Kotlin servers restart with it.
     void downloadJdk(int major, bool useForProject);

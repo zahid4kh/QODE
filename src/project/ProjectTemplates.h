@@ -61,6 +61,16 @@ public:
         // A bool option that asks for a Python virtual environment in .venv: the caller creates it after instantiate
         // (Result::createVenv), since that runs a program and may take seconds.
         QString venvOption;
+        // Typed into the terminal in the new project once it is open (the first whose condition holds, like runCommands):
+        // a dependency install such as "npm install". None = nothing runs.
+        QList<QPair<QString, QString>> setupCommands;
+        // Written to the new project's settings under "webServer" (values may hold placeholders): the dev server's package
+        // manager before a lockfile exists.
+        QMap<QString, QString> webServer;
+        // Language servers the project wants ("languageServers": servers, title, text, details): after creation QODE
+        // offers to set up those that are not installed.
+        QStringList languageServers;
+        QString languageServersTitle, languageServersText, languageServersDetails;
         QMap<QString, QString> when; // file or folder (relative, rendered) -> option key, "!key" = only when unset
         QList<Option> options;
         // Options of another OS ("os": "!win" in the manifest, e.g. mold on Windows): not shown, but their files may still
@@ -77,6 +87,8 @@ public:
         QStringList openFiles; // absolute paths
         QString runCommand;
         bool createVenv = false; // the caller makes <project>/.venv (and falls back to runCommand(t, venv off) if it fails)
+        QString setupCommand;    // for the terminal, in the project folder; "" = none
+        QMap<QString, QString> webServer; // rendered Template::webServer
     };
 
     static const QList<Template> &all();

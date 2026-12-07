@@ -1,0 +1,37 @@
+{
+  "name": "{{npmName}}",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+{{#if eslint}}
+    "lint": "eslint",
+{{/if}}
+    "typecheck": "next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "@base-ui/react": "^{{baseUiVersion}}",
+    "class-variance-authority": "^{{cvaVersion}}",
+    "cn": "^{{cnVersion}}",
+    "lucide-react": "^{{lucideVersion}}",
+    "next": "{{nextVersion}}",
+    "react": "{{reactVersion}}",
+    "react-dom": "{{reactVersion}}",
+    "shadcn": "^{{shadcnVersion}}",
+    "tw-animate-css": "^{{twAnimateVersion}}"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "{{tailwindVersion}}",
+    "@types/node": "^{{typesNodeVersion}}",
+    "@types/react": "^{{typesReactVersion}}",
+    "@types/react-dom": "^{{typesReactDomVersion}}",
+{{#if eslint}}
+    "eslint": "^{{eslintVersion}}",
+    "eslint-config-next": "{{nextVersion}}",
+{{/if}}
+    "tailwindcss": "{{tailwindVersion}}",
+    "typescript": "^{{typescriptVersion}}"
+  }
+}

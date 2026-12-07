@@ -235,6 +235,30 @@
         <file>templates/cpp-console/files/src/greeting.cpp</file>
         <file>templates/cpp-console/files/src/main.cpp</file>
         <file>templates/cpp-console/files/tests/test_main.cpp</file>
+        <file>templates/nextjs-app/files/components.json</file>
+        <file>templates/nextjs-app/files/dot_gitignore</file>
+        <file>templates/nextjs-app/files/eslint.config.mjs</file>
+        <file>templates/nextjs-app/files/next.config.ts</file>
+        <file>templates/nextjs-app/files/package.json</file>
+        <file>templates/nextjs-app/files/pnpm-workspace.yaml</file>
+        <file>templates/nextjs-app/files/README.md</file>
+        <file>templates/nextjs-app/files/src/app/globals.css</file>
+        <file>templates/nextjs-app/files/src/app/icon.svg</file>
+        <file>templates/nextjs-app/files/src/app/layout.tsx</file>
+        <file>templates/nextjs-app/files/src/app/not-found.tsx</file>
+        <file>templates/nextjs-app/files/src/app/page.tsx</file>
+        <file>templates/nextjs-app/files/src/components/notify-form.tsx</file>
+        <file>templates/nextjs-app/files/src/components/site-header.tsx</file>
+        <file>templates/nextjs-app/files/src/components/theme-toggle.tsx</file>
+        <file>templates/nextjs-app/files/src/components/ui/badge.tsx</file>
+        <file>templates/nextjs-app/files/src/components/ui/button.tsx</file>
+        <file>templates/nextjs-app/files/src/components/ui/card.tsx</file>
+        <file>templates/nextjs-app/files/src/components/ui/input.tsx</file>
+        <file>templates/nextjs-app/files/src/components/ui/separator.tsx</file>
+        <file>templates/nextjs-app/files/src/lib/site.ts</file>
+        <file>templates/nextjs-app/files/src/lib/utils.ts</file>
+        <file>templates/nextjs-app/files/tsconfig.json</file>
+        <file>templates/nextjs-app/template.json</file>
         <file>templates/python-app/template.json</file>
         <file>templates/python-app/files/README.md</file>
         <file>templates/python-app/files/dot_gitignore</file>

@@ -18,5 +18,19 @@
   "composeBomVersion": "2026.09.00",
   "junit4Version": "4.13.2",
   "androidxJunitVersion": "1.3.0",
-  "espressoVersion": "3.7.0"
+  "espressoVersion": "3.7.0",
+  "nextVersion": "16.5.1",
+  "reactVersion": "19.3.1",
+  "tailwindVersion": "4.3.5",
+  "typescriptVersion": "5.9.3",
+  "typesNodeVersion": "22.20.7",
+  "typesReactVersion": "19.3.3",
+  "typesReactDomVersion": "19.3.0",
+  "eslintVersion": "10.16.0",
+  "baseUiVersion": "1.9.0",
+  "cvaVersion": "0.7.1",
+  "cnVersion": "0.5.2",
+  "lucideVersion": "1.88.0",
+  "shadcnVersion": "4.24.1",
+  "twAnimateVersion": "1.4.0"
 }

@@ -1,0 +1,4 @@
+# pnpm runs no dependency's install script unless it is listed here; Next.js works without these two.
+ignoredBuiltDependencies:
+  - sharp
+  - unrs-resolver

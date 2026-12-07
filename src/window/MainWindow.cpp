@@ -793,8 +793,24 @@ void MainWindow::newProject()
     }
     if (!runCommand.isEmpty())
         SettingsManager::instance().setRunCommand(kProjectRunKey, runCommand);
+    if (!made.webServer.isEmpty()) { // e.g. the package manager, before its install writes the lockfile
+        QJsonObject web = SettingsManager::instance().webServer();
+        for (auto it = made.webServer.begin(); it != made.webServer.end(); ++it)
+            web.insert(it.key(), it.value());
+        SettingsManager::instance().setWebServer(web); // DevServerBar reads it on each start
+    }
     for (const QString &file : made.openFiles)
         m_editors->openFile(file);
+    if (!made.setupCommand.isEmpty()) {
+        showTerminal();
+        m_terminal->runCommand(made.setupCommand);
+    }
+    if (!tpl->languageServers.isEmpty()) {
+        const QStringList servers = tpl->languageServers;
+        const QString title = tpl->languageServersTitle, text = tpl->languageServersText, details = tpl->languageServersDetails;
+        // After the window has shown the new project and the terminal has started the install.
+        QTimer::singleShot(400, this, [this, servers, title, text, details] { offerTemplateServers(servers, title, text, details); });
+    }
 }
 
 // <root>/.venv for a new project (uv when installed, else python -m venv), with a busy dialog that can skip it. False

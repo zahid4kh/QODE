@@ -785,6 +785,40 @@ void MainWindow::offerRustSrc()
         installLspServer(QStringLiteral("rust")); // restarts the server when it succeeds
 }
 
+void MainWindow::offerTemplateServers(const QStringList &servers, const QString &title, const QString &text, const QString &details)
+{
+    // The missing ones, one per install (the web servers all come from one npm install).
+    QStringList missing, installs, names;
+    for (const LspManager::ServerState &st : m_lsp->servers()) {
+        if (!servers.contains(st.id) || st.status != LspManager::Status::NotFound)
+            continue;
+        const LspServerSpec *spec = LspServers::byId(st.id);
+        if (!spec || !spec->installable)
+            continue;
+        names << spec->displayName;
+        const QString key = spec->managedId.isEmpty() ? spec->id : spec->managedId;
+        if (!installs.contains(key)) {
+            installs << key;
+            missing << spec->id;
+        }
+    }
+    if (missing.isEmpty())
+        return;
+    QMessageBox box(QMessageBox::Question, title.isEmpty() ? tr("Set up language servers?") : title,
+                    text.isEmpty() ? tr("This project uses language servers that are not set up yet: %1.").arg(names.join(QStringLiteral(", "))) : text,
+                    QMessageBox::NoButton, this);
+    box.setInformativeText(details);
+    QPushButton *setUp = box.addButton(tr("Set Up…"), QMessageBox::AcceptRole);
+    box.addButton(tr("Not Now"), QMessageBox::RejectRole);
+    box.setDefaultButton(setUp);
+    box.exec();
+    if (box.clickedButton() != setUp)
+        return;
+    for (const QString &id : std::as_const(missing))
+        if (!installLspServer(id))
+            break; // closed the installer: do not open the next one
+}
+
 void MainWindow::removeLspServer(const QString &serverId)
 {
     auto *dlg = new LspRemoveDialog(serverId, this);

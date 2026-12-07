@@ -61,6 +61,11 @@ QODE is built with the **Qt framework** (<https://www.qt.io>), used under the **
 - **zlib** (zlib License, Jean-loup Gailly and Mark Adler): the system library on Linux, Qt's bundled copy on Windows.
 - **Microsoft Visual C++ runtime** (Windows builds): redistributed under the Visual Studio redistribution terms.
 
+## Project templates
+
+- **shadcn/ui** (<https://ui.shadcn.com>): the components in `resources/templates/nextjs-app/files/src/components/ui/` (button, card, badge, input, separator), `components.json` and the theme variables in its `globals.css` were generated with the shadcn CLI and are copied into each new Web App project. MIT License, copyright © 2023 shadcn.
+- The Web App template's `tsconfig.json`, `eslint.config.mjs` and `.gitignore` follow what `create-next-app` writes (Next.js, MIT License, copyright © 2024 Vercel, Inc.). Next.js is a trademark of Vercel, Inc.; Tailwind CSS is a trademark of Tailwind Labs Inc.
+
 ## Not distributed with QODE
 
 QODE can download and run tools such as language servers (for example kotlin-lsp, typescript-language-server, clangd), JDKs and Node packages, and it starts tools that are already installed (`git`, `claude`, compilers, build tools). They are fetched from their official sources at the user's request, are not part of QODE's packages, and are covered by their own licenses.

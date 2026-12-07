@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -153,4 +154,28 @@ QString WebProject::command(const QString &manager, const QString &script, int p
                QString::number(port);
     }
     return cmd;
+}
+
+QStringList WebProject::cacheDirs(const QString &dir) const
+{
+    static const QHash<QString, QStringList> byFramework{
+        {QStringLiteral("Next.js"), {QStringLiteral(".next")}},
+        {QStringLiteral("Nuxt"), {QStringLiteral(".nuxt"), QStringLiteral("node_modules/.vite"), QStringLiteral("node_modules/.cache")}},
+        {QStringLiteral("SvelteKit"), {QStringLiteral(".svelte-kit"), QStringLiteral("node_modules/.vite")}},
+        {QStringLiteral("Astro"), {QStringLiteral(".astro"), QStringLiteral("node_modules/.vite"), QStringLiteral("node_modules/.astro")}},
+        {QStringLiteral("Remix"), {QStringLiteral(".cache"), QStringLiteral("node_modules/.vite")}},
+        {QStringLiteral("React Router"), {QStringLiteral(".react-router"), QStringLiteral("node_modules/.vite")}},
+        {QStringLiteral("Gatsby"), {QStringLiteral(".cache")}},
+        {QStringLiteral("Angular"), {QStringLiteral(".angular/cache")}},
+        {QStringLiteral("Vite"), {QStringLiteral("node_modules/.vite")}},
+        {QStringLiteral("Create React App"), {QStringLiteral("node_modules/.cache")}},
+        {QStringLiteral("Vue CLI"), {QStringLiteral("node_modules/.cache")}},
+        {QStringLiteral("webpack"), {QStringLiteral("node_modules/.cache")}},
+        {QStringLiteral("Parcel"), {QStringLiteral(".parcel-cache")}},
+    };
+    QStringList out;
+    for (const QString &rel : byFramework.value(framework))
+        if (QFileInfo(QDir(dir).filePath(rel)).isDir())
+            out << rel;
+    return out;
 }

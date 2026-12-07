@@ -16,13 +16,13 @@ Call `mcp__qode__server_status`. Each server has an id, a state (`stopped`, `sta
 - **starting**: wait with `mcp__qode__server_status` again; do not start it twice.
 - **failed**: read why (below) before starting it again.
 
-With more than one server, pass `server` with the id from `server_status`.
+With more than one server, pass `server` with the id from `server_status`. For a web app, `mcp__qode__web_project_info` adds whether its dependencies are installed (without `node_modules` it cannot start) and what to do next (the web-app skill).
 
 ## When it fails or misbehaves
 
 1. `mcp__qode__server_log` (`lines` for more): build errors, stack traces, the port it tried. A failed start already answers with the end of the log.
 2. Fix the cause in the code or configuration. Typical causes: a compile error (`mcp__qode__get_problems` lists it too), a missing package (install it with Bash, the project's package manager), a port taken by a process outside QODE (tell the user which; do not kill processes you did not start), a missing environment variable (`.env` files hold secrets: ask the user rather than reading them).
-3. `mcp__qode__server_restart` and check the state it returns.
+3. `mcp__qode__server_restart` and check the state it returns. For a web dev server whose error outlives its fix (a stale or corrupt `.next` / Vite cache), pass `clean: true`: a hard restart that deletes the dev cache while the server is stopped.
 
 Hot-reloading servers (Vite, Next.js, Expo, Spring DevTools, Ktor auto-reload) pick up saved edits by themselves: restart only for changes they do not reload (dependencies, configuration files, environment variables, a crashed process).
 

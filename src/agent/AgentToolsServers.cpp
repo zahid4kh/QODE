@@ -67,7 +67,8 @@ ToolResult AgentTools::serverControlTool(const QString &what, const QJsonObject 
     const QString server = before.value("server").toString();
     if (what != QLatin1String("stop"))
         flushEdits(); // the server builds what is on disk
-    const QJsonObject r = m_hooks.ide(QStringLiteral("server_control"), QJsonObject{{"server", server}, {"what", what}});
+    const bool clean = what == QLatin1String("restart") && a.value("clean").toBool();
+    const QJsonObject r = m_hooks.ide(QStringLiteral("server_control"), QJsonObject{{"server", server}, {"what", what}, {"clean", clean}});
     if (r.contains("error"))
         return fail(r.value("error").toString());
     if (r.value("already").toBool())
@@ -88,6 +89,8 @@ ToolResult AgentTools::serverControlTool(const QString &what, const QJsonObject 
     const int waitSec = qBound(0, a.value("wait_seconds").toInt(kDefaultWait), kMaxWait);
     const bool settled = waitUntil([&] { return status() != QLatin1String("starting") && now.value("starts").toInt() > started; }, waitSec * 1000, m_cancelled);
     QJsonObject out = shown(now);
+    if (clean)
+        out.insert("cleared", r.value("cleared").toArray());
     const QString state = now.value("state").toString();
     // The log's tail tells why it failed (or what it is doing when it is still starting).
     auto tail = [&](int lines) {
@@ -134,7 +137,20 @@ void AgentTools::registerServerTools()
                                       "itself (build files, configuration, server code without hot reload), read server_log, restart it and "
                                       "check that it comes back up.\n"
                                       "- Each message's [Editor context] lists the servers and their state: one listed as running is up at that "
-                                      "url; never start it again or ask the user to start it."));
+                                      "url; never start it again or ask the user to start it.\n"
+                                      "- When the user wants to see or try the app and its server is stopped, offer to start it (or start it when "
+                                      "they asked for something that needs it running); do not start servers unasked.\n"
+                                      "- Web apps: web_project_info tells what the app is (framework, versions, scripts, config files), whether its "
+                                      "dependencies are installed, the dev server, the web language servers and the preview, with next steps. Read "
+                                      "it first when you start working on a web app. Without node_modules the server cannot start: offer the "
+                                      "install (run_command) first.\n"
+                                      "- Hard restart: when a web page shows an error that is already fixed in the code, a stale page or a build "
+                                      "error that stays after a plain restart (corrupt dev cache), or after changing the framework config, "
+                                      "tsconfig paths or dependencies, use server_restart with clean=true: it stops the server, deletes the "
+                                      "framework's dev cache (.next, node_modules/.vite ...) and starts it again. Say so to the user first.\n"
+                                      "- Debugging a web app: combine server_log (the server side: build errors, server components, API "
+                                      "routes), preview_console (the browser side), get_diagnostics (TypeScript and ESLint as the editor sees "
+                                      "them) and language_server_log (when the editor's diagnostics look missing or wrong)."));
     auto serverParam = Param{"server", "string", "Server id from server_status (web, expo:<folder>, spring, ktor). Optional when there is only one.", false};
     auto detail = [this](const QString &verb) {
         return [this, verb](const QJsonObject &a) {
@@ -162,10 +178,22 @@ void AgentTools::registerServerTools()
     add(start);
 
     Spec restart{"server_restart", "Stop a server and start it again (or start it when it is stopped), then wait like server_start. For changes it "
-                                   "does not pick up by itself.",
-                 makeSchema({serverParam, {"wait_seconds", "integer", "Default 120, max 300.", false}}),
+                                   "does not pick up by itself. clean=true makes it a hard restart of the web dev server: its dev cache "
+                                   "(.next, node_modules/.vite, .svelte-kit ...) is deleted while it is stopped.",
+                 makeSchema({serverParam, {"wait_seconds", "integer", "Default 120, max 300.", false},
+                             {"clean", "boolean", "Web dev server only: delete the framework's dev cache before starting (stale pages, errors that "
+                                                  "outlive their fix, config changes). Default false.", false}}),
                  Risk::Dangerous, [this](const QJsonObject &a) { return serverControlTool(QStringLiteral("restart"), a); },
-                 [](const QJsonObject &a) { return QStringLiteral("Restart %1").arg(serverName(a)); }, detail(QStringLiteral("Restart"))};
+                 [](const QJsonObject &a) {
+                     return a.value("clean").toBool() ? QStringLiteral("Hard restart %1 (clear its cache)").arg(serverName(a))
+                                                      : QStringLiteral("Restart %1").arg(serverName(a));
+                 },
+                 [detail](const QJsonObject &a) {
+                     QString text = detail(QStringLiteral("Restart"))(a);
+                     if (a.value("clean").toBool())
+                         text += QStringLiteral("\n\nThe framework's dev cache (.next, node_modules/.vite …) is deleted first; it is rebuilt on start.");
+                     return text;
+                 }};
     restart.group = QStringLiteral("servers");
     add(restart);
 
@@ -174,6 +202,16 @@ void AgentTools::registerServerTools()
               [](const QJsonObject &a) { return QStringLiteral("Stop %1").arg(serverName(a)); }, {}};
     stop.group = QStringLiteral("servers");
     add(stop);
+
+    Spec info{"web_project_info", "The web app QODE runs (web projects only): framework, package.json name and scripts, the versions of the "
+                                  "main packages as installed, package manager and lockfile, whether the dependencies are installed, config "
+                                  "and .env file names, dev caches, the dev server's state and url, the web language servers, the preview, "
+                                  "and next_steps (what to offer the user). Changes nothing.",
+              makeSchema({}), Risk::ReadOnly,
+              [this](const QJsonObject &) { return ideTool(QStringLiteral("web_project"), {}, QStringLiteral("read")); },
+              [](const QJsonObject &) { return QStringLiteral("Look at the web app"); }, {}};
+    info.group = QStringLiteral("servers");
+    add(info);
 
     Spec log{"server_log", "The end of a server's output (this run, or the last one): build errors, stack traces, requests.",
              makeSchema({serverParam, {"lines", "integer", "How many of the last lines. Default 80, max 400.", false},

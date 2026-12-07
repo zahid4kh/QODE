@@ -7,6 +7,7 @@
 #include "expo/ExpoWebServer.h"
 #include "ktor/KtorBar.h"
 #include "ktor/KtorServer.h"
+#include "platform/Platform.h"
 #include "project/ProjectManager.h"
 #include "spring/SpringBar.h"
 #include "spring/SpringServer.h"
@@ -14,8 +15,11 @@
 #include "webdev/DevServerBar.h"
 
 #include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QJsonArray>
 #include <QRegularExpression>
+#include <QTimer>
 
 namespace {
 QJsonObject error(const QString &message)
@@ -171,7 +175,7 @@ QJsonObject MainWindow::ideServerStatus(const QString &id)
     return QJsonObject{{"servers", list}, {"summary", bits.isEmpty() ? QStringLiteral("no servers") : bits.join(QStringLiteral(" · "))}};
 }
 
-QJsonObject MainWindow::ideServerControl(const QString &id, const QString &what)
+QJsonObject MainWindow::ideServerControl(const QString &id, const QString &what, bool clean)
 {
     const QVector<IdeServer> servers = ideServers();
     QString err;
@@ -179,6 +183,34 @@ QJsonObject MainWindow::ideServerControl(const QString &id, const QString &what)
     if (!s)
         return error(err);
     const bool active = s->server && s->server->isActive();
+    if (clean && what != QLatin1String("stop")) {
+        if (s->id != QLatin1String("web"))
+            return error(QStringLiteral("clean applies to the web dev server only; restart %1 without it").arg(s->id));
+        // A hard restart: the server must be gone before its cache folder is deleted under it.
+        if (active) {
+            s->stop();
+            QElapsedTimer clock;
+            clock.start();
+            while (m_serverBar->isActive() && clock.elapsed() < 10000) {
+                QEventLoop wait;
+                QTimer::singleShot(100, &wait, &QEventLoop::quit);
+                wait.exec();
+            }
+            if (m_serverBar->isActive())
+                return error(QStringLiteral("the server did not stop within 10 s; nothing was deleted"));
+        }
+        const QString dir = m_serverBar->workDir();
+        QStringList cleared, failed;
+        for (const QString &rel : m_serverBar->project().cacheDirs(dir))
+            (Platform::removeTree(QDir(dir).filePath(rel)) ? cleared : failed) << rel;
+        m_serverBar->start();
+        QJsonObject o{{"server", s->id}, {"cleared", QJsonArray::fromStringList(cleared)},
+                      {"summary", cleared.isEmpty() ? QStringLiteral("restarting (no cache to clear)")
+                                                    : QStringLiteral("cleared %1, restarting").arg(cleared.join(QStringLiteral(", ")))}};
+        if (!failed.isEmpty())
+            o.insert("not_cleared", QJsonArray::fromStringList(failed));
+        return o;
+    }
     if (what == QLatin1String("stop")) {
         if (!active)
             return QJsonObject{{"server", s->id}, {"state", "stopped"}, {"summary", QStringLiteral("was not running")}};

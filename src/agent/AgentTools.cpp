@@ -1969,6 +1969,30 @@ void AgentTools::registerAll()
          [this](const QJsonObject &a) { return ideTool(QStringLiteral("install_server"), a, QStringLiteral("installed")); },
          [](const QJsonObject &a) { return QStringLiteral("Set up the %1 language server").arg(str(a, "server")); }, {}});
 
+    add({"language_server_log", "A language server's own log: its stderr, the messages it logs (window/logMessage) and QODE's notes "
+                                "(start, crash, restart). For when diagnostics are missing, wrong or stale, completion does not work, a server "
+                                "keeps crashing, or check_language_servers shows one as crashed. With no server and no path, the last lines "
+                                "of every server that logged something.",
+         makeSchema({{"server", "string", "Server id from check_language_servers (typescript, tailwindcss, eslint, css, kotlin ...).", false},
+                     {"path", "string", "A file: the log of the servers that handle it.", false},
+                     {"lines", "integer", "How many of the last lines. Default 80, max 400.", false},
+                     {"grep", "string", "Only lines matching this (case-insensitive regular expression), e.g. \"error|warn\".", false}}),
+         Risk::ReadOnly,
+         [this](const QJsonObject &a) {
+             QJsonObject args = a;
+             if (!str(a, "path").trimmed().isEmpty()) {
+                 QString abs, err;
+                 if (!resolve(str(a, "path"), &abs, &err))
+                     return fail(err);
+                 args.insert("path", abs);
+             }
+             return ideTool(QStringLiteral("lsp_log"), args, QStringLiteral("read"));
+         },
+         [](const QJsonObject &a) {
+             const QString who = !str(a, "server").isEmpty() ? str(a, "server") : !str(a, "path").isEmpty() ? str(a, "path") : QString();
+             return who.isEmpty() ? QStringLiteral("Read the language servers' logs") : QStringLiteral("Read the language server log of %1").arg(who);
+         }, {}});
+
     add({"terminal_output", "What the user's terminal panel shows: its last lines (scrollback included), the folder the shell is in and whether a "
                             "command is still running. Use it when the user refers to something they ran (\"why did that fail?\", \"what does "
                             "the error say?\"). Values that look like secrets are masked.",

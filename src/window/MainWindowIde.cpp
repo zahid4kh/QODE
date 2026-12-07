@@ -46,6 +46,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -145,6 +146,10 @@ QJsonObject MainWindow::ideAction(const QString &action, const QJsonObject &args
         return ideEditorCommand(args.value("command").toString(), args.value("path").toString(), args.value("line").toInt());
     if (action == QLatin1String("check_servers"))
         return ideCheckServers(args.value("path").toString());
+    if (action == QLatin1String("lsp_log"))
+        return ideLspLog(args.value("server").toString(), args.value("path").toString(), args.value("lines").toInt(80), args.value("grep").toString());
+    if (action == QLatin1String("web_project"))
+        return ideWebProject();
     if (action == QLatin1String("install_server"))
         return ideInstallServer(args.value("server").toString());
     if (action == QLatin1String("http_send"))
@@ -182,7 +187,7 @@ QJsonObject MainWindow::ideAction(const QString &action, const QJsonObject &args
     if (action == QLatin1String("server_status"))
         return ideServerStatus(args.value("server").toString());
     if (action == QLatin1String("server_control"))
-        return ideServerControl(args.value("server").toString(), args.value("what").toString());
+        return ideServerControl(args.value("server").toString(), args.value("what").toString(), args.value("clean").toBool());
     if (action == QLatin1String("server_log"))
         return ideServerLog(args.value("server").toString(), args.value("lines").toInt(80), args.value("grep").toString());
     return error(QStringLiteral("unknown IDE action '%1'").arg(action));
@@ -266,6 +271,18 @@ QJsonObject MainWindow::ideSummary()
     }
     if (!servers.isEmpty())
         lines << QStringLiteral("Servers QODE runs: %1").arg(servers.join(QStringLiteral("; ")));
+    if (m_serverBar && m_serverBar->isAvailable()) {
+        // A web app: what it is, and the one problem that stops everything else (no install yet).
+        const QString dir = m_serverBar->workDir();
+        const QString fw = m_serverBar->project().framework;
+        QString line = QStringLiteral("Web app: %1 (%2)").arg(fw.isEmpty() ? QStringLiteral("Node.js") : fw, m_serverBar->manager());
+        const QString rel = QDir(m_projects->root()).relativeFilePath(dir);
+        if (rel != QLatin1String("."))
+            line += QStringLiteral(" in %1").arg(rel);
+        if (!QFileInfo(QDir(dir).filePath(QStringLiteral("node_modules"))).isDir())
+            line += QStringLiteral(", dependencies not installed (no node_modules)");
+        lines << line + QStringLiteral("; web_project_info has the details");
+    }
 #ifdef QODE_HAS_WEBENGINE
     if ((m_serverBar && m_serverBar->isAvailable()) || (m_expoBar && m_expoBar->isAvailable())) {
         const QJsonObject p = idePreviewStatus();
@@ -693,6 +710,60 @@ QJsonObject MainWindow::ideCheckServers(const QString &path)
     }
     out.insert("servers", rows);
     return out;
+}
+
+QJsonObject MainWindow::ideLspLog(const QString &server, const QString &path, int lines, const QString &grep)
+{
+    QStringList ids;
+    if (!server.trimmed().isEmpty()) {
+        if (!LspServers::byId(server.trimmed()))
+            return error(QStringLiteral("no language server '%1'; take the id from check_language_servers").arg(server));
+        ids << server.trimmed();
+    } else if (!path.isEmpty()) {
+        if (const LspServerSpec *main = LspServers::forFile(path))
+            ids << main->id;
+        for (const LspServerSpec *c : LspServers::companionsFor(path, m_projects->hasProject() ? m_projects->root() : QString()))
+            ids << c->id;
+        if (ids.isEmpty())
+            return error(QStringLiteral("QODE knows no language server for .%1 files").arg(QFileInfo(path).suffix()));
+    }
+    const QRegularExpression re(grep, QRegularExpression::CaseInsensitiveOption);
+    const int n = qBound(1, lines, 400);
+    QJsonArray out;
+    QStringList bits;
+    for (const LspManager::ServerState &st : m_lsp->servers(false)) {
+        if (!ids.isEmpty() && !ids.contains(st.id))
+            continue;
+        QStringList log = m_lsp->logOf(st.id);
+        if (ids.isEmpty() && log.isEmpty())
+            continue; // the overview lists only servers that said something
+        if (!grep.isEmpty()) {
+            QStringList keep;
+            for (const QString &l : std::as_const(log))
+                if (re.isValid() ? re.match(l).hasMatch() : l.contains(grep, Qt::CaseInsensitive))
+                    keep << l;
+            log = keep;
+        }
+        const int take = ids.isEmpty() ? qMin(n, 20) : n;
+        const QStringList tail = log.mid(qMax(0, int(log.size()) - take));
+        QString text = tail.join(QLatin1Char('\n'));
+        if (text.size() > 12000)
+            text = QStringLiteral("…") + text.right(12000);
+        QJsonObject o{{"server", st.id}, {"name", st.name}, {"status", statusName(st.status, st.path)}, {"log", text}};
+        if (log.size() > tail.size())
+            o.insert("earlier_lines", int(log.size() - tail.size()));
+        if (!st.detail.isEmpty())
+            o.insert("detail", st.detail);
+        if (!st.progress.isEmpty())
+            o.insert("busy_with", st.progress);
+        if (!st.importError.isEmpty())
+            o.insert("import_error", st.importError);
+        out.append(o);
+        bits << QStringLiteral("%1 %2").arg(st.id, statusName(st.status, st.path));
+    }
+    if (out.isEmpty())
+        return QJsonObject{{"servers", out}, {"summary", ids.isEmpty() ? QStringLiteral("no language server has logged anything") : QStringLiteral("no log")}};
+    return QJsonObject{{"servers", out}, {"summary", bits.join(QStringLiteral(" · "))}};
 }
 
 QJsonObject MainWindow::ideInstallServer(const QString &id)

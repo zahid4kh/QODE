@@ -36,6 +36,7 @@ public:
     // The folder the server runs in: the project root, or the nested web project (e.g. docs/) picked for it.
     QString workDir() const;
     QString command() const { return effective().command; } // what start() runs
+    QString manager() const { return effective().manager; } // npm | pnpm | yarn | bun, the configured one first
     // Uses a nested web project (relative folder) and starts its server.
     void useFolder(const QString &relative);
     void dontAskAboutNested();

@@ -378,6 +378,7 @@ SOURCES += \
     src/window/MainWindowAssist.cpp \
     src/window/MainWindowIde.cpp \
     src/window/MainWindowIdeServers.cpp \
+    src/window/MainWindowIdeWeb.cpp \
     src/window/MainWindowIdePreview.cpp \
     src/window/MainWindowIdeDebug.cpp \
     src/window/MainWindowIdeAndroid.cpp \

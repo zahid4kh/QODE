@@ -28,9 +28,9 @@ const QStringList &QodeMcp::exposed()
     static const QStringList names{
         // core
         "get_ide_state", "get_problems", "get_diagnostics", "semantic_search", "show_panel", "open_file", "terminal_output",
-        "check_language_servers", "install_language_server",
+        "check_language_servers", "install_language_server", "language_server_log",
         // group "servers"
-        "server_status", "server_start", "server_restart", "server_stop", "server_log",
+        "server_status", "server_start", "server_restart", "server_stop", "server_log", "web_project_info",
         // group "preview"
         "preview_status", "preview_screenshot", "preview_console", "preview_set_viewport", "preview_navigate", "preview_click",
         "preview_type", "preview_eval",
@@ -218,6 +218,8 @@ QString QodeMcp::instructions() const
         "current text (QODE opens the file for its server). get_problems lists everything QODE knows is wrong: language "
         "servers' reports and compiler errors from QODE's terminal. Both are cheaper than a build.\n"
         "- terminal_output shows what the user ran in QODE's terminal (\"why did that fail?\").\n"
+        "- check_language_servers says which language servers are installed and running; language_server_log has a server's "
+        "own log when diagnostics look missing or wrong or a server crashed.\n"
         "- open_file shows the user a file at a line; show_panel shows parts of the window.\n"
         "- Where a tool's text says run_command, use your Bash tool.");
     if (m_groups.contains(QLatin1String("servers")))
@@ -226,7 +228,12 @@ QString QodeMcp::instructions() const
             "a server or asking the user to, call server_status: one that is running is already up at its url. Start, restart "
             "and stop them with server_start / server_restart / server_stop, never with Bash: a second dev server takes another "
             "port and QODE's preview does not show it, and Bash waits for a command that never ends. server_log has their "
-            "output (build errors, stack traces).");
+            "output (build errors, stack traces). When the user wants to see or try the app and its server is stopped, offer "
+            "to start it.\n"
+            "- In a web app, web_project_info is the overview (framework, versions, scripts, whether node_modules is installed, "
+            "dev server, web language servers, preview) with next steps; read it when you start on the app. server_restart "
+            "with clean=true is a hard restart: it deletes the framework's dev cache (.next, node_modules/.vite ...) while the "
+            "server is stopped, for stale pages and errors that outlive their fix.");
     if (m_groups.contains(QLatin1String("preview")))
         text += QStringLiteral(
             "\n- QODE shows the dev server's page in its web preview. preview_status says whether it is shown and what it shows; "

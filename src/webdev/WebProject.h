@@ -25,5 +25,8 @@ struct WebProject
     int fixedPort(const QString &script) const { return scriptPorts.value(script); }
     // `bun dev`, `npm run dev`, `pnpm dev`, ...; a non-zero port adds the port flag.
     QString command(const QString &manager, const QString &script, int port) const;
+    // The framework's dev caches that exist in `dir` (relative: ".next", "node_modules/.vite" ...): what a hard restart
+    // clears, for stale pages and build errors that outlive their fix. Build output meant for deployment is not listed.
+    QStringList cacheDirs(const QString &dir) const;
     static QStringList managers() { return {QStringLiteral("npm"), QStringLiteral("pnpm"), QStringLiteral("yarn"), QStringLiteral("bun")}; }
 };

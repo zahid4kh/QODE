@@ -318,5 +318,6 @@
         <file>claude-code/skills/dev-server/SKILL.md</file>
         <file>claude-code/skills/expo-web/SKILL.md</file>
         <file>claude-code/skills/fix-problems/SKILL.md</file>
+        <file>claude-code/skills/web-app/SKILL.md</file>
     </qresource>
 </RCC>

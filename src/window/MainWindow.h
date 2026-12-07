@@ -722,7 +722,13 @@ private:
     static const IdeServer *ideFindServer(const QVector<IdeServer> &servers, const QString &id, QString *err);
     static QJsonObject ideServerInfo(const IdeServer &s);
     QJsonObject ideServerStatus(const QString &id);
-    QJsonObject ideServerControl(const QString &id, const QString &what);
+    // `clean` (web server only): stop it, delete the framework's dev caches (WebProject::cacheDirs), start it again.
+    QJsonObject ideServerControl(const QString &id, const QString &what, bool clean = false);
+    // The web app at a glance (MainWindowIdeWeb.cpp): package.json, framework and versions, installed or not, config
+    // files, dev server, web language servers, preview, and what to do next.
+    QJsonObject ideWebProject();
+    // A language server's stderr / QODE's notes about it (`server` id, or the servers of the file `path`).
+    QJsonObject ideLspLog(const QString &server, const QString &path, int lines, const QString &grep);
     QJsonObject ideServerLog(const QString &id, int lines, const QString &grep);
     // The chat's preview tools (MainWindowIdePreview.cpp): the preview shown with its page loaded, or nullptr + `err`.
     WebPreview *idePreview(const QString &server, QString *err);

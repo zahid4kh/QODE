@@ -17,6 +17,8 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QImageReader>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -460,10 +462,31 @@ public:
             delete v.data();
     }
     std::function<void(const WebPreview::ConsoleEntry &)> onConsole;
+    std::function<void(const WebPreview::NetworkEntry &)> onNetwork;
 
 protected:
     void javaScriptConsoleMessage(JavaScriptConsoleMessageLevel level, const QString &message, int line, const QString &source) override
     {
+        // A request reported by resources/preview/network.js: not a console message.
+        static const QString mark = QChar(0x2063) + QStringLiteral("qode-net ");
+        if (message.startsWith(mark)) {
+            const QJsonObject o = QJsonDocument::fromJson(QStringView(message).mid(mark.size()).toUtf8()).object();
+            WebPreview::NetworkEntry n;
+            n.kind = o.value("k").toString();
+            n.method = o.value("m").toString();
+            n.url = o.value("u").toString();
+            n.page = o.value("p").toString();
+            n.status = o.value("s").toInt();
+            n.ms = o.value("ms").toInt();
+            n.error = o.value("e").toString();
+            n.body = o.value("b").toString();
+            n.initiator = o.value("t").toString();
+            n.slow = o.value("slow").toBool();
+            n.aborted = o.value("a").toBool();
+            if (onNetwork && !n.url.isEmpty())
+                onNetwork(n);
+            return;
+        }
         if (onConsole)
             onConsole({level == ErrorMessageLevel ? 2 : level == WarningMessageLevel ? 1 : 0, message, source, line});
     }
@@ -1074,6 +1097,20 @@ void WebPreview::ensureView()
                 showError(Notice::Hydration);
         }
     };
+    m_page->onNetwork = [this](const NetworkEntry &e) { addNetwork(e); };
+    {
+        // The page's requests (resources/preview/network.js), from before its own scripts run.
+        QFile f(QStringLiteral(":/preview/network.js"));
+        if (f.open(QIODevice::ReadOnly)) {
+            QWebEngineScript script;
+            script.setName(QStringLiteral("qode-network"));
+            script.setSourceCode(QString::fromUtf8(f.readAll()));
+            script.setInjectionPoint(QWebEngineScript::DocumentCreation);
+            script.setWorldId(QWebEngineScript::MainWorld);
+            script.setRunsOnSubFrames(false);
+            m_page->scripts().insert(script);
+        }
+    }
     m_view = new QWebEngineView(m_viewport);
     m_view->setPage(m_page);
     m_overlayPoll->start();
@@ -1087,6 +1124,7 @@ void WebPreview::ensureView()
     });
     connect(m_view, &QWebEngineView::loadStarted, this, [this] {
         m_loading = true;
+        m_networkAtLoad = m_networkSerial;
         m_console.clear();
         m_consoleView->clear();
         m_errors = m_warnings = 0;
@@ -1609,6 +1647,25 @@ void WebPreview::addConsole(const ConsoleEntry &entry)
                                        where.isEmpty() ? QString()
                                                        : QStringLiteral(" <span style=\"color:%1\">— %2</span>").arg(t.textMuted.name(), where.toHtmlEscaped())));
     updateConsoleButton();
+}
+
+void WebPreview::addNetwork(const NetworkEntry &entry)
+{
+    NetworkEntry e = entry;
+    e.serial = ++m_networkSerial;
+    m_network.append(e);
+    if (m_network.size() > 400)
+        m_network.removeFirst();
+    if (!e.failed())
+        return;
+    // Chromium's own "Failed to load resource" line never reaches the page's console messages: say it in the strip.
+    const QUrl url(e.url);
+    const bool local = isLocalHost(url.host());
+    const QString where = local ? url.path() + (url.hasQuery() ? QLatin1Char('?') + url.query() : QString()) : e.url;
+    QString message = QStringLiteral("%1 %2 → %3").arg(e.method, where, e.status ? QString::number(e.status) : tr("failed (%1)").arg(e.error));
+    if (!e.body.isEmpty())
+        message += QStringLiteral(": ") + e.body.simplified().left(200);
+    addConsole({e.status >= 500 || e.status == 0 ? 2 : 1, message, QString(), 0});
 }
 
 void WebPreview::updateConsoleButton()

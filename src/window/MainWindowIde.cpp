@@ -306,6 +306,16 @@ QJsonObject MainWindow::ideSummary()
             const int errors = p.value("console").toObject().value("errors").toInt();
             if (errors > 0)
                 line += QStringLiteral(", %1 console error%2").arg(errors).arg(errors == 1 ? "" : "s");
+            // A failed request is what "the button does nothing" usually means.
+            const QJsonArray failed = p.value("failed_requests").toArray();
+            if (!failed.isEmpty()) {
+                QString first = failed.first().toString();
+                const int body = int(first.indexOf(QLatin1String("): ")));
+                if (body > 0)
+                    first.truncate(body + 1); // without the answer's body
+                line += QStringLiteral(", failed request%1: %2 (preview_network)")
+                            .arg(failed.size() == 1 && !p.contains("failed_requests_more") ? "" : "s", first.left(160));
+            }
         }
         lines << line;
     }

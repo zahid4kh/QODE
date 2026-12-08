@@ -5,6 +5,7 @@
 
 #include <QDateTime>
 #include <QFile>
+#include <QJsonArray>
 
 namespace agent {
 
@@ -42,6 +43,15 @@ ToolResult AgentTools::previewTool(const QString &action, const QJsonObject &a)
         for (auto it = labels.begin(); it != labels.end(); ++it)
             m_refLabels.insert(it.key(), it.value().toString());
     }
+    // Failed answers' bodies can echo tokens or keys back.
+    for (const char *key : {"requests", "failed_requests"}) {
+        if (!r.contains(QLatin1String(key)))
+            continue;
+        QJsonArray lines = r.value(QLatin1String(key)).toArray();
+        for (int i = 0; i < lines.size(); ++i)
+            lines[i] = maskSecrets(lines.at(i).toString());
+        r.insert(QLatin1String(key), lines);
+    }
     QString summary = r.take("summary").toString();
     if (summary.isEmpty()) {
         summary = r.value("picture").toString(r.value("viewport").toString());
@@ -75,13 +85,18 @@ void AgentTools::registerPreviewTools()
                                       "of guessing a CSS selector. Refs last until the page reloads or navigates. Screenshots are for how it looks.\n"
                                       "- preview_click, preview_type and preview_eval act in the page (the user approves them): use them to try what "
                                       "you built (fill a form, open a menu, check a value), then look again.\n"
+                                      "- Failed requests: every preview answer lists the page's failed requests (failed_requests: method, path, "
+                                      "status, the start of the error body), and a click or typing answer lists the requests it started "
+                                      "(requests). When a button \"does nothing\", look there first: a 500 from an API route means the bug is "
+                                      "on the server (server_log has its stack trace). preview_network lists failed and slow requests in full.\n"
                                       "- The preview needs the server running (server_start). preview_status says whether the preview is "
                                       "shown and what it shows without a picture; show_panel web_preview opens it."));
 
     Spec status{"preview_status", "Whether the web preview is shown, which app (server id) it follows and that server's state, and, when a "
                                   "page is up, its url, title, device, viewport and console error count, the route and file that serve the page (route), and the "
                                   "error the page shows (page_error: the dev server's error overlay such as a Next.js Build Error or Vite's, a "
-                                  "hydration mismatch, or a crash that left it blank). Changes nothing and returns no picture.",
+                                  "hydration mismatch, or a crash that left it blank) and its failed requests (failed_requests). Changes nothing "
+                                  "and returns no picture.",
                 makeSchema({}), Risk::ReadOnly, [this](const QJsonObject &a) { return previewTool(QStringLiteral("preview_status"), a); },
                 [](const QJsonObject &) { return QStringLiteral("Check the preview"); }, {}};
     status.group = QStringLiteral("preview");
@@ -123,6 +138,21 @@ void AgentTools::registerPreviewTools()
                  [](const QJsonObject &) { return QStringLiteral("Read the page's console"); }, {}};
     console.group = QStringLiteral("preview");
     add(console);
+
+    Spec network{"preview_network", "The page's requests that failed (4xx / 5xx, no answer) or were slow (over 1 s): method, path, status, "
+                                    "time, the page that made them and the start of a failed answer's body. fetch and XMLHttpRequest calls, "
+                                    "images, scripts, styles and fonts that did not load, and the page itself. Kept across page loads (the "
+                                    "last 400); by default only what earlier calls did not return.",
+                 withEnum(makeSchema({{"filter", "string", "problems (failed and slow, default) or all (every fetch / XHR call and problem, "
+                                                           "without the dev server's own hot-reload traffic).", false},
+                                      {"url_contains", "string", "Only requests whose url contains this, e.g. /api/.", false},
+                                      {"include_read", "boolean", "Also what earlier calls returned. Default false.", false},
+                                      {"server", "string", kServerHelp, false}}),
+                          "filter", {"problems", "all"}),
+                 Risk::ReadOnly, [this](const QJsonObject &a) { return previewTool(QStringLiteral("preview_network"), a); },
+                 [](const QJsonObject &) { return QStringLiteral("Read the page's requests"); }, {}};
+    network.group = QStringLiteral("preview");
+    add(network);
 
     Spec viewport{"preview_set_viewport", "Lay the page out for a device, like the preview's buttons: phone (iPhone 15 393x852, or Android Pixel 9 Pro "
                                           "412x915), tablet (820x1180), desktop (1440 wide; screenshots 1440x900), fit (the panel's size). The user sees the change.",

@@ -50,6 +50,20 @@ public:
         int line = 0;
         int serial = 0; // counts up across page loads (the chat's preview_console reads what is new)
     };
+    // A request the page made (fetch / XMLHttpRequest, every one) or a resource that failed or was slow.
+    struct NetworkEntry
+    {
+        QString kind;   // fetch, xhr, resource, document
+        QString method, url, page; // page: the path that was open when it started
+        int status = 0; // 0: no answer (network error, blocked, aborted)
+        int ms = 0;
+        QString error;  // "network error", "aborted", "failed to load"
+        QString body;   // the start of a failed answer's body
+        QString initiator; // a resource's element or type: img, script, css, font
+        bool slow = false, aborted = false;
+        int serial = 0;
+        bool failed() const { return status >= 400 || (status == 0 && !aborted); }
+    };
     enum class Device { Fit, Phone, Tablet, Desktop };
     struct PageError
     {
@@ -89,6 +103,9 @@ public:
     int loadsFinished() const { return m_loadsFinished; }
     QString pageTitle() const;
     int consoleSerial() const { return m_consoleSerial; } // the serial of the newest entry
+    const QVector<NetworkEntry> &network() const { return m_network; } // the last 400, across page loads
+    int networkSerial() const { return m_networkSerial; }
+    int networkAtLoad() const { return m_networkAtLoad; } // networkSerial when the open page started loading
     // Device mode as the header's buttons set it; an Expo app is shown on a phone only.
     void setDeviceMode(Device d, bool landscape, bool android);
     Device device() const { return m_device; }
@@ -152,6 +169,7 @@ private:
     void applyDeviceStyle();
     void updateNav();
     void addConsole(const ConsoleEntry &e);
+    void addNetwork(const NetworkEntry &e);
     void updateConsoleButton();
     void openDevTools();
     void restyle();
@@ -170,6 +188,9 @@ private:
     bool m_android = false;   // phone mockup: Pixel instead of iPhone
     QVector<ConsoleEntry> m_console;
     int m_consoleSerial = 0;
+    QVector<NetworkEntry> m_network;
+    int m_networkSerial = 0;
+    int m_networkAtLoad = 0;
     bool m_loading = false;
     int m_loadsFinished = 0;
     int m_errors = 0, m_warnings = 0;

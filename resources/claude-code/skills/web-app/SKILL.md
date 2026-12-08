@@ -27,7 +27,7 @@ Call `mcp__qode__web_project_info`. It answers with the framework, the versions 
 Look on both sides before changing code:
 
 - **Server side**: `mcp__qode__server_log` (`grep: "error|warn"`): build and compile errors, errors in server components, API routes and server actions, a port already in use.
-- **Browser side**: `mcp__qode__preview_console`: hydration mismatches, client component errors, failed fetches, missing modules in the browser bundle.
+- **Browser side**: `mcp__qode__preview_console`: hydration mismatches, client component errors, missing modules in the browser bundle. `mcp__qode__preview_network`: requests that failed (an API route answering 500, a 404 image) or were slow, with the page that made them.
 - **Editor side**: `mcp__qode__get_problems` / `get_diagnostics`. When they look empty or wrong for a file that clearly has errors (or the user says completion stopped working), `mcp__qode__check_language_servers` and `mcp__qode__language_server_log` (`server: "typescript"`, or `path`) show whether the server is running, still loading the project, or crashing, and why.
 
 **Hard restart.** When the page keeps showing an error you have already fixed, shows an old version, or a build error survives a plain restart, the framework's dev cache is stale or corrupt. Tell the user, then `mcp__qode__server_restart` with `clean: true`: QODE stops the server, deletes the dev cache (`.next`, `node_modules/.vite`, `.svelte-kit` ...; `web_project_info` lists which exist) and starts it again. Never delete those folders with Bash while the server runs.

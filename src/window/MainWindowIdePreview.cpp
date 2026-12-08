@@ -71,6 +71,44 @@ QString jsString(const QString &s)
     return QString::fromUtf8(a.mid(1, a.size() - 2));
 }
 
+// "POST /api/subscribe → 500 (120 ms, from /signup): {"error":"..."}": one request in a line. Paths on the dev server
+// lose their origin.
+QString requestLine(const WebPreview::NetworkEntry &e, bool withPage = true)
+{
+    const QUrl url(e.url);
+    const bool local = url.host() == QLatin1String("localhost") || url.host() == QLatin1String("127.0.0.1");
+    QString where = local ? url.path() + (url.hasQuery() ? QLatin1Char('?') + url.query() : QString()) : e.url;
+    if (where.size() > 160)
+        where = where.left(159) + QChar(0x2026);
+    QString result = e.status ? QString::number(e.status) : QStringLiteral("failed: %1").arg(e.error.isEmpty() ? QStringLiteral("no answer") : e.error);
+    QStringList extra{QStringLiteral("%1 ms").arg(e.ms)};
+    if (e.kind == QLatin1String("resource") && !e.initiator.isEmpty())
+        extra << e.initiator;
+    if (e.kind == QLatin1String("document"))
+        extra << QStringLiteral("the page itself");
+    if (e.slow || e.ms >= 1000)
+        extra << QStringLiteral("slow");
+    if (withPage && !e.page.isEmpty())
+        extra << QStringLiteral("from %1").arg(e.page);
+    QString line = QStringLiteral("%1 %2 → %3 (%4)").arg(e.method, where, result, extra.join(QStringLiteral(", ")));
+    if (!e.body.isEmpty())
+        line += QStringLiteral(": ") + e.body.simplified().left(300);
+    return line;
+}
+
+// The dev tools' own traffic (hot reload, overlays, RSC prefetches that worked) says nothing about the app.
+bool toolingRequest(const WebPreview::NetworkEntry &e)
+{
+    if (e.failed())
+        return false;
+    static const QStringList parts{"/__nextjs", "/_next/webpack-hmr", "/_next/static/", "/@vite/", "/@fs/", "/@id/", "/__vite", "/node_modules/.vite/",
+                                   "_rsc=", "/__webpack_hmr", "/hot-update.", "/_expo/", "/symbolicate", "/__open-in-editor"};
+    for (const QString &p : parts)
+        if (e.url.contains(p))
+            return true;
+    return false;
+}
+
 // "app.js:7" from a console entry's source URL.
 QString place(const WebPreview::ConsoleEntry &e)
 {
@@ -156,6 +194,20 @@ QJsonObject MainWindow::idePreviewState(WebPreview *p) const
     }
     if (!firstErrors.isEmpty())
         o.insert("errors", firstErrors);
+    // Requests of this page that failed: an API route answering 500 is invisible on the page itself.
+    QJsonArray failed;
+    int failedCount = 0;
+    for (const WebPreview::NetworkEntry &e : p->network())
+        if (e.serial > p->networkAtLoad() && e.failed()) {
+            ++failedCount;
+            if (failed.size() < 3)
+                failed.append(requestLine(e, false));
+        }
+    if (failedCount) {
+        o.insert("failed_requests", failed);
+        if (failedCount > failed.size())
+            o.insert("failed_requests_more", QStringLiteral("%1 in all; preview_network lists them").arg(failedCount));
+    }
     return o;
 }
 
@@ -246,6 +298,47 @@ QJsonObject MainWindow::idePreviewAction(const QString &action, const QJsonObjec
         if (entries.isEmpty())
             o.insert("note", all ? QStringLiteral("nothing at this level since the page loaded")
                                  : QStringLiteral("nothing new at this level since the last preview_console (include_read shows everything since the page loaded)"));
+        return o;
+    }
+
+    if (action == QLatin1String("preview_network")) {
+        const QString filter = args.value("filter").toString(QStringLiteral("problems"));
+        const bool all = filter == QLatin1String("all");
+        const bool includeRead = args.value("include_read").toBool();
+        const QString contains = args.value("url_contains").toString();
+        QJsonArray lines;
+        int skipped = 0, failedCount = 0, slowCount = 0, total = 0;
+        for (const WebPreview::NetworkEntry &e : p->network()) {
+            if (!includeRead && e.serial <= m_previewNetworkRead)
+                continue;
+            if (!contains.isEmpty() && !e.url.contains(contains, Qt::CaseInsensitive))
+                continue;
+            const bool problem = e.failed() || e.slow || e.ms >= 1000;
+            if (all ? toolingRequest(e) : !problem)
+                continue;
+            ++total;
+            failedCount += e.failed();
+            slowCount += !e.failed() && (e.slow || e.ms >= 1000);
+            if (lines.size() >= 60) {
+                ++skipped;
+                continue;
+            }
+            lines.append(requestLine(e));
+        }
+        m_previewNetworkRead = p->networkSerial();
+        QJsonObject o = idePreviewState(p);
+        o.remove("failed_requests");
+        o.remove("failed_requests_more");
+        o.insert("requests", lines);
+        if (skipped)
+            o.insert("more", skipped);
+        if (lines.isEmpty())
+            o.insert("note", includeRead ? QStringLiteral("nothing recorded") : QStringLiteral("nothing new since the last preview_network (include_read shows the last 400 requests)"));
+        o.insert("note_on_scope", QStringLiteral("fetch / XMLHttpRequest calls of the page (all of them with filter=all), resources that failed or took over 1 s, "
+                                                 "and the page itself when it answered with an error status; server-side calls (server components, "
+                                                 "API routes calling other services) are in server_log"));
+        o.insert("summary", all ? QStringLiteral("%1 requests").arg(total)
+                                : QStringLiteral("%1 failed, %2 slow").arg(failedCount).arg(slowCount));
         return o;
     }
 
@@ -364,6 +457,7 @@ QJsonObject MainWindow::idePreviewAction(const QString &action, const QJsonObjec
                                         QLatin1String(args.value("append").toBool() ? "false" : "true"), QLatin1String(args.value("submit").toBool() ? "true" : "false"),
                                         jsString(ref));
         const int loads = p->loadsFinished();
+        const int netBefore = p->networkSerial();
         bool timedOut = false;
         const QJsonObject r = QJsonDocument::fromJson(p->evaluate(script, 5000, false, &timedOut).toString().toUtf8()).object();
         if (timedOut)
@@ -379,7 +473,17 @@ QJsonObject MainWindow::idePreviewAction(const QString &action, const QJsonObjec
         pause(600); // handlers, transitions, a navigation starting
         if (p->isLoading() || p->loadsFinished() > loads)
             waitFor([p] { return !p->isLoading(); }, 15000);
+        // What the action asked of the server: wait until the page's fetch / XHR calls have answered (5 s at most).
+        const bool settled = waitFor([p] { return p->evaluate(QStringLiteral("window.__qodeNetPending||0"), 1000, true).toInt() == 0; }, 5000);
         QJsonObject o = idePreviewState(p);
+        QJsonArray requests;
+        for (const WebPreview::NetworkEntry &e : p->network())
+            if (e.serial > netBefore && !toolingRequest(e) && requests.size() < 10)
+                requests.append(requestLine(e, false));
+        if (!requests.isEmpty())
+            o.insert("requests", requests);
+        if (!settled)
+            o.insert("requests_pending", QStringLiteral("requests were still running after 5 s; preview_network shows them once they answer"));
         o.insert(click ? "clicked" : "typed_into", r.value("what").toString());
         if (!click)
             o.insert("value_now", r.value("value").toString());

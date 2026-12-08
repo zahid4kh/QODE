@@ -144,7 +144,7 @@ void AgentTools::registerServerTools()
                                       "- When the user wants to see or try the app and its server is stopped, offer to start it (or start it when "
                                       "they asked for something that needs it running); do not start servers unasked.\n"
                                       "- Web apps: web_project_info tells what the app is (framework, versions, scripts, config files), whether its "
-                                      "dependencies are installed, the dev server, the web language servers and the preview, with next steps. Read "
+                                      "dependencies are installed, env variables the code reads that are not set, the dev server, the web language servers and the preview, with next steps. Read "
                                       "it first when you start working on a web app. Without node_modules the server cannot start: offer the "
                                       "install (run_command) first.\n"
                                       "- Hard restart: when a web page shows an error that is already fixed in the code, a stale page or a build "
@@ -213,7 +213,9 @@ void AgentTools::registerServerTools()
     Spec info{"web_project_info", "The web app QODE runs (web projects only): framework, package.json name and scripts, the versions of the "
                                   "main packages as installed, package manager and lockfile, whether the dependencies are installed, config "
                                   "and .env file names, the routes (pages, API routes and generated files with the file of each, from the file-based "
-                                  "router or the routes declared in code), dev caches, the dev server's state and url, the web language servers, the preview, "
+                                  "router or the routes declared in code), the env variables the code reads that no .env file loaded in development sets "
+                                  "(env.missing, names and where they are read, never values) or that browser code cannot see without the public prefix, "
+                                  "dev caches, the dev server's state and url, the web language servers, the preview, "
                                   "and next_steps (what to offer the user). Changes nothing.",
               makeSchema({}), Risk::ReadOnly,
               [this](const QJsonObject &) { return ideTool(QStringLiteral("web_project"), {}, QStringLiteral("read")); },

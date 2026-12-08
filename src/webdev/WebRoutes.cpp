@@ -1232,4 +1232,9 @@ const WebRoute *match(const QList<WebRouteSet> &sets, const QString &urlPath, co
     return nullptr;
 }
 
+QString blankComments(const QString &text)
+{
+    return withoutComments(text);
+}
+
 } // namespace WebRoutes

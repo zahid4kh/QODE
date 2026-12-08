@@ -54,4 +54,7 @@ QString fill(const QString &path, const QHash<QString, QString> &values);
 // The route a URL path is served by: one written exactly like it first, else the first whose pattern matches (the
 // sets' order puts static segments before dynamic ones). nullptr when none does; `set` gets the route's set.
 const WebRoute *match(const QList<WebRouteSet> &sets, const QString &urlPath, const WebRouteSet **set = nullptr);
+// JavaScript / TypeScript source with its comments blanked out (newlines kept, strings left alone), so offsets and
+// lines stay right and "//" in a URL survives.
+QString blankComments(const QString &text);
 }

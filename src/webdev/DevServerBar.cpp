@@ -147,7 +147,7 @@ void DevServerBar::editEnv()
 {
     if (m_root.isEmpty())
         return;
-    EnvDialog dlg(workDir(), m_server && m_server->isActive(), window());
+    EnvDialog dlg(workDir(), m_server && m_server->isActive(), m_project.framework, window());
     connect(&dlg, &EnvDialog::openFileRequested, this, &DevServerBar::openFileRequested);
     connect(&dlg, &EnvDialog::saved, this, [this](bool restartServer) {
         if (restartServer)

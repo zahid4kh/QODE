@@ -13,6 +13,7 @@ Call `mcp__qode__web_project_info`. It answers with the framework, the versions 
 
 - **Dependencies not installed**: nothing runs yet. Offer to install (`<manager> install` with Bash in the app folder). If the user just created the project, QODE may already be installing in its terminal: check `mcp__qode__terminal_output` first instead of starting a second install.
 - **Server stopped**: when the user wants to see or try the app, offer to start it, or start it when the request needs it running (`mcp__qode__server_start`, the user approves). Do not start it for a question about the code.
+- **Env variables not set** (`env.missing`): the code reads them without a fallback and no .env file the dev server loads sets them, so the pages that need them fail here. Tell the user which ones and where they are read; they set them in QODE's .env editor (key button in the dev server bar, it lists them with Add). Never read or write .env files yourself and never invent values for keys. `env.undefined_in_browser` lists variables browser code reads without the public prefix (`NEXT_PUBLIC_`, `VITE_`): undefined there even when set.
 - **Language servers not installed**: say what they add (type errors in the editor and in `get_diagnostics`, completion, auto-imports, Tailwind class help) and offer to set them up. After a yes, `mcp__qode__install_language_server` with `typescript` sets up all the web servers in one install.
 
 ## After a change

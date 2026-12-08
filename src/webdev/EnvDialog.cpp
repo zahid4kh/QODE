@@ -1,5 +1,6 @@
 #include "EnvDialog.h"
 #include "filesystem/FileManager.h"
+#include "webdev/EnvUsage.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -12,6 +13,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QTableWidget>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 
 namespace {
@@ -57,10 +59,10 @@ QString formatValue(const QString &v)
 
 } // namespace
 
-EnvDialog::EnvDialog(const QString &dir, bool serverActive, QWidget *parent) : QDialog(parent), m_dir(dir)
+EnvDialog::EnvDialog(const QString &dir, bool serverActive, const QString &framework, QWidget *parent) : QDialog(parent), m_dir(dir)
 {
     setWindowTitle(tr("Environment Variables"));
-    resize(620, 460);
+    resize(660, 560);
     auto *layout = new QVBoxLayout(this);
 
     auto *top = new QHBoxLayout;
@@ -103,6 +105,41 @@ EnvDialog::EnvDialog(const QString &dir, bool serverActive, QWidget *parent) : Q
     rows->addWidget(remove);
     rows->addStretch(1);
     layout->addLayout(rows);
+
+    // Read in the code, set nowhere the dev server looks.
+    m_missingBox = new QWidget(this);
+    auto *missingLayout = new QVBoxLayout(m_missingBox);
+    missingLayout->setContentsMargins(0, 6, 0, 0);
+    m_missingNote = new QLabel(m_missingBox);
+    m_missingNote->setWordWrap(true);
+    missingLayout->addWidget(m_missingNote);
+    m_missing = new QTreeWidget(m_missingBox);
+    m_missing->setHeaderLabels({tr("Name"), tr("Read in")});
+    m_missing->setRootIsDecorated(false);
+    m_missing->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    m_missing->setColumnWidth(0, 220);
+    m_missing->setMinimumHeight(110);
+    m_missing->setMaximumHeight(180);
+    missingLayout->addWidget(m_missing);
+    auto *missingButtons = new QHBoxLayout;
+    auto *addMissing = new QPushButton(tr("Add"), m_missingBox);
+    addMissing->setToolTip(tr("Add the chosen variables to the table with an empty value"));
+    auto *addAll = new QPushButton(tr("Add All"), m_missingBox);
+    missingButtons->addWidget(addMissing);
+    missingButtons->addWidget(addAll);
+    missingButtons->addStretch(1);
+    missingLayout->addLayout(missingButtons);
+    layout->addWidget(m_missingBox);
+    connect(addMissing, &QPushButton::clicked, this, [this] { this->addMissing(false); });
+    connect(addAll, &QPushButton::clicked, this, [this] { this->addMissing(true); });
+    connect(m_missing, &QTreeWidget::itemDoubleClicked, this, [this] { this->addMissing(false); });
+    connect(m_missing, &QTreeWidget::itemSelectionChanged, this, [this, addMissing] {
+        bool any = false;
+        for (QTreeWidgetItem *item : m_missing->selectedItems())
+            any = any || item->data(0, Qt::UserRole).toBool();
+        addMissing->setEnabled(any);
+    });
+    addMissing->setEnabled(false);
 
     m_restart = new QCheckBox(tr("Restart the dev server after saving"), this);
     m_restart->setChecked(true);
@@ -155,6 +192,78 @@ EnvDialog::EnvDialog(const QString &dir, bool serverActive, QWidget *parent) : Q
     });
     connect(close, &QPushButton::clicked, this, &QDialog::reject);
     loadFile(currentName());
+    fillMissing(framework);
+}
+
+void EnvDialog::fillMissing(const QString &framework)
+{
+    const EnvReport report = EnvUsage::scan(m_dir, framework);
+    auto places = [](const EnvReport::Var &v) {
+        QStringList out;
+        for (const EnvReport::Place &p : v.places)
+            out << QStringLiteral("%1:%2").arg(p.file).arg(p.line);
+        QString text = out.join(QStringLiteral(", "));
+        if (v.uses > v.places.size())
+            text += tr(" and %1 more").arg(v.uses - v.places.size());
+        return text;
+    };
+    for (const EnvReport::Var &v : report.missing) {
+        QString where = places(v);
+        if (v.optional)
+            where = tr("has a fallback: %1").arg(where);
+        if (!v.listedIn.isEmpty())
+            where += tr(" (listed in %1)").arg(v.listedIn.join(QStringLiteral(", ")));
+        auto *item = new QTreeWidgetItem(m_missing, {v.name, where});
+        item->setData(0, Qt::UserRole, true); // can be added
+        item->setToolTip(1, where);
+    }
+    for (const EnvReport::Var &v : report.notExposed) {
+        auto *item = new QTreeWidgetItem(m_missing, {v.name, tr("Undefined in the browser: %1").arg(v.why)});
+        item->setToolTip(1, tr("%1\nRename it with the public prefix, or read it in server code.").arg(v.why));
+    }
+    m_missingBox->setVisible(m_missing->topLevelItemCount() > 0);
+    updateMissingNote();
+}
+
+void EnvDialog::updateMissingNote()
+{
+    int addable = 0, other = 0;
+    for (int i = 0; i < m_missing->topLevelItemCount(); ++i)
+        (m_missing->topLevelItem(i)->data(0, Qt::UserRole).toBool() ? addable : other)++;
+    QStringList parts;
+    if (addable)
+        parts << (addable == 1 ? tr("1 variable the code reads is not set in any .env file the dev server loads (%1).")
+                               : tr("%1 variables the code reads are not set in any .env file the dev server loads (%2).").arg(addable))
+                     .arg(EnvUsage::devFileNames().join(QStringLiteral(", ")));
+    if (other)
+        parts << (other == 1 ? tr("1 variable is read in browser code without the prefix the framework needs there, so it is undefined there.")
+                             : tr("%1 variables are read in browser code without the prefix the framework needs there, so they are undefined there.").arg(other));
+    if (addable && !EnvUsage::devFileNames().contains(m_loaded))
+        parts << tr("%1 is not loaded in development: add them to .env.local instead.").arg(m_loaded);
+    m_missingNote->setText(parts.join(QLatin1Char(' ')));
+    m_missingBox->setVisible(addable + other > 0);
+}
+
+void EnvDialog::addMissing(bool all)
+{
+    QList<QTreeWidgetItem *> items;
+    for (int i = 0; i < m_missing->topLevelItemCount(); ++i) {
+        QTreeWidgetItem *item = m_missing->topLevelItem(i);
+        if (item->data(0, Qt::UserRole).toBool() && (all || item->isSelected()))
+            items << item;
+    }
+    if (items.isEmpty())
+        return;
+    for (QTreeWidgetItem *item : std::as_const(items)) {
+        addRow(item->text(0), QString());
+        delete item;
+    }
+    m_dirty = true;
+    // The first new row's value is what to type next.
+    const int first = m_table->rowCount() - int(items.size());
+    m_table->setCurrentCell(first, 1);
+    m_table->editItem(m_table->item(first, 1));
+    updateMissingNote();
 }
 
 QString EnvDialog::currentName() const
@@ -212,6 +321,8 @@ void EnvDialog::loadFile(const QString &name)
         addRow(e.key, e.value);
     m_loading = false;
     m_dirty = false;
+    if (m_missing)
+        updateMissingNote();
     m_note->setText(QFile::exists(pathOf(name))
                         ? tr("%1 in %2. Comments and untouched lines are kept as they are.").arg(name, QDir::toNativeSeparators(m_dir))
                         : tr("%1 does not exist yet; it is created when you save.").arg(name));

@@ -8,6 +8,7 @@
 #include "project/ProjectManager.h"
 #include "webdev/DevServer.h"
 #include "webdev/DevServerBar.h"
+#include "webdev/EnvUsage.h"
 #include "webdev/WebProject.h"
 #include "webdev/WebRoutes.h"
 
@@ -111,6 +112,42 @@ QJsonObject MainWindow::ideWebProject()
     QStringList envFiles = QDir(dir).entryList({QStringLiteral(".env*")}, QDir::Files | QDir::Hidden);
     if (!envFiles.isEmpty())
         o.insert("env_files", QJsonArray::fromStringList(envFiles));
+    // The variables the code reads that nothing sets in development (names only, never values).
+    const EnvReport env = EnvUsage::scan(dir, web.framework);
+    auto envVar = [](const EnvReport::Var &v) {
+        QStringList at;
+        for (const EnvReport::Place &p : v.places)
+            at << QStringLiteral("%1:%2").arg(p.file).arg(p.line);
+        QJsonObject j{{"name", v.name}, {"read_at", QJsonArray::fromStringList(at)}};
+        if (v.uses > v.places.size())
+            j.insert("more_uses", int(v.uses - v.places.size()));
+        if (v.optional)
+            j.insert("has_fallback", true);
+        if (!v.listedIn.isEmpty())
+            j.insert("listed_in", QJsonArray::fromStringList(v.listedIn));
+        if (!v.why.isEmpty())
+            j.insert("why", v.why);
+        return j;
+    };
+    QJsonArray missingEnv, unexposedEnv;
+    QStringList required;
+    for (const EnvReport::Var &v : env.missing) {
+        missingEnv.append(envVar(v));
+        if (!v.optional)
+            required << v.name;
+    }
+    for (const EnvReport::Var &v : env.notExposed)
+        unexposedEnv.append(envVar(v));
+    if (env.names > 0) {
+        QJsonObject e{{"names_read_in_code", env.names}, {"files_loaded_in_dev", QJsonArray::fromStringList(env.devFiles)}};
+        if (!missingEnv.isEmpty())
+            e.insert("missing", missingEnv);
+        if (!unexposedEnv.isEmpty())
+            e.insert("undefined_in_browser", unexposedEnv);
+        if (env.truncated)
+            e.insert("note", QStringLiteral("stopped after %1 source files").arg(env.filesScanned));
+        o.insert("env", e);
+    }
     // The routes, as the preview's route list shows them.
     QJsonArray routes;
     int routeCount = 0;
@@ -194,11 +231,18 @@ QJsonObject MainWindow::ideWebProject()
         next.append(QStringLiteral("The dev server is stopped. When the user wants to see or try the app, offer to start it (server_start); do not start it unasked."));
     else if (state == QLatin1String("running"))
         next.append(QStringLiteral("The dev server is running at %1 with hot reload: saved edits show up by themselves. Look at the page with preview_screenshot.").arg(server.value("url").toString()));
+    if (!required.isEmpty())
+        next.append(QStringLiteral("The code reads %1 without a fallback, and no .env file loaded in development (%2) sets %3: a page or API route that needs %4 fails or behaves differently here. Tell the user which are missing and where they are read (env.missing); they can set them in QODE's .env editor (key button in the dev server bar), which lists them with Add. Do not invent values for keys or secrets. Restart the server after .env changes.")
+                        .arg(required.join(QStringLiteral(", ")), EnvUsage::devFileNames().join(QStringLiteral(", ")),
+                             required.size() == 1 ? QStringLiteral("it") : QStringLiteral("them"), required.size() == 1 ? QStringLiteral("it") : QStringLiteral("one")));
+    if (!unexposedEnv.isEmpty())
+        next.append(QStringLiteral("Browser code reads env variables the framework does not pass to it (env.undefined_in_browser): they are undefined there even when set. Rename them with the public prefix (and in .env), or read them in server code."));
     if (!missing.isEmpty())
         next.append(QStringLiteral("Not installed: %1 language server(s). Without them there is no type checking or completion in the editor and get_diagnostics reports nothing for these files. Offer to set them up (install_language_server typescript sets up all web servers at once).")
                         .arg(missing.join(QStringLiteral(", "))));
     o.insert("next_steps", next);
-    o.insert("summary", QStringLiteral("%1, server %2%3, %4 route(s)").arg(web.framework.isEmpty() ? QStringLiteral("web app") : web.framework, state.isEmpty() ? QStringLiteral("stopped") : state,
-                                                             installed ? QString() : QStringLiteral(", dependencies not installed")).arg(routeCount));
+    o.insert("summary", QStringLiteral("%1, server %2%3, %4 route(s)%5").arg(web.framework.isEmpty() ? QStringLiteral("web app") : web.framework, state.isEmpty() ? QStringLiteral("stopped") : state,
+                                                             installed ? QString() : QStringLiteral(", dependencies not installed")).arg(routeCount)
+                            .arg(missingEnv.isEmpty() ? QString() : QStringLiteral(", %1 env variable(s) not set").arg(missingEnv.size())));
     return o;
 }

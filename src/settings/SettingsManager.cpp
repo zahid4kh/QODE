@@ -827,6 +827,25 @@ void SettingsManager::setWebServer(const QJsonObject &config)
     saveProject();
 }
 
+QJsonObject SettingsManager::routeValues(const QString &target) const
+{
+    return m_data.value(QStringLiteral("routeValues")).toObject().value(target).toObject();
+}
+
+void SettingsManager::setRouteValues(const QString &target, const QJsonObject &values)
+{
+    QJsonObject all = m_data.value(QStringLiteral("routeValues")).toObject();
+    if (values.isEmpty())
+        all.remove(target);
+    else
+        all.insert(target, values);
+    if (all.isEmpty())
+        m_data.remove(QStringLiteral("routeValues"));
+    else
+        m_data.insert(QStringLiteral("routeValues"), all);
+    saveProject();
+}
+
 QJsonObject SettingsManager::springRequests() const
 {
     return m_data.value(QStringLiteral("springRequests")).toObject();

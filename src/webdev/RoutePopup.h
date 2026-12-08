@@ -35,6 +35,9 @@ public:
     void openRoute(const WebRoute &route);   // straight to the form for its parameters
     bool recentlyClosed() const;             // closed by the click that would open it again
     bool hasSelection() const;
+    // The last value typed for each parameter name, offered again in the form (kept per project by WebPreview).
+    void setValues(const QHash<QString, QString> &values) { m_values = values; }
+    QHash<QString, QString> values() const { return m_values; }
 
 signals:
     void routeChosen(const QString &urlPath);

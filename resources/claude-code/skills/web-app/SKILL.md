@@ -20,7 +20,8 @@ Call `mcp__qode__web_project_info`. It answers with the framework, the versions 
 
 1. `mcp__qode__get_diagnostics` for the files you changed: TypeScript and ESLint errors as the editor sees them, faster than a build.
 2. The dev server reloads by itself (Fast Refresh / HMR). Look at the page: `mcp__qode__preview_screenshot` (the check-ui skill has the details, including phone and desktop sizes).
-3. Restart (`mcp__qode__server_restart`) only for what hot reload does not pick up: the framework config (`next.config.ts`, `vite.config.ts`), `tsconfig.json` paths, `.env` files, newly installed packages, middleware / proxy files in some versions.
+3. After a refactor, a dependency upgrade or a change to shared code (layouts, providers, middleware, config), check every page at once: `mcp__qode__preview_check_routes` loads each page in the preview and answers with one table (HTTP status, time, error overlay, hydration errors, console errors, failed requests) and details for the pages with problems. Dynamic routes need values: pass `params` (`["slug=hello-world"]`) or `paths` (`["/blog/hello-world"]`) taken from the code or the data, never invented; QODE keeps them for the next check. `include` limits it to part of the app.
+4. Restart (`mcp__qode__server_restart`) only for what hot reload does not pick up: the framework config (`next.config.ts`, `vite.config.ts`), `tsconfig.json` paths, `.env` files, newly installed packages, middleware / proxy files in some versions.
 
 ## When something is wrong
 

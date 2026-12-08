@@ -32,7 +32,7 @@ const QStringList &QodeMcp::exposed()
         // group "servers"
         "server_status", "server_start", "server_restart", "server_stop", "server_log", "web_project_info",
         // group "preview"
-        "preview_status", "preview_screenshot", "preview_snapshot", "preview_console", "preview_network", "preview_set_viewport", "preview_navigate", "preview_click",
+        "preview_status", "preview_screenshot", "preview_snapshot", "preview_console", "preview_network", "preview_check_routes", "preview_set_viewport", "preview_navigate", "preview_click",
         "preview_type", "preview_eval",
         // group "jvm_debug"
         "debug_breakpoints", "debug_start", "debug_state", "debug_step", "debug_evaluate", "debug_stop",
@@ -243,7 +243,10 @@ QString QodeMcp::instructions() const
             "screenshot's tokens: use it to read content and find elements; its [ref=eN] go to preview_click / preview_type "
             "instead of a CSS selector. preview_click / preview_type / preview_eval try what you built. Preview answers list the "
             "page's failed requests (failed_requests), and a click's answer the requests it started: when a button does "
-            "nothing, a 500 there points at the server (server_log). preview_network lists failed and slow requests.");
+            "nothing, a 500 there points at the server (server_log). preview_network lists failed and slow requests. "
+            "preview_check_routes loads every page of the app and answers with one table (status, error overlay, hydration, "
+            "console errors, failed requests): run it after a refactor or a change to shared code before saying it works; "
+            "dynamic routes need params / paths with real values.");
     if (m_groups.contains(QLatin1String("jvm_debug")))
         text += QStringLiteral(
             "\n- QODE has a debugger for Java and Kotlin. To find out why code misbehaves at run time, debug it instead of adding "

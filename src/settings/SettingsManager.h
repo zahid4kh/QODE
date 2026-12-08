@@ -203,6 +203,10 @@ public:
     // Dev server of a web project: {manager, script, port, command}; missing keys mean automatic.
     QJsonObject webServer() const;
     void setWebServer(const QJsonObject &config);
+    // Values for the preview's dynamic routes, per preview target ("web", "expo:<folder>"): {"params": {name: value},
+    // "paths": {"/blog/[slug]": "/blog/hello"}}, from the route form and the chat's preview_check_routes.
+    QJsonObject routeValues(const QString &target) const;
+    void setRouteValues(const QString &target, const QJsonObject &values);
     // Spring Boot application of the project: {profiles, port, arguments, command}; missing keys mean automatic.
     QJsonObject springRequests() const; // HTTP client: history, saved requests, draft
     void setSpringRequests(const QJsonObject &state);

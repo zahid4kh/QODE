@@ -232,6 +232,7 @@ private:
     ToolResult serverLogTool(const QJsonObject &a);
     // The preview tools (AgentToolsPreview.cpp): one IDE action each; a screenshot's picture goes into `images`.
     ToolResult previewTool(const QString &action, const QJsonObject &a);
+    ToolResult checkRoutes(const QJsonObject &a); // preview_check_routes: a page at a time, so Stop works between them
     ToolResult httpRequestTool(const QJsonObject &a); // AgentToolsHttp.cpp
     // The debugger tools (AgentToolsDebug.cpp).
     ToolResult debugTool(const QString &action, const QJsonObject &a);

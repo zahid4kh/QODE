@@ -49,6 +49,7 @@ public:
         QString message, source;
         int line = 0;
         int serial = 0; // counts up across page loads (the chat's preview_console reads what is new)
+        bool request = false; // a failed request (addNetwork), not a message of the page
     };
     // A request the page made (fetch / XMLHttpRequest, every one) or a resource that failed or was slow.
     struct NetworkEntry
@@ -125,6 +126,9 @@ public:
     // The route the open page is served by (its pattern, and its file as an absolute path), from the target's routes
     // read at most every few seconds. False when the page is not the target's or no route matches.
     bool currentRoute(WebRoute *route, QString *file);
+    QList<WebRouteSet> targetRoutes() const; // the shown target's routes, read now; empty when it has no route list
+    QString targetDir() const;               // the folder those routes' files are relative to
+    QString hydrationError() const { return m_hydration; } // the first hydration error since the page loaded
     PageError pageError() const; // the framework's error overlay, a hydration mismatch or a crash; empty when none
     QString errorReport() const; // that error with the page's address and console errors
     void checkPageError() { pollOverlay(); } // look for the error overlay now instead of at the next poll
@@ -158,6 +162,7 @@ private:
     void navigate(const QString &text);
     void showRoutes();
     void openRoute(const QString &pattern);
+    void loadRouteValues();
     QString currentPath() const; // the open page's URL path when it is the target's server, else ""
     enum class Notice { None, Engine, Crash, Overlay, Hydration };
     void pollOverlay();

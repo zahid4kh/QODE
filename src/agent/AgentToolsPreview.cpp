@@ -4,6 +4,7 @@
 #include "AgentToolHelpers.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 
@@ -66,6 +67,141 @@ ToolResult AgentTools::previewTool(const QString &action, const QJsonObject &a)
     return out;
 }
 
+ToolResult AgentTools::checkRoutes(const QJsonObject &input)
+{
+    if (!m_hooks.ide)
+        return fail(QStringLiteral("the IDE cannot be controlled right now"));
+    // params as ["slug=hello", ...] (what the schema declares) or as an object, both handed on as an object.
+    QJsonObject a = input;
+    if (a.value("params").isArray()) {
+        QJsonObject params;
+        for (const QJsonValue &v : a.value("params").toArray()) {
+            const QString item = v.toString();
+            const int eq = int(item.indexOf(QLatin1Char('=')));
+            if (eq > 0)
+                params.insert(item.left(eq).trimmed(), item.mid(eq + 1).trimmed());
+        }
+        a.insert("params", params);
+    }
+    flushEdits(); // check what is in the editor, not an older file on disk
+    const QString server = a.value("server").toString();
+    QJsonObject plan = m_hooks.ide(QStringLiteral("preview_routes_plan"), a);
+    if (plan.contains("error"))
+        return fail(plan.value("error").toString());
+    const QJsonArray pages = plan.value("pages").toArray();
+    const QJsonArray skipped = plan.value("skipped").toArray();
+    if (pages.isEmpty())
+        return fail(skipped.isEmpty() ? QStringLiteral("no page route matches") // include filtered everything out
+                                      : QStringLiteral("every page needs values: %1. Pass params ([\"slug=hello\"]) or paths (/blog/hello)")
+                                            .arg(QVariant(skipped.toVariantList()).toStringList().join(QStringLiteral("; "))));
+    const int budgetMs = qBound(30, a.value("timeout_seconds").toInt(300), 480) * 1000; // a page takes up to 90 s more: under Claude Code's 600 s MCP timeout
+    QElapsedTimer clock;
+    clock.start();
+
+    // One row per page: status, time, the route (and the url it was opened at when they differ), and what went wrong.
+    QStringList table{QStringLiteral("status  time     page  →  result")};
+    QJsonArray problems;
+    QJsonObject keptPaths; // dynamic routes checked with a path: remembered for next time
+    int ok = 0, bad = 0, checked = 0;
+    QString stopped;
+    for (const QJsonValue &v : pages) {
+        if (m_cancelled) {
+            stopped = QStringLiteral("stopped by the user");
+            break;
+        }
+        if (clock.elapsed() > budgetMs) {
+            stopped = QStringLiteral("stopped at the time limit (timeout_seconds)");
+            break;
+        }
+        const QJsonObject pg = v.toObject();
+        QJsonObject args{{"url", pg.value("url")}};
+        if (!server.isEmpty())
+            args.insert("server", server);
+        const QJsonObject row = m_hooks.ide(QStringLiteral("preview_check_page"), args);
+        ++checked;
+        const QString route = pg.value("route").toString();
+        const QString url = pg.value("url").toString();
+        QString page = route.isEmpty() || route == url ? url : QStringLiteral("%1 (%2)").arg(route, url);
+        if (row.contains("error")) {
+            table << QStringLiteral("—       —        %1  →  not checked: %2").arg(page, row.value("error").toString());
+            ++bad;
+            continue;
+        }
+        if (!route.isEmpty() && route != url)
+            keptPaths.insert(route, url);
+        const int status = row.value("status").toInt();
+        QStringList what;
+        const QJsonObject pe = row.value("page_error").toObject();
+        if (!pe.isEmpty())
+            what << QStringLiteral("%1: %2").arg(pe.value("title").toString(), pe.value("message").toString().section(QLatin1Char('\n'), 0, 0).left(140));
+        if (row.contains("hydration"))
+            what << QStringLiteral("hydration: %1").arg(row.value("hydration").toString().left(120));
+        if (row.contains("console_error_count"))
+            what << plural(row.value("console_error_count").toInt(), "console error", "console errors");
+        if (row.contains("failed_request_count"))
+            what << plural(row.value("failed_request_count").toInt(), "failed request", "failed requests");
+        if (row.contains("load_note"))
+            what << row.value("load_note").toString();
+        const bool failed = status == 0 || status >= 400 || !what.isEmpty();
+        QString result = failed ? what.join(QStringLiteral("; ")) : QStringLiteral("ok");
+        if (status == 0)
+            result = QStringLiteral("no answer: %1").arg(row.value("status_note").toString()) + (what.isEmpty() ? QString() : QStringLiteral("; ") + what.join(QStringLiteral("; ")));
+        else if (status >= 400 && what.isEmpty())
+            result = QStringLiteral("HTTP %1").arg(status);
+        if (row.contains("redirect"))
+            result = QStringLiteral("redirects to %1").arg(row.value("redirect").toString()) + (failed && !what.isEmpty() ? QStringLiteral("; ") + result : QString());
+        else if (row.contains("ended_at"))
+            result += QStringLiteral(" (ended at %1)").arg(row.value("ended_at").toString());
+        table << QStringLiteral("%1  %2  %3  →  %4").arg(status ? QString::number(status) : QStringLiteral("—  "), QStringLiteral("%1 ms").arg(row.value("ms").toInt()).leftJustified(7), page, result);
+        if (failed) {
+            ++bad;
+            QJsonObject pr{{"url", url}};
+            if (!route.isEmpty())
+                pr.insert("route", route);
+            if (!pg.value("file").toString().isEmpty())
+                pr.insert("file", pg.value("file"));
+            pr.insert("status", status);
+            for (const char *key : {"page_error", "hydration", "console_errors", "failed_requests", "redirect", "ended_at", "status_note", "load_note"})
+                if (row.contains(QLatin1String(key)))
+                    pr.insert(QLatin1String(key), row.value(QLatin1String(key)));
+            if (pr.contains("failed_requests")) {
+                QJsonArray lines = pr.value("failed_requests").toArray();
+                for (int i = 0; i < lines.size(); ++i)
+                    lines[i] = maskSecrets(lines.at(i).toString());
+                pr.insert("failed_requests", lines);
+            }
+            problems.append(pr);
+        } else {
+            ++ok;
+        }
+    }
+    QJsonObject done{{"original", plan.value("original")}, {"params", a.value("params")}, {"paths", keptPaths}};
+    if (!server.isEmpty())
+        done.insert("server", server);
+    m_hooks.ide(QStringLiteral("preview_routes_done"), done);
+
+    QJsonObject r{{"table", table.join(QLatin1Char('\n'))}};
+    if (!problems.isEmpty())
+        r.insert("problems", problems);
+    if (!skipped.isEmpty()) {
+        r.insert("skipped", skipped);
+        r.insert("skipped_note", QStringLiteral("dynamic routes without a value: pass params (e.g. [\"slug=hello-world\"]) or "
+                                                "paths (/blog/hello-world); QODE keeps them for the next check. Take real values from the code or data "
+                                                "(seed files, fixtures, the database), not invented ones."));
+    }
+    if (!stopped.isEmpty())
+        r.insert("stopped", QStringLiteral("%1 after %2 of %3 pages").arg(stopped).arg(checked).arg(pages.size()));
+    if (plan.contains("over_limit"))
+        r.insert("not_checked", QStringLiteral("%1 more pages over max_pages (use include to check a part of the app)").arg(plan.value("over_limit").toInt()));
+    r.insert("note", QStringLiteral("Each page was loaded in the preview (the user saw it move through them, and it is back on the page that was open). "
+                                    "Status is the dev server's answer to a plain GET; API routes are not called."));
+    ToolResult out;
+    out.response = r;
+    out.summary = QStringLiteral("%1 pages: %2 ok, %3 with problems%4").arg(checked).arg(ok).arg(bad)
+                      .arg(skipped.isEmpty() ? QString() : QStringLiteral(", %1 skipped").arg(skipped.size()));
+    return out;
+}
+
 void AgentTools::registerPreviewTools()
 {
     m_groupText.insert(QStringLiteral("preview"),
@@ -85,6 +221,10 @@ void AgentTools::registerPreviewTools()
                                       "of guessing a CSS selector. Refs last until the page reloads or navigates. Screenshots are for how it looks.\n"
                                       "- preview_click, preview_type and preview_eval act in the page (the user approves them): use them to try what "
                                       "you built (fill a form, open a menu, check a value), then look again.\n"
+                                      "- preview_check_routes loads every page of the app and returns one table (status, overlay errors, "
+                                      "hydration, console errors, failed requests): run it after a refactor or a change to shared code "
+                                      "(layouts, providers, config, dependencies) before you say it works, and fix what it reports. Dynamic "
+                                      "routes need params / paths with real values from the code or data.\n"
                                       "- Failed requests: every preview answer lists the page's failed requests (failed_requests: method, path, "
                                       "status, the start of the error body), and a click or typing answer lists the requests it started "
                                       "(requests). When a button \"does nothing\", look there first: a 500 from an API route means the bug is "
@@ -154,7 +294,29 @@ void AgentTools::registerPreviewTools()
     network.group = QStringLiteral("preview");
     add(network);
 
-    Spec viewport{"preview_set_viewport", "Lay the page out for a device, like the preview's buttons: phone (iPhone 15 393x852, or Android Pixel 9 Pro "
+    Spec routes{"preview_check_routes", "Load every page of the app in the preview, one after another, and report each in one table: the HTTP "
+                                        "status, time, the error overlay, hydration errors, console errors and failed requests, with details for "
+                                        "the pages that have problems (and their files). Uses the route list QODE reads from the code (the same as "
+                                        "web_project_info's routes). Dynamic routes need values: pass params or paths; QODE keeps them for the next "
+                                        "check, and lists the routes it could not fill. Use it after a refactor, a dependency upgrade or a change "
+                                        "to shared code (layouts, providers, config) instead of visiting pages one by one. Takes a few seconds "
+                                        "per page; the user sees the preview move.",
+                makeSchema({{"params", "array", "Values for dynamic segments by name, as name=value, used for every route that has them, e.g. [\"slug=hello-world\", \"id=1\"].", false},
+                            {"paths", "array", "Concrete paths for dynamic routes, e.g. [\"/blog/hello-world\", \"/shop/shoes/42\"]; each is used for the route it "
+                                               "matches. Paths no route matches are checked too.", false},
+                            {"include", "string", "Only routes whose pattern contains this, e.g. /blog or /dashboard.", false},
+                            {"max_pages", "integer", "At most this many pages. Default 30, max 100.", false},
+                            {"timeout_seconds", "integer", "Stop after this long. Default 300, max 480.", false},
+                            {"server", "string", kServerHelp, false}}),
+                Risk::ReadOnly, [this](const QJsonObject &a) { return checkRoutes(a); },
+                [](const QJsonObject &a) {
+                    return a.value("include").toString().isEmpty() ? QStringLiteral("Check every page of the app")
+                                                                   : QStringLiteral("Check the pages under %1").arg(shorten(str(a, "include"), 40));
+                }, {}};
+    routes.group = QStringLiteral("preview");
+    add(routes);
+
+        Spec viewport{"preview_set_viewport", "Lay the page out for a device, like the preview's buttons: phone (iPhone 15 393x852, or Android Pixel 9 Pro "
                                           "412x915), tablet (820x1180), desktop (1440 wide; screenshots 1440x900), fit (the panel's size). The user sees the change.",
                   withEnum(withEnum(makeSchema({{"device", "string", "Which device."},
                                                 {"landscape", "boolean", "Phone or tablet turned sideways. Default false.", false},

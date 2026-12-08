@@ -791,7 +791,19 @@ WebPreview::WebPreview(QWidget *parent) : QWidget(parent)
         }
     });
     connect(m_routesBtn, &QToolButton::clicked, this, &WebPreview::showRoutes);
-    connect(m_routePopup, &RoutePopup::routeChosen, this, [this](const QString &path) { navigate(path); });
+    connect(m_routePopup, &RoutePopup::routeChosen, this, [this](const QString &path) {
+        // The form's values, kept for the next time (and for the chat's preview_check_routes).
+        QJsonObject values = SettingsManager::instance().routeValues(m_target);
+        QJsonObject params = values.value(QStringLiteral("params")).toObject();
+        const QHash<QString, QString> typed = m_routePopup->values();
+        for (auto it = typed.cbegin(); it != typed.cend(); ++it)
+            params.insert(it.key(), it.value());
+        if (!params.isEmpty() && !m_target.isEmpty()) {
+            values.insert(QStringLiteral("params"), params);
+            SettingsManager::instance().setRouteValues(m_target, values);
+        }
+        navigate(path);
+    });
     connect(m_routePopup, &RoutePopup::fileRequested, this, [this](const QString &file, int line) {
         const Target *t = target();
         if (t && !t->dir.isEmpty())
@@ -1254,6 +1266,7 @@ void WebPreview::showRoutes()
     if (!t || !t->routes)
         return;
     m_routeSets = t->routes();
+    loadRouteValues();
     m_routePopup->setSets(m_routeSets);
     m_routePopup->setCurrentPath(currentPath());
     m_routePopup->setNote(tr("A page behind a login sends you to it until you sign in here."));
@@ -1273,7 +1286,29 @@ void WebPreview::openRoute(const QString &pattern)
         navigate(pattern);
         return;
     }
+    loadRouteValues();
     m_routePopup->openRoute(route);
+}
+
+void WebPreview::loadRouteValues()
+{
+    QHash<QString, QString> values;
+    const QJsonObject params = SettingsManager::instance().routeValues(m_target).value(QStringLiteral("params")).toObject();
+    for (auto it = params.begin(); it != params.end(); ++it)
+        values.insert(it.key(), it.value().toString());
+    m_routePopup->setValues(values);
+}
+
+QList<WebRouteSet> WebPreview::targetRoutes() const
+{
+    const Target *t = target();
+    return t && t->routes ? t->routes() : QList<WebRouteSet>();
+}
+
+QString WebPreview::targetDir() const
+{
+    const Target *t = target();
+    return t ? t->dir : QString();
 }
 
 void WebPreview::checkCrash()
@@ -1665,7 +1700,9 @@ void WebPreview::addNetwork(const NetworkEntry &entry)
     QString message = QStringLiteral("%1 %2 → %3").arg(e.method, where, e.status ? QString::number(e.status) : tr("failed (%1)").arg(e.error));
     if (!e.body.isEmpty())
         message += QStringLiteral(": ") + e.body.simplified().left(200);
-    addConsole({e.status >= 500 || e.status == 0 ? 2 : 1, message, QString(), 0});
+    ConsoleEntry c{e.status >= 500 || e.status == 0 ? 2 : 1, message, QString(), 0};
+    c.request = true;
+    addConsole(c);
 }
 
 void WebPreview::updateConsoleButton()

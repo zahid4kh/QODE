@@ -6,6 +6,7 @@
 #include "expo/ExpoBar.h"
 #include "platform/Platform.h"
 #include "project/ProjectManager.h"
+#include "settings/SettingsManager.h"
 #include "webdev/DevServer.h"
 #include "webdev/DevServerBar.h"
 #include "webdev/WebPreview.h"
@@ -18,6 +19,11 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
+#include <QSet>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QTimer>
 #include <QUrl>
 
@@ -340,6 +346,196 @@ QJsonObject MainWindow::idePreviewAction(const QString &action, const QJsonObjec
         o.insert("summary", all ? QStringLiteral("%1 requests").arg(total)
                                 : QStringLiteral("%1 failed, %2 slow").arg(failedCount).arg(slowCount));
         return o;
+    }
+
+    // preview_check_routes (AgentTools::checkRoutes runs the loop, so Stop works between pages):
+    //  plan: the pages to load, each with a URL (a dynamic route takes a path the caller passed that it matches, else
+    //        its params filled from the caller's values and the ones kept for this project), and those it cannot fill.
+    //  page: one page: its HTTP status (a GET of its own, since a page load does not tell it in every Qt), then the
+    //        page in the preview: the error overlay, a hydration error, console errors and failed requests.
+    //  done: back to the page that was open, and the values that were passed kept for next time.
+    if (action == QLatin1String("preview_routes_plan")) {
+        const QList<WebRouteSet> sets = p->targetRoutes();
+        if (sets.isEmpty())
+            return error(QStringLiteral("QODE knows no routes for %1 (no file-based router, routes in code or HTML files found); open pages with preview_navigate instead").arg(p->currentTarget()));
+        const QJsonObject kept = SettingsManager::instance().routeValues(p->currentTarget());
+        QHash<QString, QString> values;
+        const QJsonObject keptParams = kept.value("params").toObject();
+        for (auto it = keptParams.begin(); it != keptParams.end(); ++it)
+            values.insert(it.key(), it.value().toString());
+        const QJsonObject given = args.value("params").toObject();
+        for (auto it = given.begin(); it != given.end(); ++it)
+            values.insert(it.key(), it.value().toVariant().toString());
+        QStringList paths;
+        for (const QJsonValue &v : args.value("paths").toArray())
+            if (v.toString().startsWith(QLatin1Char('/')))
+                paths << v.toString();
+        const QJsonObject keptPaths = kept.value("paths").toObject();
+        const QString include = args.value("include").toString();
+        const int maxPages = qBound(1, args.value("max_pages").toInt(30), 100);
+        QJsonArray pages, skipped;
+        QSet<QString> seen, usedPaths;
+        int over = 0;
+        auto add = [&](const QString &pattern, const QString &url, const QString &file) {
+            if (pages.size() >= maxPages) {
+                ++over;
+                return;
+            }
+            pages.append(QJsonObject{{"route", pattern}, {"url", url}, {"file", file}});
+        };
+        for (const WebRouteSet &set : sets)
+            for (const WebRoute &r : set.routes) {
+                if (r.kind != WebRoute::Kind::Page || seen.contains(r.path) || (!include.isEmpty() && !r.path.contains(include)))
+                    continue;
+                seen.insert(r.path);
+                const QString file = r.line > 0 ? QStringLiteral("%1:%2").arg(r.file).arg(r.line) : r.file;
+                const QList<WebRoutes::Param> ps = WebRoutes::params(r.path);
+                if (ps.isEmpty()) {
+                    add(r.path, r.path, file);
+                    continue;
+                }
+                QString url;
+                const QRegularExpression re = WebRoutes::regex(r.path);
+                for (const QString &path : std::as_const(paths))
+                    if (!usedPaths.contains(path) && re.match(QUrl(path).path()).hasMatch()) {
+                        url = path;
+                        usedPaths.insert(path);
+                        break;
+                    }
+                if (url.isEmpty() && !keptPaths.value(r.path).toString().isEmpty())
+                    url = keptPaths.value(r.path).toString();
+                if (url.isEmpty())
+                    url = WebRoutes::fill(r.path, values);
+                if (url.isEmpty()) {
+                    QStringList missing;
+                    for (const WebRoutes::Param &prm : ps)
+                        if (!prm.optional && values.value(prm.name).isEmpty())
+                            missing << prm.name;
+                    skipped.append(QStringLiteral("%1 (needs %2)").arg(r.path, missing.join(QStringLiteral(", "))));
+                    continue;
+                }
+                add(r.path, url, file);
+            }
+        // Paths the caller passed that no listed route matched: checked as they are.
+        for (const QString &path : std::as_const(paths))
+            if (!usedPaths.contains(path) && !seen.contains(path))
+                add(QString(), path, QString());
+        QJsonObject o{{"pages", pages}, {"skipped", skipped}, {"original", p->currentUrl().toString()}};
+        if (over)
+            o.insert("over_limit", over);
+        return o;
+    }
+
+    if (action == QLatin1String("preview_check_page")) {
+        const QString path = args.value("url").toString();
+        DevServer *srv = p->currentServer();
+        if (!srv || path.isEmpty())
+            return error(QStringLiteral("nothing to check"));
+        const QUrl url = QUrl(srv->url()).resolved(QUrl(path));
+        QJsonObject row{{"url", path}};
+        // The status, from a request of our own (it also waits out the dev server's first compile of the page).
+        {
+            QNetworkAccessManager nam;
+            QNetworkRequest req(url);
+            req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+            req.setRawHeader("Accept", "text/html,application/xhtml+xml");
+            QElapsedTimer clock;
+            clock.start();
+            QNetworkReply *reply = nam.get(req);
+            QEventLoop loop;
+            QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+            QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+            loop.exec();
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            row.insert("status", status);
+            row.insert("ms", int(clock.elapsed()));
+            if (!reply->isFinished())
+                row.insert("status_note", QStringLiteral("no answer within 60 s"));
+            else if (status == 0)
+                row.insert("status_note", reply->errorString());
+            const QString location = QString::fromUtf8(reply->rawHeader("Location"));
+            if (status >= 300 && status < 400 && !location.isEmpty()) {
+                const QUrl to = url.resolved(QUrl(location));
+                row.insert("redirect", to.host() == url.host() ? to.path() + (to.hasQuery() ? QLatin1Char('?') + to.query() : QString()) : to.toString());
+            }
+            reply->abort();
+            reply->deleteLater();
+        }
+        // The page as the preview shows it.
+        const int loads = p->loadsFinished();
+        p->navigateTo(path);
+        if (!waitFor([p, loads] { return p->loadsFinished() > loads && !p->isLoading(); }, 30000))
+            row.insert("load_note", QStringLiteral("the page did not finish loading within 30 s"));
+        pause(500); // effects that run after load, hydration
+        waitFor([p] { return p->evaluate(QStringLiteral("window.__qodeNetPending||0"), 1000, true).toInt() == 0; }, 4000);
+        pause(300);
+        p->checkPageError();
+        pause(100);
+        const WebPreview::PageError pe = p->pageError();
+        if (!pe.isEmpty())
+            row.insert("page_error", QJsonObject{{"title", pe.title}, {"message", pe.message.left(600)}});
+        if (!p->hydrationError().isEmpty() && pe.title != QLatin1String("Hydration error"))
+            row.insert("hydration", p->hydrationError().section(QLatin1Char('\n'), 0, 0).left(300));
+        QJsonArray errors;
+        int errorCount = 0, warningCount = 0;
+        for (const WebPreview::ConsoleEntry &e : p->console()) {
+            if (e.request)
+                continue; // listed with the requests
+            if (e.level == 2) {
+                ++errorCount;
+                if (errors.size() < 3)
+                    errors.append(e.message.section(QLatin1Char('\n'), 0, 1).left(300) + (place(e).isEmpty() ? QString() : QStringLiteral(" (%1)").arg(place(e))));
+            } else if (e.level == 1) {
+                ++warningCount;
+            }
+        }
+        if (errorCount) {
+            row.insert("console_errors", errors);
+            row.insert("console_error_count", errorCount);
+        }
+        if (warningCount)
+            row.insert("console_warnings", warningCount);
+        QJsonArray failed;
+        int failedCount = 0;
+        for (const WebPreview::NetworkEntry &e : p->network())
+            if (e.serial > p->networkAtLoad() && e.failed() && e.kind != QLatin1String("document")) {
+                ++failedCount;
+                if (failed.size() < 3)
+                    failed.append(requestLine(e, false));
+            }
+        if (failedCount) {
+            row.insert("failed_requests", failed);
+            row.insert("failed_request_count", failedCount);
+        }
+        if (p->currentUrl().path() != QUrl(path).path() && !row.contains("redirect"))
+            row.insert("ended_at", p->currentUrl().path()); // a redirect in the page (a login guard)
+        return row;
+    }
+
+    if (action == QLatin1String("preview_routes_done")) {
+        const QString original = args.value("original").toString();
+        if (!original.isEmpty() && original != p->currentUrl().toString()) {
+            const int loads = p->loadsFinished();
+            p->navigateTo(original);
+            waitFor([p, loads] { return p->loadsFinished() > loads && !p->isLoading(); }, 15000);
+        }
+        // What the caller passed, kept for the next check and the route form.
+        const QJsonObject given = args.value("params").toObject();
+        const QJsonObject paths = args.value("paths").toObject();
+        if (!given.isEmpty() || !paths.isEmpty()) {
+            QJsonObject kept = SettingsManager::instance().routeValues(p->currentTarget());
+            QJsonObject params = kept.value("params").toObject(), keptPaths = kept.value("paths").toObject();
+            for (auto it = given.begin(); it != given.end(); ++it)
+                params.insert(it.key(), it.value().toVariant().toString());
+            for (auto it = paths.begin(); it != paths.end(); ++it)
+                keptPaths.insert(it.key(), it.value());
+            if (!params.isEmpty())
+                kept.insert("params", params);
+            if (!keptPaths.isEmpty())
+                kept.insert("paths", keptPaths);
+            SettingsManager::instance().setRouteValues(p->currentTarget(), kept);
+        }
+        return QJsonObject{{"ok", true}};
     }
 
     if (action == QLatin1String("preview_viewport")) {

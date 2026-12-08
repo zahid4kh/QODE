@@ -72,6 +72,7 @@
         <file>phone-mockup/iphone-mockup.png</file>
         <file>phone-mockup/pixel-9-pro-mockup.svg</file>
         <file>expo/web-preview.cjs</file>
+        <file>preview/snapshot.js</file>
         <file>new-icons/tablet.svg</file>
         <file>new-icons/monitor.svg</file>
         <file>new-icons/code-xml.svg</file>

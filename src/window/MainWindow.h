@@ -741,6 +741,7 @@ private:
     QJsonObject idePreviewStatus() const;
     QJsonObject idePreviewAction(const QString &action, const QJsonObject &args);
     int m_previewConsoleRead = 0; // the serial of the last console entry preview_console returned
+    int m_snapshotLoad = -1;      // WebPreview::loadsFinished when preview_snapshot handed out refs (a load starts them again at e1)
     // The chat's Android tools (group "android"; MainWindowIdeAndroid.cpp): status, choosing a device / variant, Run /
     // Stop / Restart and its state, the build check and lint, the log, a screenshot. Long waits happen in AgentTools.
     QJsonObject ideAndroid(const QString &action, const QJsonObject &args);

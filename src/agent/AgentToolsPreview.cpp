@@ -34,6 +34,14 @@ ToolResult AgentTools::previewTool(const QString &action, const QJsonObject &a)
                 f.write(QByteArray::fromBase64(image.value("data").toString().toLatin1()));
         }
     }
+    // The snapshot's refs in words, so approving a click on e12 shows what e12 is.
+    const QJsonObject labels = r.take("ref_labels").toObject();
+    if (action == QLatin1String("preview_snapshot")) {
+        if (m_refLabels.size() > 2000)
+            m_refLabels.clear();
+        for (auto it = labels.begin(); it != labels.end(); ++it)
+            m_refLabels.insert(it.key(), it.value().toString());
+    }
     QString summary = r.take("summary").toString();
     if (summary.isEmpty()) {
         summary = r.value("picture").toString(r.value("viewport").toString());
@@ -61,6 +69,10 @@ void AgentTools::registerPreviewTools()
                                       "not respond. Every preview answer also counts the console's errors.\n"
                                       "- Servers with hot reload update the page by themselves after an edit is saved. A plain static server does not: "
                                       "pass reload=true to preview_screenshot (it saves your edits first).\n"
+                                      "- preview_snapshot returns the page as an outline of text (roles, names, values, link targets), a small "
+                                      "fraction of a screenshot's tokens: use it to read what a page says, find a button or field, or check that "
+                                      "content appeared. Elements you can act on carry [ref=e5]; pass that ref to preview_click / preview_type instead "
+                                      "of guessing a CSS selector. Refs last until the page reloads or navigates. Screenshots are for how it looks.\n"
                                       "- preview_click, preview_type and preview_eval act in the page (the user approves them): use them to try what "
                                       "you built (fill a form, open a menu, check a value), then look again.\n"
                                       "- The preview needs the server running (server_start). preview_status says whether the preview is "
@@ -84,6 +96,22 @@ void AgentTools::registerPreviewTools()
               [](const QJsonObject &a) { return a.value("full_page").toBool() ? QStringLiteral("Look at the whole page") : QStringLiteral("Look at the page"); }, {}};
     shot.group = QStringLiteral("preview");
     add(shot);
+
+    Spec snap{"preview_snapshot", "The preview's page as an outline of text, like an accessibility tree: landmarks, headings, text, links (with "
+                                  "their target), buttons, form fields with their labels and values, checkboxes, lists, tables, open dialogs. "
+                                  "Elements you can act on carry [ref=eN] for preview_click / preview_type. The whole page, not only the visible "
+                                  "part; hidden elements are left out. Far cheaper than a screenshot; it shows content and structure, not looks.",
+              makeSchema({{"selector", "string", "Only this part of the page (CSS selector, e.g. main, form, [role=dialog]). Default: the whole body.", false},
+                          {"interactive_only", "boolean", "Only what can be clicked or typed into, with headings and landmarks. Default false.", false},
+                          {"max_chars", "integer", "Cut the outline at this length. Default 12000, max 40000.", false},
+                          {"server", "string", kServerHelp, false}}),
+              Risk::ReadOnly, [this](const QJsonObject &a) { return previewTool(QStringLiteral("preview_snapshot"), a); },
+              [](const QJsonObject &a) {
+                  return a.value("selector").toString().isEmpty() ? QStringLiteral("Read the page's outline")
+                                                                  : QStringLiteral("Read the outline of %1").arg(shorten(str(a, "selector"), 40));
+              }, {}};
+    snap.group = QStringLiteral("preview");
+    add(snap);
 
     Spec console{"preview_console", "The page's console since it loaded: errors and warnings (or everything) with their source file and line. By "
                                     "default only what earlier calls did not return.",
@@ -128,27 +156,38 @@ void AgentTools::registerPreviewTools()
     nav.group = QStringLiteral("preview");
     add(nav);
 
-    Spec click{"preview_click", "Click the first element matching a CSS selector in the preview's page (scrolled into view), then wait for what it "
-                                "starts. The user approves it.",
-               makeSchema({{"selector", "string", "CSS selector, e.g. #join, nav a[href='/pricing'], button.primary."},
+    // What a click or typing targets, in words: the snapshot's label of the ref, else the selector.
+    auto target = [this](const QJsonObject &a) {
+        const QString ref = str(a, "ref");
+        if (ref.isEmpty())
+            return str(a, "selector");
+        const QString label = m_refLabels.value(ref);
+        return label.isEmpty() ? ref : QStringLiteral("%1 (%2)").arg(label, ref);
+    };
+    Spec click{"preview_click", "Click an element of the preview's page (scrolled into view; pointer, mouse and click events), then wait for what "
+                                "it starts. Name it by ref from preview_snapshot (preferred) or by CSS selector. The user approves it.",
+               makeSchema({{"ref", "string", "The element's ref from preview_snapshot, e.g. e12.", false},
+                           {"selector", "string", "CSS selector when there is no ref, e.g. #join, nav a[href='/pricing'], button.primary.", false},
                            {"server", "string", kServerHelp, false}}),
                Risk::Dangerous, [this](const QJsonObject &a) { return previewTool(QStringLiteral("preview_click"), a); },
-               [](const QJsonObject &a) { return QStringLiteral("Click %1 in the page").arg(shorten(str(a, "selector"), 50)); },
-               [](const QJsonObject &a) { return QStringLiteral("Click in the preview's page:\n\n%1").arg(str(a, "selector")); }};
+               [target](const QJsonObject &a) { return QStringLiteral("Click %1 in the page").arg(shorten(target(a), 60)); },
+               [target](const QJsonObject &a) { return QStringLiteral("Click in the preview's page:\n\n%1").arg(target(a)); }};
     click.group = QStringLiteral("preview");
     add(click);
 
-    Spec type{"preview_type", "Type into the first input, textarea or editable element matching a CSS selector (replacing its value unless "
-                              "append), optionally pressing Enter to submit. The user approves it.",
-              makeSchema({{"selector", "string", "CSS selector of the field."}, {"text", "string", "What to type."},
+    Spec type{"preview_type", "Type into an input, textarea or editable element (replacing its value unless append), optionally pressing "
+                              "Enter to submit; for a <select>, choose the option whose text or value is `text`. Name the field by ref from "
+                              "preview_snapshot (preferred) or by CSS selector. The user approves it.",
+              makeSchema({{"ref", "string", "The field's ref from preview_snapshot, e.g. e7.", false},
+                          {"selector", "string", "CSS selector of the field when there is no ref.", false}, {"text", "string", "What to type."},
                           {"append", "boolean", "Keep the current value. Default false.", false},
                           {"submit", "boolean", "Press Enter afterwards (submits its form). Default false.", false},
                           {"server", "string", kServerHelp, false}}),
               Risk::Dangerous, [this](const QJsonObject &a) { return previewTool(QStringLiteral("preview_type"), a); },
-              [](const QJsonObject &a) { return QStringLiteral("Type into %1").arg(shorten(str(a, "selector"), 50)); },
-              [](const QJsonObject &a) {
+              [target](const QJsonObject &a) { return QStringLiteral("Type into %1").arg(shorten(target(a), 60)); },
+              [target](const QJsonObject &a) {
                   return QStringLiteral("Type into %1 in the preview's page:\n\n%2%3")
-                      .arg(str(a, "selector"), str(a, "text"), a.value("submit").toBool() ? QStringLiteral("\n\n(then press Enter)") : QString());
+                      .arg(target(a), str(a, "text"), a.value("submit").toBool() ? QStringLiteral("\n\n(then press Enter)") : QString());
               }};
     type.group = QStringLiteral("preview");
     add(type);

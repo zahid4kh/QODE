@@ -268,6 +268,7 @@ private:
     QProcess *m_process = nullptr;
     bool m_cancelled = false;
     QJsonObject m_roundMarks; // beginRound: server id -> {mark, console}
+    QHash<QString, QString> m_refLabels; // preview_snapshot's refs -> 'button "Sign up"', for the approval dialogs
     Platform::ChatShell m_shell = Platform::chatShell(QString());
 };
 

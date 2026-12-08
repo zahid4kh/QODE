@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTimer>
@@ -287,35 +288,90 @@ QJsonObject MainWindow::idePreviewAction(const QString &action, const QJsonObjec
         o.insert("summary", p->currentUrl().path().isEmpty() ? QStringLiteral("/") : p->currentUrl().path());
         return o;
     }
+    if (action == QLatin1String("preview_snapshot")) {
+        static const QString js = [] {
+            QFile f(QStringLiteral(":/preview/snapshot.js"));
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+        }();
+        const QJsonObject opts{{"selector", args.value("selector").toString()}, {"interactiveOnly", args.value("interactive_only").toBool()},
+                               {"maxChars", qBound(2000, args.value("max_chars").toInt(12000), 40000)}};
+        bool timedOut = false;
+        const QString script = js + QStringLiteral("(%1)").arg(QString::fromUtf8(QJsonDocument(opts).toJson(QJsonDocument::Compact)));
+        const QJsonObject r = QJsonDocument::fromJson(p->evaluate(script, 8000, false, &timedOut).toString().toUtf8()).object();
+        if (timedOut)
+            return error(QStringLiteral("the page did not answer within 8 s"));
+        if (r.isEmpty())
+            return error(QStringLiteral("the outline could not be read from this page"));
+        if (r.contains("error"))
+            return error(r.value("error").toString());
+        QJsonObject o = idePreviewState(p);
+        o.insert("snapshot", r.value("snapshot").toString());
+        o.insert("refs", r.value("refs"));
+        if (r.value("truncated").toBool())
+            o.insert("truncated", QStringLiteral("cut at max_chars; pass selector (e.g. main, form, [role=dialog]) or interactive_only for the rest"));
+        o.insert("scroll", QStringLiteral("at %1 of %2 px").arg(r.value("scroll").toInt()).arg(r.value("height").toInt()));
+        o.insert("ref_labels", r.value("labels")); // taken out by AgentTools for the approval dialogs
+        m_snapshotLoad = p->loadsFinished();
+        o.insert("summary", QStringLiteral("%1 lines, %2 refs").arg(r.value("snapshot").toString().count(QLatin1Char('\n')) + 1).arg(r.value("refs").toInt()));
+        return o;
+    }
+
     if (action == QLatin1String("preview_click") || action == QLatin1String("preview_type")) {
         const QString selector = args.value("selector").toString();
-        if (selector.trimmed().isEmpty())
-            return error(QStringLiteral("pass a CSS selector"));
+        const QString ref = args.value("ref").toString().trimmed();
+        if (selector.trimmed().isEmpty() && ref.isEmpty())
+            return error(QStringLiteral("pass ref (from preview_snapshot) or a CSS selector"));
+        // Refs count from e1 again in each document, so one from before a page load could name another element.
+        if (!ref.isEmpty() && p->loadsFinished() != m_snapshotLoad)
+            return error(QStringLiteral("ref %1 is from before the page loaded again: take preview_snapshot again").arg(ref));
         const bool click = action == QLatin1String("preview_click");
-        // In an isolated world (same DOM, the page's listeners fire). Typing goes through the native value setter and
-        // input / change events, so frameworks that track the value (React) see it.
+        // In an isolated world (same DOM, the page's listeners fire), the one preview_snapshot keeps its refs in. A click
+        // sends the pointer and mouse events before click(), since menus and popovers (Radix, Headless UI) open on
+        // pointerdown. Typing goes through the native value setter and input / change events, so frameworks that track
+        // the value (React) see it; a <select> takes the option whose text or value matches.
         const QString script = QStringLiteral(
-            "(function(){const el=document.querySelector(%1);"
+            "(function(){const ref=%6;let el;"
+            "if(ref){const s=window.__qodeSnap;const w=s&&s.refs.get(ref);el=w&&w.deref();"
+            "if(!el)return JSON.stringify({found:false,stale:true});if(!el.isConnected)return JSON.stringify({found:false,gone:true});}"
+            "else el=document.querySelector(%1);"
             "if(!el)return JSON.stringify({found:false});"
             "el.scrollIntoView({block:'center'});"
             "const what=el.tagName.toLowerCase()+(el.id?'#'+el.id:'')+' '+JSON.stringify((el.innerText||el.placeholder||el.getAttribute('aria-label')||el.name||'').trim().slice(0,60));"
-            "if(%2){el.click();return JSON.stringify({found:true,what});}"
-            "el.focus();const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;"
+            "if(%2){const r=el.getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;"
+            "const m={bubbles:true,cancelable:true,composed:true,clientX:x,clientY:y,button:0,view:window};"
+            "const p=Object.assign({pointerId:1,pointerType:'mouse',isPrimary:true},m);"
+            "el.dispatchEvent(new PointerEvent('pointerdown',p));el.dispatchEvent(new MouseEvent('mousedown',m));"
+            "if(el.focus)el.focus();"
+            "el.dispatchEvent(new PointerEvent('pointerup',p));el.dispatchEvent(new MouseEvent('mouseup',m));"
+            "el.click();return JSON.stringify({found:true,what});}"
+            "el.focus();const text=%3;"
+            "if(el.tagName==='SELECT'){const want=text.trim().toLowerCase();"
+            "const o=Array.from(el.options).find(o=>o.value.toLowerCase()===want||o.textContent.trim().toLowerCase()===want);"
+            "if(!o)return JSON.stringify({found:true,what,error:'a list without the option '+JSON.stringify(text)+' (it has '+Array.from(el.options).map(o=>o.textContent.trim()).slice(0,12).join(', ')+')'});"
+            "Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,o.value);"
+            "el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));"
+            "return JSON.stringify({found:true,what,value:o.textContent.trim()});}"
+            "const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;"
             "const set=Object.getOwnPropertyDescriptor(proto,'value');"
-            "const text=%3;const value=(%4?'':(el.value||''))+text;"
-            "if(set&&set.set&&('value' in el))set.set.call(el,value);else if(el.isContentEditable)el.textContent=value;else return JSON.stringify({found:true,what,error:'not a text field'});"
+            "const value=(%4?'':(el.value||''))+text;"
+            "if(set&&set.set&&('value' in el)&&(el.tagName==='INPUT'||el.tagName==='TEXTAREA'))set.set.call(el,value);else if(el.isContentEditable)el.textContent=value;else return JSON.stringify({found:true,what,error:'not a text field'});"
             "el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));"
             "if(%5){const o={key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true};"
             "const go=el.dispatchEvent(new KeyboardEvent('keydown',o));el.dispatchEvent(new KeyboardEvent('keyup',o));"
             "if(go&&el.form){if(el.form.requestSubmit)el.form.requestSubmit();else el.form.submit();}}"
             "return JSON.stringify({found:true,what,value:String(el.value===undefined?el.textContent:el.value).slice(0,200)});})()")
                                    .arg(jsString(selector), QLatin1String(click ? "true" : "false"), jsString(args.value("text").toString()),
-                                        QLatin1String(args.value("append").toBool() ? "false" : "true"), QLatin1String(args.value("submit").toBool() ? "true" : "false"));
+                                        QLatin1String(args.value("append").toBool() ? "false" : "true"), QLatin1String(args.value("submit").toBool() ? "true" : "false"),
+                                        jsString(ref));
         const int loads = p->loadsFinished();
         bool timedOut = false;
         const QJsonObject r = QJsonDocument::fromJson(p->evaluate(script, 5000, false, &timedOut).toString().toUtf8()).object();
         if (timedOut)
             return error(QStringLiteral("the page did not answer within 5 s"));
+        if (r.value("stale").toBool())
+            return error(QStringLiteral("ref %1 is not from this page (it reloaded or navigated since the snapshot): take preview_snapshot again").arg(ref));
+        if (r.value("gone").toBool())
+            return error(QStringLiteral("the element of ref %1 is no longer in the page (it re-rendered): take preview_snapshot again").arg(ref));
         if (!r.value("found").toBool())
             return error(QStringLiteral("no element matches '%1'").arg(selector));
         if (r.contains("error"))

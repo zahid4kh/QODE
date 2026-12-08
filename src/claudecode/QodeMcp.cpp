@@ -32,7 +32,7 @@ const QStringList &QodeMcp::exposed()
         // group "servers"
         "server_status", "server_start", "server_restart", "server_stop", "server_log", "web_project_info",
         // group "preview"
-        "preview_status", "preview_screenshot", "preview_console", "preview_set_viewport", "preview_navigate", "preview_click",
+        "preview_status", "preview_screenshot", "preview_snapshot", "preview_console", "preview_set_viewport", "preview_navigate", "preview_click",
         "preview_type", "preview_eval",
         // group "jvm_debug"
         "debug_breakpoints", "debug_start", "debug_state", "debug_step", "debug_evaluate", "debug_stop",
@@ -239,7 +239,9 @@ QString QodeMcp::instructions() const
             "\n- QODE shows the dev server's page in its web preview. preview_status says whether it is shown and what it shows; "
             "show_panel web_preview opens it. After a visual change, look at it with preview_screenshot (preview_set_viewport "
             "for phone / tablet / desktop) before you answer, and read preview_console when the page is blank or broken. "
-            "preview_click / preview_type / preview_eval try what you built.");
+            "preview_snapshot gives the page as a text outline (roles, names, values, link targets) for a fraction of a "
+            "screenshot's tokens: use it to read content and find elements; its [ref=eN] go to preview_click / preview_type "
+            "instead of a CSS selector. preview_click / preview_type / preview_eval try what you built.");
     if (m_groups.contains(QLatin1String("jvm_debug")))
         text += QStringLiteral(
             "\n- QODE has a debugger for Java and Kotlin. To find out why code misbehaves at run time, debug it instead of adding "

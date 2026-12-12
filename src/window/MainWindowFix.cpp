@@ -18,6 +18,8 @@
 #include "webdev/WebPreview.h"
 #include "editor/TextEncoding.h"
 #include "expo/ExpoBar.h"
+#include "gradle/GradleBuildView.h"
+#include "gradle/GradlePanel.h"
 #include "http/HttpFile.h"
 #include "http/HttpRunner.h"
 #include "ktor/KtorBar.h"
@@ -547,4 +549,69 @@ void MainWindow::fixHttpRequest(const HttpResult &result)
     intro += tr(" Find out whether the request or the server is wrong and fix that (say which it was). Variables in {{ }} come from the file or its environment; their values are not shown here. "
                 "Then send the request again (http_request) to check.");
     startFixChat(display, intro, quote, QStringLiteral("The failed request:"), spots);
+}
+
+// The Gradle panel's failed build: the failed tasks with Gradle's message, the "What went wrong" block of the terminal
+// it ran in, and the compiler errors it collected; their files (Kotlin's e: file:///… form included) are the files.
+void MainWindow::fixGradleBuild()
+{
+    if (!m_projects->hasProject() || !m_gradle)
+        return;
+    const GradleEvents::Build &build = m_gradle->buildView()->build();
+    const QList<BuildProblem> &problems = m_gradle->buildView()->problems();
+    QStringList failedTasks, lines;
+    for (const GradleEvents::Task &t : build.tasks) {
+        if (t.state != QLatin1String("FAILED"))
+            continue;
+        failedTasks << t.path;
+        lines << tr("Task %1 FAILED").arg(t.path) + (t.detail.isEmpty() ? QString() : QStringLiteral(": ") + t.detail);
+    }
+    // Gradle's own account, from the terminal the build ran in: "* What went wrong:" up to "* Try:".
+    const QString output = ideTerminalOutput(0, 300).value("output").toString();
+    const int from = output.lastIndexOf(QLatin1String("* What went wrong:"));
+    QString wrong;
+    if (from >= 0) {
+        int to = output.indexOf(QLatin1String("* Try:"), from);
+        if (to < 0)
+            to = output.indexOf(QLatin1String("BUILD FAILED"), from);
+        wrong = output.mid(from, to < 0 ? 3000 : qMin(3000, int(to - from))).trimmed();
+    }
+    if (!wrong.isEmpty())
+        lines << QString() << wrong;
+
+    QList<QPair<QString, int>> spots;
+    QStringList errors;
+    const QString root = m_projects->root();
+    for (const BuildProblem &p : problems) {
+        if (errors.size() < kMaxProblems) {
+            QString at = ideRelative(p.path);
+            if (p.line > 0)
+                at += QStringLiteral(":%1").arg(p.line) + (p.column > 0 ? QStringLiteral(":%1").arg(p.column) : QString());
+            errors << QStringLiteral("%1: %2: %3").arg(at, p.error ? QStringLiteral("error") : QStringLiteral("warning"), p.message);
+        }
+        if (Platform::isUnder(p.path, root) && !AiEnv::isSensitive(p.path))
+            spots.append({p.path, p.line});
+    }
+    if (problems.size() > errors.size())
+        errors << tr("… and %n more", nullptr, int(problems.size() - errors.size()));
+    if (!errors.isEmpty())
+        lines << QString() << tr("Compiler messages:") << errors;
+    for (const auto &l : fixLocations(wrong, root)) {
+        bool known = false;
+        for (const auto &s : std::as_const(spots))
+            known = known || Platform::samePath(s.first, l.first);
+        if (!known)
+            spots.append(l);
+    }
+    if (lines.isEmpty())
+        return;
+
+    const QString tasks = failedTasks.isEmpty() ? tr("the build") : failedTasks.join(QStringLiteral(", "));
+    const QString display = errors.isEmpty() ? tr("Fix this Gradle build failure: %1 failed.").arg(tasks)
+                                             : tr("Fix this Gradle build failure: %1 failed with %n compiler message(s).", nullptr, int(problems.size())).arg(tasks);
+    const QString intro = tr("A Gradle build QODE ran failed in %1 (quoted above: Gradle's message and the compiler's). "
+                             "Find the cause and fix it (one mistake often produces several errors), then build again in the terminal "
+                             "(the same task, e.g. ./gradlew %2) to check that it passes.")
+                              .arg(tasks, failedTasks.isEmpty() ? QStringLiteral("build") : failedTasks.first());
+    startFixChat(display, intro, lines.join(QLatin1Char('\n')), QStringLiteral("The failed build in the Gradle panel:"), spots);
 }

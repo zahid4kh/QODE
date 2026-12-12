@@ -147,6 +147,7 @@ void MainWindow::setupJvm()
         if (m_editors->openFileAt(path, line, column))
             setEditorColumnVisible(true);
     });
+    connect(m_gradle->buildView(), &GradleBuildView::fixRequested, this, &MainWindow::fixGradleBuild);
     connect(m_gradle->buildView(), &GradleBuildView::buildFinished, this, [this](bool failed) {
         if (!failed)
             return;

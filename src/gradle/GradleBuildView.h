@@ -6,6 +6,7 @@
 #include <QWidget>
 
 class QLabel;
+class QPushButton;
 class QTimer;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -25,10 +26,13 @@ public:
     void refresh();
     // Compiler errors from the terminal; kept with the build that is running (or the last one).
     void addProblems(const QList<BuildProblem> &problems);
+    const GradleEvents::Build &build() const { return m_build; }
+    const QList<BuildProblem> &problems() const { return m_problems; }
 
 signals:
     void locationRequested(const QString &path, int line, int column);
     void buildFinished(bool failed);
+    void fixRequested(); // Fix with QODE on the failed build shown
 
 private:
     void populate();
@@ -40,5 +44,6 @@ private:
     bool m_announced = true;
     QTimer *m_poll;
     QLabel *m_summary;
+    QPushButton *m_fix;
     QTreeWidget *m_tree;
 };

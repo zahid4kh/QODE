@@ -8,9 +8,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPainter>
+#include <QPushButton>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QTreeWidget>
@@ -80,7 +82,15 @@ GradleBuildView::GradleBuildView(QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    layout->addWidget(m_summary);
+    m_fix = new QPushButton(tr("Fix with QODE"), this);
+    m_fix->setToolTip(tr("Start a QODE chat with the failed task, Gradle's message, the compiler errors and their files"));
+    m_fix->hide();
+    connect(m_fix, &QPushButton::clicked, this, &GradleBuildView::fixRequested);
+    auto *top = new QHBoxLayout;
+    top->setContentsMargins(0, 0, 8, 0);
+    top->addWidget(m_summary, 1);
+    top->addWidget(m_fix, 0, Qt::AlignVCenter);
+    layout->addLayout(top);
     layout->addWidget(m_tree, 1);
 
     m_poll->setInterval(400);
@@ -160,6 +170,7 @@ void GradleBuildView::populate()
 {
     const Theme t = Theme::byName(SettingsManager::instance().theme());
     m_tree->clear();
+    m_fix->setVisible(m_build.end > 0 && m_build.failed());
     if (m_build.tasks.isEmpty() && m_build.start == 0) {
         m_summary->setText(QStringLiteral("<span style=\"color:%1\">%2</span>")
                                .arg(t.textMuted.name(), tr("Run a task (here, F5, or a ▶ in the editor) to see its tasks, their results and times.")));

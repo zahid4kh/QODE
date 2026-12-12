@@ -239,7 +239,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 9. Keep or reject a turn's edits per file
+### 9. Keep or reject a turn's edits per file — ✅ DONE
 **Audit:** Improve, Medium. **Verdict:** Reworked (see section 0). Do not hold edits back.
 
 **Now:** `AiChangeCard` shows a fold-out diff and has `openRequested`. The turn footer has Undo / Redo for the whole turn. `Journal::undo(Scope{turn, path, startLine, endLine})` can already revert one file, or even one hunk.
@@ -256,6 +256,8 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 **Test:** a turn edits 3 files; reject one → the file reverts and the others stay; redo brings it back; reload the chat → the states persist.
 
 **Files:** `ai/AiChangeCard.{h,cpp}`, `agent/AgentTurnView.cpp`, `agent/AgentPanel.cpp`, `agent/AgentSession` (state), `dev-docs/agent.md`.
+
+**Done:** Reject / Restore per file on each card, Review Changes in the footer, Revert Anyway on a conflict, the note to the model in the next message. Differences: no Keep button (an applied card simply stays; nothing to store), and the state is read from the journal instead of stored in the chat, so it always matches list_changes / undo. Not done: per-hunk reject (item 2 above); the "rejected" note is not saved with the chat (lost on restart before the next message); Restore after a reload (the journal's redo history is not saved).
 
 ---
 

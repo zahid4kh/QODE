@@ -35,9 +35,17 @@ class AiChangeCard : public QFrame
     Q_OBJECT
 public:
     explicit AiChangeCard(const AiChange &change, QWidget *parent = nullptr);
+    // The QODE chat's review of a finished turn: None shows no button, Applied offers Reject, Reverted shows the file as
+    // reverted and offers Restore, Undone shows it reverted with nothing to restore (a later change dropped the redo).
+    enum class Review { None, Applied, Reverted, Undone };
+    void setReview(Review review);
+    QString path() const { return m_change.path; }
+    void expand(); // shows the diff (no-op when there is none or it shows already)
 
 signals:
     void openRequested(const QString &relativePath);
+    void rejectRequested(const QString &relativePath);
+    void restoreRequested(const QString &relativePath);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -52,6 +60,8 @@ private:
     QLabel *m_path;
     QLabel *m_note;
     QToolButton *m_toggle;
+    QToolButton *m_action = nullptr; // Reject / Restore
+    Review m_review = Review::None;
     QWidget *m_header;
     AiDiffView *m_diff = nullptr;
     QWidget *m_clip = nullptr;

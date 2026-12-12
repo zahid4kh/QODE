@@ -228,6 +228,16 @@ QVector<Journal::Entry> Journal::redoEntries() const
     return out;
 }
 
+QSet<QString> Journal::revertedPaths(int turn) const
+{
+    QSet<QString> out;
+    for (const RedoGroup &g : m_redo)
+        for (const RedoItem &it : g.items)
+            if (it.op->turn == turn)
+                out.insert(it.op->path);
+    return out;
+}
+
 // --- undo / redo ----------------------------------------------------------------------------------------------------
 
 bool Journal::textIs(const QString &rel, bool exists, const QString &text) const

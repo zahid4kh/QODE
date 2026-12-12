@@ -45,6 +45,11 @@ public:
     QString replyText() const;
     // The Copy button at the end of the footer shows while the pointer is over the turn; pinned, always (the last turn).
     void setCopyPinned(bool pinned);
+    // A finished turn of the QODE chat: each change card offers Reject or Restore by what `state` says of its file
+    // (0 = no button, 1 = its changes are in, 2 = they were reverted, 3 = reverted for good). Returns whether any card
+    // has a button.
+    bool setReview(const std::function<int(const QString &path)> &state);
+    void expandChanges(); // "Review changes": every change card shows its diff
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -55,6 +60,8 @@ signals:
     // "Ask about this" / "Quote this" on text selected in the turn.
     void askRequested(const QString &text);
     void quoteRequested(const QString &text);
+    void rejectRequested(const QString &relativePath);
+    void restoreRequested(const QString &relativePath);
 
 private:
     struct Item {

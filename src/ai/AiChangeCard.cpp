@@ -227,6 +227,17 @@ AiChangeCard::AiChangeCard(const AiChange &change, QWidget *parent)
     top->setSpacing(8);
     top->addWidget(m_icon, 0, Qt::AlignVCenter);
     top->addWidget(m_path, 1);
+    m_action = new QToolButton(m_header);
+    m_action->setObjectName(QStringLiteral("aiChangeAction"));
+    m_action->setCursor(Qt::PointingHandCursor);
+    m_action->hide();
+    connect(m_action, &QToolButton::clicked, this, [this] {
+        if (m_review == Review::Applied)
+            emit rejectRequested(m_change.path);
+        else if (m_review == Review::Reverted)
+            emit restoreRequested(m_change.path);
+    });
+    top->addWidget(m_action, 0, Qt::AlignVCenter);
     top->addWidget(m_toggle, 0, Qt::AlignVCenter);
     auto *hl = new QVBoxLayout(m_header);
     hl->setContentsMargins(10, 8, 6, 8);
@@ -330,17 +341,44 @@ void AiChangeCard::keepInView()
         area->verticalScrollBar()->setValue(area->verticalScrollBar()->value() + over);
 }
 
+void AiChangeCard::expand()
+{
+    if (m_toggle->isVisible() && !m_expanded)
+        setExpanded(true);
+}
+
+void AiChangeCard::setReview(Review review)
+{
+    m_review = review;
+    const bool reverted = review == Review::Reverted || review == Review::Undone;
+    m_action->setVisible(review == Review::Applied || review == Review::Reverted);
+    m_action->setText(review == Review::Reverted ? tr("Restore") : tr("Reject"));
+    m_action->setToolTip(review == Review::Reverted ? tr("Bring back what QODE changed in %1 in this turn").arg(m_change.path)
+                                                    : tr("Revert what QODE changed in %1 in this turn (every edit of it in the turn)").arg(m_change.path));
+    QFont f = m_path->font();
+    f.setStrikeOut(reverted);
+    m_path->setFont(f);
+    m_note->setText(reverted ? tr("Reverted") : m_change.note);
+    m_note->setVisible(!m_note->text().isEmpty());
+    applyTheme();
+}
+
 void AiChangeCard::applyTheme()
 {
     const Theme t = Theme::byName(SettingsManager::instance().theme()).agentView();
-    m_icon->setPixmap(Icons::pixmap(m_change.ok ? QStringLiteral(":/new-icons/check.svg") : QStringLiteral(":/new-icons/circle-x.svg"),
-                                    m_change.ok ? t.success : t.danger, 16));
+    if (m_review == Review::Reverted || m_review == Review::Undone)
+        m_icon->setPixmap(Icons::pixmap(QStringLiteral(":/new-icons/undo-2.svg"), t.textMuted, 16));
+    else
+        m_icon->setPixmap(Icons::pixmap(m_change.ok ? QStringLiteral(":/new-icons/check.svg") : QStringLiteral(":/new-icons/circle-x.svg"),
+                                        m_change.ok ? t.success : t.danger, 16));
     m_toggle->setIcon(Icons::tinted(m_expanded ? QStringLiteral(":/new-icons/chevron-down.svg") : QStringLiteral(":/new-icons/chevron-right.svg"), t.textMuted));
     m_toggle->setToolTip(m_expanded ? tr("Hide the changed lines") : tr("Show the changed lines"));
     setStyleSheet(QStringLiteral("QFrame#aiChange { background: %1; border: 1px solid %2; border-radius: 8px; }"
                                  "QFrame#aiChange QWidget { background: transparent; }"
                                  "QLabel#aiChangePath { color: %3; font-weight: 600; }"
                                  "QLabel#aiChangeNote { color: %4; }"
+                                 "QToolButton#aiChangeAction { color: %4; border: 1px solid %2; border-radius: 6px; padding: 1px 8px; font-size: 8pt; }"
+                                 "QToolButton#aiChangeAction:hover { color: %3; border-color: %3; }"
                                  "QFrame#aiChange AiDiffView { background: %5; border: none; border-top: 1px solid %2; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; }")
                       .arg(t.panel.name(), t.border.name(), t.accent.name(), t.textMuted.name(), t.editorBg.name()));
 }

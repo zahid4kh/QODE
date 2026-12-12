@@ -2,6 +2,7 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -79,6 +80,7 @@ public:
     QVector<Entry> entries(int turn) const;             // turn: a number, Last or All
     bool canRedo(int turn = All) const;                 // All = anything at all
     QVector<Entry> redoEntries() const;                 // what the next redo would bring back
+    QSet<QString> revertedPaths(int turn) const;        // files with changes of `turn` that were undone and can be redone
 
     Result undo(const Scope &scope);
     Result redo(const QString &path = QString(), bool force = false);

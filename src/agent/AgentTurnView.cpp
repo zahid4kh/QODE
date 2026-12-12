@@ -546,6 +546,8 @@ void AgentTurnView::finishToolAt(int index, const ToolResult &r)
     if (r.hasChange && r.ok) { // an edit: the diff card replaces the plain row
         auto *card = new AiChangeCard(r.change, this);
         connect(card, &AiChangeCard::openRequested, this, &AgentTurnView::openRequested);
+        connect(card, &AiChangeCard::rejectRequested, this, &AgentTurnView::rejectRequested);
+        connect(card, &AiChangeCard::restoreRequested, this, &AgentTurnView::restoreRequested);
         const int at = m_layout->indexOf(it.widget);
         m_layout->removeWidget(it.widget);
         it.widget->deleteLater();
@@ -756,6 +758,28 @@ void AgentTurnView::applyTheme()
                                  "QPlainTextEdit#agentToolBody, QPlainTextEdit#agentToolBodyFailed { background: transparent; border: none; color: %5; }"
                                  "QPlainTextEdit#agentToolBodyFailed { color: %6; }")
                       .arg(t.textMuted.name(), t.currentLine.name(), t.editorBg.name(), t.border.name(), t.editorFg.name(), t.danger.name()));
+}
+
+bool AgentTurnView::setReview(const std::function<int(const QString &path)> &state)
+{
+    bool any = false;
+    for (const Item &it : std::as_const(m_items))
+        if (auto *card = qobject_cast<AiChangeCard *>(it.widget)) {
+            const int s = state(card->path());
+            card->setReview(s == 1   ? AiChangeCard::Review::Applied
+                            : s == 2 ? AiChangeCard::Review::Reverted
+                            : s == 3 ? AiChangeCard::Review::Undone
+                                     : AiChangeCard::Review::None);
+            any = any || s == 1 || s == 2;
+        }
+    return any;
+}
+
+void AgentTurnView::expandChanges()
+{
+    for (const Item &it : std::as_const(m_items))
+        if (auto *card = qobject_cast<AiChangeCard *>(it.widget))
+            card->expand();
 }
 
 } // namespace agent

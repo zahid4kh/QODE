@@ -116,7 +116,9 @@ private:
     bool writeText(const QString &abs, const QString &text);
     void updateSlash();
     void scheduleProjectChanged();
-    QWidget *turnFooter(const Message &m);
+    QWidget *turnFooter(const Message &m, AgentTurnView *review); // review: its view, when its cards offer Reject / Restore
+    void rejectFile(int turn, const QString &path);
+    void restoreFile(const QString &path);
     QWidget *summaryCard(const Message &m);
     QWidget *mcpCard();                // /mcp: the servers, live
     void rebuildMcpMenu();
@@ -142,7 +144,7 @@ private:
     void updateMentions(const QString &query);
     void closeMentions();
     // view
-    void rebuild();
+    void rebuild(bool keepScroll = false); // keepScroll: stay where the user is (a card's Reject / Restore)
     QWidget *userBubble(const Message &m);
     void wireTurn(AgentTurnView *view);
     QWidget *emptyHint();
@@ -198,6 +200,7 @@ private:
     QStringList m_allFiles;       // absolute, for the tools
     QSet<QString> m_alwaysAllow;  // tools the user allowed for the rest of this chat
     QStringList m_commandAllow;   // run_command prefixes allowed for the rest of this chat (agent/CommandRules)
+    QStringList m_rejected;       // files whose edits were rejected on a card since the last message (told to the model)
     struct Approval {
         enum { Deny, Once, Always, AlwaysProject };
         QEventLoop *loop = nullptr;

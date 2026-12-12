@@ -860,6 +860,7 @@ void AgentPanel::setProject(const QString &root)
     m_allFiles.clear();
     m_alwaysAllow.clear();
     m_commandAllow.clear();
+    m_rejected.clear();
     m_store.setDirectory(root.isEmpty() ? QString() : SettingsManager::instance().projectDataDir());
     if (!root.isEmpty()) {
         m_tools.setRoot(root);
@@ -990,6 +991,7 @@ void AgentPanel::startNewChat()
     m_session = Session::create(SettingsManager::instance().aiModel());
     m_alwaysAllow.clear();
     m_commandAllow.clear();
+    m_rejected.clear();
     setQuote(QString());
     loadJournal();
     setBusy(false);
@@ -1011,6 +1013,7 @@ void AgentPanel::loadSession(const QString &id)
     followChatProvider();
     m_alwaysAllow.clear();
     m_commandAllow.clear();
+    m_rejected.clear();
     setQuote(QString());
     loadJournal();
     setBusy(false);
@@ -1301,7 +1304,12 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
                           const QString &quoteLead, const QJsonArray &images)
 {
     const int turn = int(m_session.messages.size());
-    const QString sent = contextFor(mentioned) + (quote.isEmpty() ? QString() : AiQuote::block(quote, quoteLead) + QStringLiteral("\n\n")) + request;
+    // Files whose edits the user rejected on the change cards since the last message: said once, frozen into this one.
+    const QString rejected = m_rejected.isEmpty() ? QString()
+        : QStringLiteral("[The user rejected your earlier edits to %1 (they were reverted). Do not make them again unless asked.]\n\n")
+              .arg(m_rejected.join(QStringLiteral(", ")));
+    m_rejected.clear();
+    const QString sent = rejected + contextFor(mentioned) + (quote.isEmpty() ? QString() : AiQuote::block(quote, quoteLead) + QStringLiteral("\n\n")) + request;
 
     AgentRun::Config cfg;
     cfg.provider = provider();
@@ -1687,6 +1695,56 @@ void AgentPanel::redoFromUi()
     addNote(note);
 }
 
+// Reject on a change card: reverts every change the turn made to that file (a later change of the user's asks first).
+void AgentPanel::rejectFile(int turn, const QString &path)
+{
+    if (m_busy)
+        return;
+    Journal::Scope scope;
+    scope.turn = turn;
+    scope.path = path;
+    Journal::Result r = m_journal.undo(scope);
+    if (!r.conflicts.isEmpty()) {
+        QMessageBox ask(this);
+        ask.setIcon(QMessageBox::Warning);
+        ask.setWindowTitle(tr("File changed since"));
+        ask.setText(tr("%1 was changed after QODE left it. Revert it anyway (your later changes to it are lost)?").arg(path));
+        QPushButton *force = ask.addButton(tr("Revert Anyway"), QMessageBox::DestructiveRole);
+        ask.addButton(tr("Keep It"), QMessageBox::RejectRole);
+        ask.exec();
+        if (ask.clickedButton() == force) {
+            scope.force = true;
+            const Journal::Result more = m_journal.undo(scope);
+            r.done << more.done;
+            r.conflicts = more.conflicts;
+        }
+    }
+    saveJournal();
+    scheduleProjectChanged();
+    if (!r.done.isEmpty() && !m_rejected.contains(path))
+        m_rejected << path;
+    rebuild(true);
+    if (!r.error.isEmpty())
+        addNote(tr("Nothing was reverted: %1.").arg(r.error));
+}
+
+// Restore on a rejected card: the revert is redone.
+void AgentPanel::restoreFile(const QString &path)
+{
+    if (m_busy)
+        return;
+    const Journal::Result r = m_journal.redo(path);
+    saveJournal();
+    scheduleProjectChanged();
+    if (!r.done.isEmpty())
+        m_rejected.removeAll(path);
+    rebuild(true);
+    if (!r.conflicts.isEmpty())
+        addNote(tr("Not restored: %1.").arg(r.conflicts.join(QStringLiteral("; "))));
+    else if (!r.error.isEmpty())
+        addNote(tr("Not restored: %1.").arg(r.error));
+}
+
 // Replaces a file's whole text: through the editor tab when it is open (so Ctrl+Z still works), saved at once so that
 // the disk and the git status match; straight to disk otherwise.
 bool AgentPanel::writeText(const QString &abs, const QString &text)
@@ -2057,8 +2115,9 @@ QWidget *AgentPanel::emptyHint()
     return l;
 }
 
-void AgentPanel::rebuild()
+void AgentPanel::rebuild(bool keepScroll)
 {
+    const int scrollAt = m_scroll->verticalScrollBar()->value();
     m_liveView = nullptr; // rebuilt below when a run is going
     updateUsage();        // every change of the chat (new, loaded, run finished, compacted) comes through here
     QWidget *card = m_approval ? m_approval->card.data() : nullptr; // a card waiting for the user stays
@@ -2081,12 +2140,28 @@ void AgentPanel::rebuild()
             view->setBlocks(m.blocks);
             view->setStats(m);
             wireTurn(view);
+            bool review = false;
+            if (m.turn >= 0) {
+                // Each change card: Reject while its file's changes of this turn are in, Restore once they were reverted.
+                QSet<QString> applied, reverted;
+                for (const Journal::Entry &e : m_journal.entries(m.turn))
+                    applied.insert(e.path);
+                reverted = m_journal.revertedPaths(m.turn);
+                // Not in the journal at all: undone and its redo dropped by a later change (an empty journal says nothing).
+                const bool known = !m_journal.isEmpty() || m_journal.canRedo();
+                review = view->setReview([&](const QString &path) {
+                    return applied.contains(path) ? 1 : reverted.contains(path) ? 2 : known ? 3 : 0;
+                });
+                const int turn = m.turn;
+                connect(view, &AgentTurnView::rejectRequested, this, [this, turn](const QString &path) { rejectFile(turn, path); });
+                connect(view, &AgentTurnView::restoreRequested, this, &AgentPanel::restoreFile);
+            }
             add(view);
             if (m_lastTurn)
                 m_lastTurn->setCopyPinned(false);
             m_lastTurn = view;
             view->setCopyPinned(true);
-            if (QWidget *footer = turnFooter(m))
+            if (QWidget *footer = turnFooter(m, review ? view : nullptr))
                 add(footer);
         } else if (m.role == QLatin1String("summary")) {
             add(summaryCard(m));
@@ -2109,12 +2184,14 @@ void AgentPanel::rebuild()
     }
     if (card)
         add(card);
-    m_stick = true;
-    QTimer::singleShot(0, this, [this] { m_scroll->verticalScrollBar()->setValue(m_scroll->verticalScrollBar()->maximum()); });
+    m_stick = !keepScroll;
+    QTimer::singleShot(0, this, [this, keepScroll, scrollAt] {
+        m_scroll->verticalScrollBar()->setValue(keepScroll ? scrollAt : m_scroll->verticalScrollBar()->maximum());
+    });
 }
 
 // Under each assistant turn: what it changed, with Undo / Redo (the time and tokens are in the turn view).
-QWidget *AgentPanel::turnFooter(const Message &m)
+QWidget *AgentPanel::turnFooter(const Message &m, AgentTurnView *review)
 {
     const auto entries = m.turn >= 0 ? m_journal.entries(m.turn) : QVector<Journal::Entry>();
     const bool canRedo = m.turn >= 0 && m_journal.canRedo(m.turn);
@@ -2145,6 +2222,13 @@ QWidget *AgentPanel::turnFooter(const Message &m)
     text->setWordWrap(true);
     l->addWidget(text, 1);
     const int turn = m.turn;
+    if (review) {
+        auto *all = new QPushButton(tr("Review Changes"), row);
+        all->setObjectName(QStringLiteral("agentFooterBtn"));
+        all->setToolTip(tr("Show the changed lines of every file; Reject on a file reverts it"));
+        connect(all, &QPushButton::clicked, review, &AgentTurnView::expandChanges);
+        l->addWidget(all, 0, Qt::AlignTop);
+    }
     if (!entries.isEmpty()) {
         auto *undo = new QPushButton(tr("Undo"), row);
         undo->setObjectName(QStringLiteral("agentFooterBtn"));

@@ -261,6 +261,33 @@ QString JvmProject::testCommand(const QString &root, const QString &file, const 
     return cmd;
 }
 
+QString JvmProject::testsCommand(const QString &root, const QString &file, const QStringList &filters, QString *moduleDir)
+{
+    const BuildOf b = buildOf(root, file.isEmpty() ? root + QStringLiteral("/build.file") : file);
+    if (b.tool.isEmpty())
+        return {};
+    if (moduleDir)
+        *moduleDir = b.module.isEmpty() ? root : root + QLatin1Char('/') + b.module;
+    if (b.gradle) {
+        const QString prefix = b.module.isEmpty() ? QString() : QLatin1Char(':') + b.module + QLatin1Char(':');
+        QString cmd = b.tool + QStringLiteral(" --console=plain ") + prefix + QStringLiteral("cleanTest ") + prefix + QStringLiteral("test");
+        for (const QString &f : filters)
+            cmd += QStringLiteral(" --tests ") + shellQuote(f);
+        return cmd;
+    }
+    QString cmd = b.tool + QStringLiteral(" test");
+    if (!filters.isEmpty()) {
+        QStringList tests;
+        for (const QString &f : filters) {
+            // Maven names a method Class#method; a filter's last part is a method when it starts with a lower-case letter.
+            const QString last = f.section(QLatin1Char('.'), -1);
+            tests << (f.contains(QLatin1Char('.')) && !last.isEmpty() && last.at(0).isLower() ? f.section(QLatin1Char('.'), 0, -2) + QLatin1Char('#') + last : f);
+        }
+        cmd += QStringLiteral(" -Dsurefire.failIfNoSpecifiedTests=false -Dtest=") + shellQuote(tests.join(QLatin1Char(',')));
+    }
+    return cmd;
+}
+
 JvmProject JvmProject::detect(const QString &root, const QString &androidVariant)
 {
     JvmProject p;

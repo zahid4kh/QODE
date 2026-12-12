@@ -81,7 +81,7 @@ QString AgentRun::baseInstructions(const QString &root)
                "- When a language server checks a file you edited, the last edit of that file in each turn answers with "
                "diagnostics_after_edit: the file's errors once your edits of the turn are in. Fix the errors you caused before you answer; leave "
                "errors marked as there before your edits alone unless the task is about them. get_diagnostics shows warnings and other files. "
-               "run_command is for builds and tests.\n"
+               "run_command is for builds; run_tests runs tests and returns each failure with its file:line.\n"
                "- After moving or renaming a file, search for references to it (imports, includes, paths in build files) and fix them yourself.\n"
                "- When the user asks to undo, revert or redo changes (all of them, one file, or some lines), use undo_changes / redo_changes; "
                "list_changes shows what can be undone. Never rewrite old code from memory to undo something.\n"

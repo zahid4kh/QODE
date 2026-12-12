@@ -172,6 +172,10 @@ QJsonObject MainWindow::ideAction(const QString &action, const QJsonObject &args
         return ideDebugEvaluate(args.value("expression").toString(), args.value("frame").toInt());
     if (action == QLatin1String("terminal_output"))
         return ideTerminalOutput(args.value("tab").toInt(), args.value("lines").toInt(60));
+    if (action == QLatin1String("test_command"))
+        return ideTestCommand(args);
+    if (action == QLatin1String("test_failures"))
+        return ideTestFailures(args);
     if (action == QLatin1String("tool_groups"))
         return ideToolGroups();
     if (action.startsWith(QLatin1String("android_")) || action == QLatin1String("logcat"))

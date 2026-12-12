@@ -1349,22 +1349,10 @@ ToolResult AgentTools::deletePath(const QJsonObject &a)
 
 // --- commands -------------------------------------------------------------------------------------------------------
 
-ToolResult AgentTools::runCommand(const QJsonObject &a)
+// Runs one command line headless in `cwd`: the chat's shell (run_command) or an sh line translated for the OS
+// (Platform::setShellCommand: run_tests' commands). Stop and the timeout kill the whole process tree.
+bool AgentTools::runLine(const QString &line, const QString &cwd, int timeoutSec, bool chatShell, Ran *r, QString *error)
 {
-    const QString command = str(a, "command");
-    if (command.trimmed().isEmpty())
-        return fail(QStringLiteral("missing 'command'"));
-    if (const QString denied = commandDenied(command); !denied.isEmpty())
-        return fail(QStringLiteral("blocked: %1").arg(denied));
-    QString cwd = m_root, err;
-    if (a.contains("cwd") && !str(a, "cwd").trimmed().isEmpty() && !resolve(str(a, "cwd"), &cwd, &err))
-        return fail(err);
-    if (!QFileInfo(cwd).isDir())
-        return fail(QStringLiteral("cwd is not a folder"));
-    const int timeoutSec = qBound(1, a.contains("timeout_seconds") ? a.value("timeout_seconds").toInt() : 60, 900);
-
-    flushEdits();
-
     QProcess proc;
     m_process = &proc;
     proc.setWorkingDirectory(cwd);
@@ -1373,15 +1361,21 @@ ToolResult AgentTools::runCommand(const QJsonObject &a)
     env.insert(QStringLiteral("PAGER"), QStringLiteral("cat"));
     env.insert(QStringLiteral("GIT_PAGER"), QStringLiteral("cat"));
     env.insert(QStringLiteral("NO_COLOR"), QStringLiteral("1"));
+    if (!chatShell && !env.contains(QStringLiteral("CI")))
+        env.insert(QStringLiteral("CI"), QStringLiteral("1")); // test runners: no watch mode, no interactive prompts
     proc.setProcessEnvironment(env);
     ProcessTree::track(&proc); // own process group, so a timeout or Stop kills the whole tree (and so does QODE ending)
     QElapsedTimer clock;
     clock.start();
-    Platform::setChatShellCommand(&proc, m_shell, command);
+    if (chatShell)
+        Platform::setChatShellCommand(&proc, m_shell, line);
+    else
+        Platform::setShellCommand(&proc, line);
     proc.start();
     if (!proc.waitForStarted(3000)) {
         m_process = nullptr;
-        return fail(QStringLiteral("could not start %1").arg(m_shell.name));
+        *error = QStringLiteral("could not start %1").arg(chatShell ? m_shell.name : QStringLiteral("the shell"));
+        return false;
     }
     proc.closeWriteChannel(); // programs that wait for input end instead of hanging
 
@@ -1411,13 +1405,41 @@ ToolResult AgentTools::runCommand(const QJsonObject &a)
             proc.waitForFinished(1000);
         }
     }
-    const QByteArray out = proc.readAllStandardOutput(), errOut = proc.readAllStandardError();
-    const int code = proc.exitStatus() == QProcess::NormalExit ? proc.exitCode() : -1;
+    r->out = proc.readAllStandardOutput();
+    r->err = proc.readAllStandardError();
+    r->code = proc.exitStatus() == QProcess::NormalExit ? proc.exitCode() : -1;
+    r->timedOut = timedOut;
+    r->seconds = double(clock.elapsed()) / 1000.0;
     m_process = nullptr;
+    return true;
+}
 
+ToolResult AgentTools::runCommand(const QJsonObject &a)
+{
+    const QString command = str(a, "command");
+    if (command.trimmed().isEmpty())
+        return fail(QStringLiteral("missing 'command'"));
+    if (const QString denied = commandDenied(command); !denied.isEmpty())
+        return fail(QStringLiteral("blocked: %1").arg(denied));
+    QString cwd = m_root, err;
+    if (a.contains("cwd") && !str(a, "cwd").trimmed().isEmpty() && !resolve(str(a, "cwd"), &cwd, &err))
+        return fail(err);
+    if (!QFileInfo(cwd).isDir())
+        return fail(QStringLiteral("cwd is not a folder"));
+    const int timeoutSec = qBound(1, a.contains("timeout_seconds") ? a.value("timeout_seconds").toInt() : 60, 900);
+
+    flushEdits();
+
+    Ran ran;
+    QString startError;
+    if (!runLine(command, cwd, timeoutSec, true, &ran, &startError))
+        return fail(startError);
+    const QByteArray out = ran.out, errOut = ran.err;
+    const int code = ran.code;
+    const bool timedOut = ran.timedOut;
     if (m_cancelled)
         return fail(QStringLiteral("cancelled by the user"));
-    QJsonObject r{{"exit_code", code}, {"stdout", clipTail(out)}, {"stderr", clipTail(errOut)}, {"seconds", double(clock.elapsed()) / 1000.0}};
+    QJsonObject r{{"exit_code", code}, {"stdout", clipTail(out)}, {"stderr", clipTail(errOut)}, {"seconds", ran.seconds}};
     if (timedOut)
         r.insert("timed_out", QStringLiteral("killed after %1 s").arg(timeoutSec));
     ToolResult res = success(r, timedOut ? QStringLiteral("timed out after %1 s").arg(timeoutSec) : QStringLiteral("exit code %1").arg(code));
@@ -2121,6 +2143,7 @@ void AgentTools::registerAll()
     registerPreviewTools();
     registerHttpTools();
     registerDebugTools();
+    registerTestTools();
     registerAndroidTools();
 }
 

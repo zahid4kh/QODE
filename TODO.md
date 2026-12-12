@@ -492,7 +492,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 22. A run_tests tool
+### 22. A run_tests tool — ✅ DONE
 **Audit:** New, Medium. **Verdict:** Valid.
 
 **Do:**

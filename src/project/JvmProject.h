@@ -39,6 +39,11 @@ public:
     // -Dtest with `mavenDebugAgent` (a JDWP option) as maven.surefire.debug. Empty without a Gradle / Maven build.
     static QString testCommand(const QString &root, const QString &file, const QString &testClass, const QString &method,
                                const QStringList &initScripts = {}, const QString &mavenDebugAgent = {});
+    // The tests of the module holding `file` (the root build when `file` is empty or outside a module), limited to
+    // `filters` ("com.x.FooTest", "com.x.FooTest.method"; none = all), for the chat's run_tests: Gradle `cleanTest test
+    // --tests …`, Maven `test -Dtest=A,B#m`. `*moduleDir` gets the folder whose build/test-results or
+    // target/surefire-reports hold the results. Empty without a Gradle / Maven build.
+    static QString testsCommand(const QString &root, const QString &file, const QStringList &filters, QString *moduleDir = nullptr);
     // ~/.cache/QODE-AGENTIC/run/run-main.init.gradle (written when missing or outdated).
     static QString runMainInitScript();
 

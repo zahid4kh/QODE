@@ -188,6 +188,7 @@ private:
     void registerHttpTools();    // AgentToolsHttp.cpp
     void registerDebugTools();   // AgentToolsDebug.cpp
     void registerAndroidTools(); // AgentToolsAndroid.cpp
+    void registerTestTools();    // AgentToolsTests.cpp
     ToolResult executeExtra(const ExtraTool &tool, const QJsonObject &args);
     static QString extraCall(const ExtraTool &tool, const QJsonObject &args);
     void add(Spec spec) { m_specs.append(std::move(spec)); }
@@ -218,7 +219,15 @@ private:
     ToolResult createDirectory(const QJsonObject &a);
     ToolResult movePath(const QJsonObject &a, bool copy);
     ToolResult deletePath(const QJsonObject &a);
+    struct Ran {
+        QByteArray out, err;
+        int code = -1;
+        bool timedOut = false;
+        double seconds = 0;
+    };
+    bool runLine(const QString &line, const QString &cwd, int timeoutSec, bool chatShell, Ran *r, QString *error);
     ToolResult runCommand(const QJsonObject &a);
+    ToolResult runTests(const QJsonObject &a); // AgentToolsTests.cpp
     ToolResult listChanges(const QJsonObject &a);
     ToolResult undoChanges(const QJsonObject &a);
     ToolResult redoChanges(const QJsonObject &a);
@@ -271,6 +280,8 @@ private:
     Journal *m_journal = nullptr;
     int m_turn = 0;
     QProcess *m_process = nullptr;
+    QStringList m_failedTests; // the ids run_tests reported as failed last (its scope "failed")
+    QString m_failedRunner;
     bool m_cancelled = false;
     QJsonObject m_roundMarks; // beginRound: server id -> {mark, console}
     QHash<QString, QString> m_refLabels; // preview_snapshot's refs -> 'button "Sign up"', for the approval dialogs

@@ -17,6 +17,7 @@ public:
     explicit WrapLabel(const QString &text, QWidget *parent = nullptr);
 
     int heightForWidth(int width) const override;
+    QSize minimumSizeHint() const override;
 
 protected:
     void changeEvent(QEvent *event) override;

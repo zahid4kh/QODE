@@ -35,6 +35,19 @@ int WrapLabel::heightForWidth(int width) const
     return h;
 }
 
+// A wrapped QLabel is at least as wide as its longest word, and a tool row's input can be one long word (a ToolSearch
+// query of a dozen tool names): it held the whole transcript wider than its column, clipping every reply on the right
+// edge. Such a word is cut off in its own row instead (the folded-out row shows the whole input).
+QSize WrapLabel::minimumSizeHint() const
+{
+    QSize s = QLabel::minimumSizeHint();
+    if (wordWrap()) {
+        const QMargins m = contentsMargins();
+        s.setWidth(qMin(s.width(), m.left() + m.right() + 2 * margin() + 12 * fontMetrics().averageCharWidth()));
+    }
+    return s;
+}
+
 void WrapLabel::changeEvent(QEvent *event)
 {
     QLabel::changeEvent(event);

@@ -114,6 +114,83 @@ Diag toDiag(const QString &path, const LspDiagnostic &d)
     x.code = d.code;
     return x;
 }
+
+// `text`'s first (or last) `maxLines` lines, each clipped to `lineChars`, indented under the trace's first line.
+QString traceLines(const QString &text, int maxLines, bool tail = false, int lineChars = 160)
+{
+    QStringList rows = text.split(QLatin1Char('\n'));
+    while (!rows.isEmpty() && rows.last().trimmed().isEmpty())
+        rows.removeLast();
+    const int total = int(rows.size());
+    if (total > maxLines)
+        rows = tail ? rows.mid(total - maxLines) : rows.mid(0, maxLines);
+    QString out;
+    if (tail && total > maxLines)
+        out += QStringLiteral("\n    … (%1 lines before)").arg(total - maxLines);
+    for (QString r : rows) {
+        if (r.size() > lineChars)
+            r = r.left(lineChars) + QStringLiteral("…");
+        out += QStringLiteral("\n    ") + r;
+    }
+    if (!tail && total > maxLines)
+        out += QStringLiteral("\n    … (%1 more)").arg(total - maxLines);
+    return out;
+}
+
+int lineCount(const QString &text)
+{
+    return text.isEmpty() ? 0 : int(text.count(QLatin1Char('\n'))) + (text.endsWith(QLatin1Char('\n')) ? 0 : 1);
+}
+
+// What a tool call showed the model, in a few lines: it is replayed in later turns (Message::digest), so the model
+// does not read the same files or run the same searches again. Only data the model already got in this run, masked.
+QString toolTrace(const QString &name, const QString &call, const ToolResult &r)
+{
+    const QJsonObject &o = r.response;
+    const QString head = call.isEmpty() ? name : call;
+    QString t;
+    if (o.contains(QLatin1String("error")) && !r.hasChange) {
+        t = QStringLiteral("- %1 → failed: %2").arg(head, o.value(QLatin1String("error")).toString().left(200));
+    } else if (r.hasChange) {
+        t = QStringLiteral("- %1 → %2 lines %3-%4 (+%5 -%6)")
+                .arg(head, r.change.path)
+                .arg(r.change.startLine)
+                .arg(qMax(r.change.startLine, r.change.endLine))
+                .arg(lineCount(r.change.after))
+                .arg(lineCount(r.change.before));
+    } else if (name == QLatin1String("read_file")) {
+        const int start = o.value(QLatin1String("start_line")).toInt(), end = o.value(QLatin1String("end_line")).toInt();
+        t = QStringLiteral("- %1 → lines %2-%3 of %4").arg(head).arg(start).arg(end).arg(o.value(QLatin1String("total_lines")).toInt());
+        if (end - start < 60) // a small file or a function: enough to edit from without reading it again
+            t += traceLines(o.value(QLatin1String("content")).toString(), 40);
+    } else if (name == QLatin1String("search_text")) {
+        t = QStringLiteral("- %1 → %2").arg(head, r.summary) + traceLines(o.value(QLatin1String("matches")).toString(), 8, false, 140);
+    } else if (name == QLatin1String("semantic_search")) {
+        QStringList heads;
+        for (const QString &l : o.value(QLatin1String("results")).toString().split(QLatin1Char('\n')))
+            if (l.startsWith(QLatin1String("== ")))
+                heads << l.mid(3);
+        t = QStringLiteral("- %1 → %2").arg(head, r.summary) + traceLines(heads.join(QLatin1Char('\n')), 6);
+    } else if (name == QLatin1String("run_command") || name == QLatin1String("run_tests")) {
+        QString out = o.value(QLatin1String("stdout")).toString();
+        const QString err = o.value(QLatin1String("stderr")).toString();
+        if (!err.trimmed().isEmpty())
+            out += (out.isEmpty() ? QString() : QStringLiteral("\n")) + err;
+        if (o.contains(QLatin1String("output")))
+            out = o.value(QLatin1String("output")).toString();
+        if (o.contains(QLatin1String("failures")))
+            out = QString::fromUtf8(QJsonDocument(o.value(QLatin1String("failures")).toArray()).toJson(QJsonDocument::Compact)).left(800);
+        t = QStringLiteral("- %1 → %2").arg(head, r.summary) + traceLines(out, 10, !o.contains(QLatin1String("failures")));
+    } else if (o.contains(QLatin1String("problems")) || o.contains(QLatin1String("diagnostics"))) {
+        const QString rows = o.value(o.contains(QLatin1String("problems")) ? QLatin1String("problems") : QLatin1String("diagnostics")).toString();
+        t = QStringLiteral("- %1 → %2").arg(head, r.summary) + traceLines(rows, 5);
+    } else {
+        t = QStringLiteral("- %1%2").arg(head, r.summary.isEmpty() ? QString() : QStringLiteral(" → ") + r.summary);
+    }
+    if (!r.ok && !t.contains(QLatin1String("failed")))
+        t += QStringLiteral(" (failed)");
+    return maskSecrets(t).left(2400);
+}
 } // namespace
 
 AgentPanel::AgentPanel(QWidget *parent)
@@ -1481,6 +1558,7 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
                 b.done = true;
                 b.ok = r.ok;
                 b.summary = r.summary;
+                b.trace = toolTrace(b.name, b.text, r);
                 b.hasChange = r.hasChange && r.ok;
                 if (b.hasChange)
                     b.change = r.change;
@@ -1658,8 +1736,9 @@ void AgentPanel::compact()
         "You compact a conversation between a user and a coding agent so the work can continue from the summary alone. Write the summary for the "
         "agent itself, not for the user. Cover: the user's goals and requests; decisions, constraints and preferences they stated; facts learned about "
         "the project (stack, layout, commands, conventions); every file created, changed, moved or deleted, and why; commands run and what they showed; "
-        "problems still open and the next steps. Be dense and factual, use short bullet lists, no filler, at most 700 words. Keep exact file paths, "
-        "names and commands.");
+        "problems still open and the next steps. The agent's turns end with notes on its tool calls ([What I did in this turn]): keep from them what is "
+        "still useful (the files and line ranges that matter, what searches found, command and test results). Be dense and factual, use short bullet "
+        "lists, no filler, at most 700 words. Keep exact file paths, names and commands.");
 
     m_compacting = true;
     m_status = tr("Compacting the conversation…");
@@ -2211,6 +2290,10 @@ void AgentPanel::finishRun(const QString &error)
     if (!m_live.blocks.isEmpty()) {
         m_live.time = QDateTime::currentDateTime();
         m_live.ms = m_runClock.elapsed();
+        // Frozen here: later requests replay it verbatim. Past the chat's budget a turn keeps only its actions() line,
+        // so no earlier digest ever has to change (that would move the cached prefix); /compact starts the budget over.
+        if (m_session.digestSize() < Session::kDigestBudget)
+            m_live.digest = m_live.buildDigest(Session::kDigestChars);
         m_session.messages.append(m_live);
     }
     m_live = Message();

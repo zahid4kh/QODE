@@ -25,6 +25,7 @@ struct Block {
     QString summary;   // what came out ("200 lines")
     bool hasChange = false;
     AiChange change;   // edit tools: the diff card
+    QString trace;     // what the model learned from the call, in a few lines (toolTrace); the source of Message::digest
 
     QJsonObject toJson() const;
     static Block fromJson(const QJsonObject &o);
@@ -62,11 +63,16 @@ struct Message {
     int requests = 0, promptTokens = 0, cachedTokens = 0, outputTokens = 0, contextTokens = 0; // summary: what /compact cost
     QVector<RequestStats> requestLog; // every request in order (also the stopped one)
     qint64 ms = 0;                    // wall time of the whole turn, tools included
+    // assistant: what the tools found and did, built once from the blocks' traces when the turn ends (buildDigest) and
+    // replayed after the answer from then on. Never rebuilt: it is part of the cached prefix of every later request.
+    QString digest;
 
     // The visible answer: all text blocks of an assistant turn.
     QString answer() const;
     // Short list of what the turn did to the project ("edited a.cpp, ran `make`"), for the model's own history.
     QString actions() const;
+    // The digest of this turn's tool calls, at most `maxChars` (empty when no call left a trace).
+    QString buildDigest(int maxChars) const;
 
     QJsonObject toJson() const;
     static Message fromJson(const QJsonObject &o);
@@ -86,9 +92,14 @@ struct Session {
     QStringList toolGroups;
 
     static Session create(const QString &model);
-    // Gemini `contents` of the earlier turns: prompts (with their pictures as `inlineData` parts) and final answers (the
-    // tool traces are not replayed). Starts at the last summary when the chat was compacted.
+    // Gemini `contents` of the earlier turns: prompts (with their pictures as `inlineData` parts) and final answers, each
+    // followed by its digest as plain text (or by the one-line actions() for turns without one). Starts at the last
+    // summary when the chat was compacted.
     QJsonArray history() const;
+    // Characters of digest kept since the last summary: a new turn gets no digest once this passes kDigestBudget.
+    int digestSize() const;
+    static constexpr int kDigestChars = 5000;   // one turn
+    static constexpr int kDigestBudget = 60000; // the whole chat until the next /compact
     QJsonObject toJson() const;
     static Session fromJson(const QJsonObject &o);
 };

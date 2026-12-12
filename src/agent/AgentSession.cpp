@@ -26,6 +26,8 @@ QJsonObject Block::toJson() const
         o.insert(QStringLiteral("summary"), summary);
         if (hasChange)
             o.insert(QStringLiteral("change"), change.toJson());
+        if (!trace.isEmpty())
+            o.insert(QStringLiteral("trace"), trace);
     }
     return o;
 }
@@ -41,6 +43,7 @@ Block Block::fromJson(const QJsonObject &o)
         b.done = true; // a saved tool call is over, even if the run was cut short
         b.ok = o.value(QStringLiteral("ok")).toBool();
         b.summary = o.value(QStringLiteral("summary")).toString();
+        b.trace = o.value(QStringLiteral("trace")).toString();
         if (o.contains(QStringLiteral("change"))) {
             b.hasChange = true;
             b.change = AiChange::fromJson(o.value(QStringLiteral("change")).toObject());
@@ -84,6 +87,25 @@ QString Message::actions() const
     if (!other.isEmpty())
         out << QStringLiteral("also: %1").arg(other.mid(0, 12).join(QStringLiteral("; ")));
     return out.join(QStringLiteral("; "));
+}
+
+QString Message::buildDigest(int maxChars) const
+{
+    QStringList lines;
+    int size = 0, left = 0;
+    for (const Block &b : blocks) {
+        if (b.kind != Block::Tool || b.trace.isEmpty())
+            continue;
+        if (size + b.trace.size() + 1 > maxChars) {
+            ++left;
+            continue;
+        }
+        lines << b.trace;
+        size += int(b.trace.size()) + 1;
+    }
+    if (left > 0)
+        lines << QStringLiteral("(%1 more calls not listed)").arg(left);
+    return lines.join(QLatin1Char('\n'));
 }
 
 QJsonObject RequestStats::toJson() const
@@ -160,6 +182,8 @@ QJsonObject Message::toJson() const
     }
     if (ms > 0)
         o.insert(QStringLiteral("ms"), ms);
+    if (!digest.isEmpty())
+        o.insert(QStringLiteral("digest"), digest);
     return o;
 }
 
@@ -183,6 +207,7 @@ Message Message::fromJson(const QJsonObject &o)
     for (const QJsonValue &v : o.value(QStringLiteral("requestLog")).toArray())
         m.requestLog.append(RequestStats::fromJson(v.toObject()));
     m.ms = o.value(QStringLiteral("ms")).toInteger();
+    m.digest = o.value(QStringLiteral("digest")).toString();
     for (const QJsonValue &v : o.value(QStringLiteral("files")).toArray())
         m.files << v.toString();
     for (const QJsonValue &v : o.value(QStringLiteral("blocks")).toArray())
@@ -243,9 +268,13 @@ QJsonArray Session::history() const
             add(QStringLiteral("user"), m.sent.isEmpty() ? m.text : m.sent, m.images);
         } else if (m.role == QLatin1String("assistant")) {
             QString text = m.answer();
-            const QString acts = m.actions();
-            if (!acts.isEmpty())
-                text += QStringLiteral("\n\n(%1)").arg(acts);
+            if (!m.digest.isEmpty()) {
+                text += QStringLiteral("\n\n[What I did in this turn: my tool calls and what they showed]\n%1").arg(m.digest);
+            } else {
+                const QString acts = m.actions();
+                if (!acts.isEmpty())
+                    text += QStringLiteral("\n\n(%1)").arg(acts);
+            }
             add(QStringLiteral("model"), text);
         }
     }
@@ -255,6 +284,18 @@ QJsonArray Session::history() const
     for (const Turn &t : turns)
         out.append(QJsonObject{{QStringLiteral("role"), t.role}, {QStringLiteral("parts"), userParts(t.text, t.images)}});
     return out;
+}
+
+int Session::digestSize() const
+{
+    int size = 0;
+    for (int i = messages.size() - 1; i >= 0; --i) {
+        const Message &m = messages.at(i);
+        if (m.role == QLatin1String("summary"))
+            break;
+        size += int(m.digest.size());
+    }
+    return size;
 }
 
 QJsonObject Session::toJson() const

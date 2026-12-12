@@ -59,7 +59,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ## Part A — Improvements (1–18)
 
-### 1. Replay a bounded tool trace across turns
+### 1. Replay a bounded tool trace across turns — ✅ DONE (option A: every turn keeps its digest; a chat budget of 60k characters until /compact; rejected files (#9 step 5) are not in the digest, which is frozen before the user reviews)
 **Audit:** Improve, Big. **Verdict:** Valid. This is the single biggest quality lever in the list.
 
 **Now:** `Session::history()` (`src/agent/AgentSession.cpp:212`) replays the user's `sent` text, the final answer (`Message::answer()`) and a one-line `(actions)` list (`Message::actions()`). Tool results and the files read are gone on the next turn, so the model re-reads the same files and re-runs the same searches.

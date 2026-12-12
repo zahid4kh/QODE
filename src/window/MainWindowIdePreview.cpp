@@ -638,7 +638,7 @@ QJsonObject MainWindow::idePreviewAction(const QString &action, const QJsonObjec
             "else el=document.querySelector(%1);"
             "if(!el)return JSON.stringify({found:false});"
             "el.scrollIntoView({block:'center'});"
-            "const what=el.tagName.toLowerCase()+(el.id?'#'+el.id:'')+' '+JSON.stringify((el.innerText||el.placeholder||el.getAttribute('aria-label')||el.name||'').trim().slice(0,60));"
+            "const what=el.tagName.toLowerCase()+(el.id?'#'+el.id:'')+' '+JSON.stringify((el.innerText||el.placeholder||el.getAttribute('aria-label')||(el.labels&&el.labels.length?el.labels[0].innerText:'')||el.name||'').trim().slice(0,60));"
             "if(%2){const r=el.getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;"
             "const m={bubbles:true,cancelable:true,composed:true,clientX:x,clientY:y,button:0,view:window};"
             "const p=Object.assign({pointerId:1,pointerType:'mouse',isPrimary:true},m);"

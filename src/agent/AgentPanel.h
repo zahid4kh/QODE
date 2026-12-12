@@ -143,6 +143,11 @@ private:
     // mentions
     void updateMentions(const QString &query);
     void closeMentions();
+    // @problems, @git, @terminal, @selection, @preview, @logcat (AgentPanelMentions.cpp): the popup's entries for a
+    // query, the word an entry inserts, and the blocks they stand for when a message is sent ("" = none in it).
+    QStringList specialMentions(const QString &query) const;
+    static QString mentionValue(const QString &item);
+    QString expandMentions(const QString &prompt);
     // view
     void rebuild(bool keepScroll = false); // keepScroll: stay where the user is (a card's Reject / Restore)
     QWidget *userBubble(const Message &m);

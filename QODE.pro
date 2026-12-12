@@ -105,6 +105,7 @@ SOURCES += \
     src/agent/AgentPanel.cpp \
     src/agent/AgentPanelMcp.cpp \
     src/agent/AgentPanelApproval.cpp \
+    src/agent/AgentPanelMentions.cpp \
     src/agent/CommandRules.cpp \
     src/agent/CommandRulesDialog.cpp \
     src/agent/AgentPanelUsage.cpp \

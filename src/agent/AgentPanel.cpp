@@ -408,7 +408,7 @@ AgentPanel::AgentPanel(QWidget *parent)
         else if (key == Qt::Key_Escape)
             closeMentions();
         else if (m_popup->count()) {
-            m_input->completeMention(m_popup->current());
+            m_input->completeMention(mentionValue(m_popup->current()));
             closeMentions();
         } else {
             closeMentions();
@@ -421,7 +421,7 @@ AgentPanel::AgentPanel(QWidget *parent)
             m_input->setFocus();
             return;
         }
-        m_input->completeMention(p);
+        m_input->completeMention(mentionValue(p));
         closeMentions();
         m_input->setFocus();
     });
@@ -1309,14 +1309,15 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
         : QStringLiteral("[The user rejected your earlier edits to %1 (they were reverted). Do not make them again unless asked.]\n\n")
               .arg(m_rejected.join(QStringLiteral(", ")));
     m_rejected.clear();
-    const QString sent = rejected + contextFor(mentioned) + (quote.isEmpty() ? QString() : AiQuote::block(quote, quoteLead) + QStringLiteral("\n\n")) + request;
+    prepareToolGroups(); // before the mentions: @preview / @logcat use the group's tools
+    const QString sent = rejected + expandMentions(request) + contextFor(mentioned)
+                         + (quote.isEmpty() ? QString() : AiQuote::block(quote, quoteLead) + QStringLiteral("\n\n")) + request;
 
     AgentRun::Config cfg;
     cfg.provider = provider();
     cfg.effort = SettingsManager::instance().aiEffort();
     cfg.apiKey = AiEnv::apiKey(provider(), m_root);
     cfg.model = m_modelName;
-    prepareToolGroups();
     m_tools.setShell(SettingsManager::instance().aiShell());
     cfg.systemInstruction = AgentRun::systemPrompt(m_root) + m_tools.environmentPrompt() + m_tools.groupPrompt() + m_mcp->promptSection();
     prepareMcpTools();
@@ -2012,6 +2013,12 @@ void AgentPanel::updateMentions(const QString &query)
             result << m_files.at(scored.at(i).second);
     }
     result = result.mid(0, 8);
+    // The special mentions: first when the query names one, after the open files when nothing is typed yet.
+    const QStringList specials = specialMentions(query);
+    if (!query.isEmpty())
+        result = (specials + result).mid(0, 10);
+    else
+        result = (result.mid(0, 4) + specials + result.mid(4)).mid(0, 10);
     if (result.isEmpty()) {
         closeMentions();
         return;

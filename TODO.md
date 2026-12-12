@@ -417,7 +417,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 18. Mentions for the things the tools already know
+### 18. Mentions for the things the tools already know — ✅ DONE
 **Audit:** Improve, Micro. **Verdict:** Valid. Small if it reuses the Fix builders.
 
 **Now:** `AiInput` `@` → file mentions (fuzzy over `m_files`, open files first).
@@ -432,6 +432,8 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 **Test:** "why does this fail @terminal" → the model answers without calling terminal_output.
 
 **Files:** `ai/AiInput.*`, `agent/AgentPanel.cpp`, `window/MainWindowFix.cpp` (shared builders exposed through the IDE hook), `dev-docs/agent.md`.
+
+**Done:** `agent/AgentPanelMentions.cpp`. Differences: the blocks come from the chat's own read-only tools (`AgentTools::execute`), not from the Fix builders; the bubble shows the text as typed, without chips. Only @terminal was tried live.
 
 ---
 

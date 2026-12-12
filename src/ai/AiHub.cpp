@@ -121,6 +121,11 @@ void AiHub::editApiKey()
     m_agent->editApiKey();
 }
 
+void AiHub::editApiKeyFor(AiEnv::Provider provider)
+{
+    m_agent->editApiKeyFor(provider);
+}
+
 void AiHub::showMcpServers()
 {
     m_agent->showMcpServers();

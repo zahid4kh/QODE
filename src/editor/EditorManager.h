@@ -76,6 +76,7 @@ public:
 
     void setProjectRoot(const QString &root); // breadcrumbs show paths relative to it
     void setRecentProjects(const QStringList &paths); // listed on the welcome page
+    void setChatSetup(bool show, bool claudeCode);    // the welcome page's "Set up QODE chat" card
 
     void nextTab();
     void previousTab();
@@ -109,6 +110,9 @@ signals:
     void openRecentProjectRequested(const QString &path);
     void removeRecentProjectRequested(const QString &path);
     void clearRecentProjectsRequested();
+    void chatKeyRequested(bool claude);
+    void claudeCodeRequested();
+    void chatSetupDismissed();
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;

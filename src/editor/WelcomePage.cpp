@@ -6,6 +6,8 @@
 #include "settings/Theme.h"
 
 #include <QDir>
+#include <QFrame>
+#include <QHBoxLayout>
 #include <QFileInfo>
 #include <QLabel>
 #include <QListWidget>
@@ -174,6 +176,50 @@ WelcomePage::WelcomePage(QWidget *parent)
     addButton(tr("New File"), &WelcomePage::newFileRequested);
     addButton(tr("Open File…"), &WelcomePage::openFileRequested);
 
+    // First run: no key for the chat yet.
+    m_setup = new QFrame(content);
+    m_setup->setObjectName(QStringLiteral("welcomeSetup"));
+    m_setup->setFixedWidth(560);
+    {
+        auto *sl = new QVBoxLayout(m_setup);
+        sl->setContentsMargins(16, 12, 16, 12);
+        sl->setSpacing(6);
+        auto *head = new QLabel(tr("Set up QODE chat"), m_setup);
+        QFont hf = head->font();
+        hf.setWeight(QFont::DemiBold);
+        head->setFont(hf);
+        sl->addWidget(head);
+        auto *text = new QLabel(tr("The chat works with your own Gemini or Claude API key. The key is kept in a file only you can read, "
+                                   "and goes nowhere but to the provider."), m_setup);
+        text->setObjectName(QStringLiteral("emptyText"));
+        text->setWordWrap(true);
+        sl->addWidget(text);
+        auto *row = new QHBoxLayout;
+        row->setSpacing(6);
+        auto *gemini = new QPushButton(tr("Gemini Key…"), m_setup);
+        auto *claude = new QPushButton(tr("Claude Key…"), m_setup);
+        m_setupClaudeCode = new QPushButton(tr("Use Claude Code"), m_setup);
+        m_setupClaudeCode->setToolTip(tr("Claude Code is installed: use it with your Claude account instead"));
+        auto *later = new QPushButton(tr("Not Now"), m_setup);
+        later->setFlat(true);
+        connect(gemini, &QPushButton::clicked, this, [this] { emit chatKeyRequested(false); });
+        connect(claude, &QPushButton::clicked, this, [this] { emit chatKeyRequested(true); });
+        connect(m_setupClaudeCode, &QPushButton::clicked, this, &WelcomePage::claudeCodeRequested);
+        connect(later, &QPushButton::clicked, this, [this] {
+            m_setup->hide();
+            emit chatSetupDismissed();
+        });
+        row->addWidget(gemini);
+        row->addWidget(claude);
+        row->addWidget(m_setupClaudeCode);
+        row->addStretch(1);
+        row->addWidget(later);
+        sl->addLayout(row);
+    }
+    m_setup->hide();
+    wl->addSpacing(8);
+    wl->addWidget(m_setup, 0, Qt::AlignCenter);
+
     wl->addSpacing(14);
     m_recentTitle = new QLabel(tr("RECENT PROJECTS"), content);
     m_recentTitle->setObjectName(QStringLiteral("emptyText"));
@@ -217,6 +263,12 @@ void WelcomePage::setRecentProjects(const QStringList &paths)
     fitRecent();
     m_recent->setVisible(shown > 0);
     m_recentTitle->setVisible(shown > 0);
+}
+
+void WelcomePage::setChatSetup(bool show, bool claudeCode)
+{
+    m_setupClaudeCode->setVisible(claudeCode);
+    m_setup->setVisible(show);
 }
 
 void WelcomePage::fitRecent()

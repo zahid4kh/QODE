@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ai/AiEnv.h"
+
 #include <QJsonObject>
 #include <QStringList>
 #include <QWidget>
@@ -41,6 +43,7 @@ public:
     void setIdeHandler(std::function<QJsonObject(const QString &action, const QJsonObject &args)> handler);
     void focusInput();
     void editApiKey();
+    void editApiKeyFor(AiEnv::Provider provider);
     void showMcpServers(); // the QODE chat's MCP servers dialog
     // "Fix with QODE" (AgentPanel::startFix), on the QODE chat page.
     void startFix(const QString &display, const QString &request, const QStringList &files, const QString &quote, const QString &quoteLead);

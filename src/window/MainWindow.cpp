@@ -3,6 +3,9 @@
 #include "Island.h"
 #include "SideSections.h"
 #include "ai/AiHub.h"
+#include "claudecode/ClaudeCodeCli.h"
+#include "ai/AiModels.h"
+#include "ai/AiEnv.h"
 #include "app/InstanceRegistry.h"
 #include "app/StartupProfile.h"
 #include "cpp/CppTools.h"
@@ -363,6 +366,25 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_editors, &EditorManager::openRecentProjectRequested, this, &MainWindow::openRecentProject);
     connect(m_editors, &EditorManager::removeRecentProjectRequested, &SettingsManager::instance(), &SettingsManager::removeRecentProject);
     connect(m_editors, &EditorManager::clearRecentProjectsRequested, &SettingsManager::instance(), &SettingsManager::clearRecentProjects);
+    connect(m_editors, &EditorManager::chatKeyRequested, this, [this](bool claude) {
+        const AiEnv::Provider p = claude ? AiEnv::Provider::Claude : AiEnv::Provider::Gemini;
+        m_ai->editApiKeyFor(p);
+        updateChatSetup();
+        if (AiEnv::apiKey(p, m_projects->root()).isEmpty())
+            return;
+        // The chat's model follows the key that was just added when its own provider has none.
+        const QString model = SettingsManager::instance().aiModel();
+        if (AiEnv::providerForModel(model) != p && AiEnv::apiKey(AiEnv::providerForModel(model), m_projects->root()).isEmpty())
+            SettingsManager::instance().setAiModel(QString::fromLatin1(claude ? AiModels::kClaude[0].id : AiModels::kGemini[0].id));
+        m_ai->setPage(AiHub::Page::Qode);
+        setAgentVisible(true);
+    });
+    connect(m_editors, &EditorManager::claudeCodeRequested, this, [this] {
+        m_ai->setPage(AiHub::Page::ClaudeCode);
+        setAgentVisible(true);
+    });
+    connect(m_editors, &EditorManager::chatSetupDismissed, this, [] { SettingsManager::instance().setChatSetupDismissed(true); });
+    updateChatSetup();
     connect(&SettingsManager::instance(), &SettingsManager::recentProjectsChanged, this, &MainWindow::refreshRecentProjects);
     refreshRecentProjects();
 
@@ -897,6 +919,13 @@ bool MainWindow::closeProject()
 void MainWindow::refreshRecentProjects()
 {
     m_editors->setRecentProjects(SettingsManager::instance().recentProjects());
+}
+
+void MainWindow::updateChatSetup()
+{
+    const QString root = m_projects->root();
+    const bool noKey = AiEnv::apiKey(AiEnv::Provider::Gemini, root).isEmpty() && AiEnv::apiKey(AiEnv::Provider::Claude, root).isEmpty();
+    m_editors->setChatSetup(noKey && !SettingsManager::instance().chatSetupDismissed(), !claudecode::executable().isEmpty());
 }
 
 void MainWindow::openRecentProject(const QString &path)

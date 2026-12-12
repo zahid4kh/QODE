@@ -258,6 +258,9 @@ public:
     // The codebase index also ranks by meaning with Gemini embeddings (sends code sections to Google), global; default on.
     bool codeEmbeddings() const;
     void setCodeEmbeddings(bool on);
+    // The welcome page's "Set up QODE chat" card was closed with Not now (global).
+    bool chatSetupDismissed() const;
+    void setChatSetupDismissed(bool dismissed);
     // The Claude Code view (global): "model", "permissionMode", "auth" (account | apiKey); "" when unset.
     QString claudeCode(const QString &key) const;
     void setClaudeCode(const QString &key, const QString &value);

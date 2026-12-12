@@ -1058,6 +1058,16 @@ void SettingsManager::setCodeEmbeddings(bool on)
     m_settings.setValue(QStringLiteral("ai/codeEmbeddings"), on);
 }
 
+bool SettingsManager::chatSetupDismissed() const
+{
+    return m_settings.value(QStringLiteral("ui/chatSetupDismissed"), false).toBool();
+}
+
+void SettingsManager::setChatSetupDismissed(bool dismissed)
+{
+    m_settings.setValue(QStringLiteral("ui/chatSetupDismissed"), dismissed);
+}
+
 QString SettingsManager::claudeCode(const QString &key) const
 {
     return m_settings.value(QStringLiteral("claudeCode/") + key).toString();

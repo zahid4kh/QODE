@@ -42,15 +42,22 @@ AgentRun::AgentRun(AgentTools *tools, QObject *parent)
     connect(m_tick, &QTimer::timeout, this, [this] { emit requestProgress(currentRequest()); });
 }
 
-QString AgentRun::systemPrompt(const QString &root)
+QString AgentRun::systemPrompt(const QString &root, const QString &rules)
 {
     QString text = baseInstructions(root);
-    QFile f(root + QStringLiteral("/AGENTS.md"));
-    if (f.open(QIODevice::ReadOnly)) {
-        QString agents = QString::fromUtf8(f.read(16000));
-        if (!agents.trimmed().isEmpty())
-            text += QStringLiteral("\n\nProject instructions from AGENTS.md (written for agents like you; follow them):\n%1").arg(agents.trimmed());
+    for (const QString &name : {QStringLiteral("AGENTS.md"), QStringLiteral("CLAUDE.md")}) { // many repos have only CLAUDE.md
+        QFile f(root + QLatin1Char('/') + name);
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        const QString agents = QString::fromUtf8(f.read(16000)).trimmed();
+        if (agents.isEmpty())
+            continue;
+        text += QStringLiteral("\n\nProject instructions from %1 (written for agents like you; follow them):\n%2").arg(name, agents);
+        break;
     }
+    if (!rules.trimmed().isEmpty())
+        text += QStringLiteral("\n\nThe user's own rules for this project (set in QODE, not in the project's files; they take precedence over the "
+                               "project instructions above):\n%1").arg(rules.trimmed());
     return text;
 }
 

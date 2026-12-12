@@ -184,7 +184,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 6. Project instructions that can be updated
+### 6. Project instructions that can be updated — ✅ DONE
 **Audit:** Improve, Medium. **Verdict:** Valid.
 
 **Now:** `/init` writes AGENTS.md through a normal run and **refuses when it exists**. `AgentRun::systemPrompt` appends AGENTS.md. There is no QODE-side per-project rules file.

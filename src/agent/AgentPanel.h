@@ -114,6 +114,8 @@ private:
     void redoFromUi();
     // Edit an earlier message (the chat goes back to before it, QODE's changes since are undone) or only restore the
     // project to before it. `index` is the user message in m_session.messages.
+    QString rulesFile() const; // the user's rules for the project, in QODE's project data ("" = no project)
+    void editRules();
     bool canEdit(int index) const;
     bool canRestore(int index) const;
     void beginEdit(int index);

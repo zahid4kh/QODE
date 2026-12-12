@@ -108,6 +108,7 @@ SOURCES += \
     src/agent/AgentPanelMentions.cpp \
     src/agent/CommandRules.cpp \
     src/agent/CommandRulesDialog.cpp \
+    src/agent/ProjectRulesDialog.cpp \
     src/agent/AgentPanelUsage.cpp \
     src/mcp/McpClient.cpp \
     src/mcp/McpConfig.cpp \
@@ -465,6 +466,7 @@ HEADERS += \
     src/agent/AgentPanel.h \
     src/agent/CommandRules.h \
     src/agent/CommandRulesDialog.h \
+    src/agent/ProjectRulesDialog.h \
     src/mcp/McpClient.h \
     src/mcp/McpConfig.h \
     src/mcp/McpDialog.h \

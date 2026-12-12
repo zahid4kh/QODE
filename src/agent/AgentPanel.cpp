@@ -7,6 +7,7 @@
 #include "agent/AgentRun.h"
 #include "agent/AgentToolHelpers.h"
 #include "agent/AgentTurnView.h"
+#include "agent/ProjectRulesDialog.h"
 #include "claudecode/ClaudeCodeInfo.h"
 #include "claudecode/ContextMeter.h"
 #include "claudecode/ClaudeCodePrompt.h"
@@ -1114,6 +1115,7 @@ void AgentPanel::rebuildHistoryMenu()
         connect(a, &QAction::triggered, this, [this, i] { restoreTo(i); });
     }
     restore->setEnabled(!restore->isEmpty());
+    menu->addAction(tr("Project Rules…"), this, &AgentPanel::editRules)->setEnabled(!m_root.isEmpty());
     const auto sessions = m_store.list();
     if (!sessions.isEmpty())
         menu->addSeparator();
@@ -1402,7 +1404,7 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
     cfg.apiKey = AiEnv::apiKey(provider(), m_root);
     cfg.model = m_modelName;
     m_tools.setShell(SettingsManager::instance().aiShell());
-    cfg.systemInstruction = AgentRun::systemPrompt(m_root) + m_tools.environmentPrompt() + m_tools.groupPrompt() + m_mcp->promptSection();
+    cfg.systemInstruction = AgentRun::systemPrompt(m_root, ProjectRulesDialog::read(rulesFile()).left(ProjectRulesDialog::kMaxChars)) + m_tools.environmentPrompt() + m_tools.groupPrompt() + m_mcp->promptSection();
     prepareMcpTools();
     cfg.contents = m_session.history();
     cfg.contents.append(QJsonObject{{"role", "user"}, {"parts", userParts(sent, images)}});
@@ -1517,7 +1519,8 @@ namespace {
 struct SlashCommand {
     const char *name, *help;
 };
-const SlashCommand kSlash[] = {{"/init", "create AGENTS.md: a summary of the project for agents"},
+const SlashCommand kSlash[] = {{"/init", "create AGENTS.md (a summary of the project for agents), or bring it up to date (/init --fresh: rewrite it)"},
+                               {"/rules", "your rules for QODE in this project (kept in QODE, not in the project)"},
                                {"/compact", "summarize this chat to free up context"},
                                {"/undo", "undo the agent's last changes (/undo all: everything)"},
                                {"/redo", "bring back what was undone"},
@@ -1526,12 +1529,22 @@ const SlashCommand kSlash[] = {{"/init", "create AGENTS.md: a summary of the pro
 const char *kInitPrompt =
     "Create the file AGENTS.md in the project root: a briefing that future coding agents read before they touch this project. "
     "First explore: directory_tree, README, the build files (package.json, build.gradle*, pom.xml, CMakeLists.txt, *.pro, Cargo.toml, "
-    "pyproject.toml, Makefile ... whatever exists) and a few central source files. Then write the file with create_file. Contents, in this order and in "
+    "pyproject.toml, Makefile ... whatever exists) and a few central source files. Then write the file with create_file (overwrite: true if it exists). Contents, in this order and in "
     "plain Markdown: (1) one paragraph: what the project is and does; (2) tech stack: language(s), frameworks, key libraries, versions that matter; "
     "(3) layout: the important folders and files and what lives where; (4) how to build, run and test, using only commands you saw in the build files or "
     "README; (5) code conventions you can actually observe (naming, formatting, patterns, where new code goes); (6) pitfalls and things not to touch. "
     "Only state what you verified in the files; leave a section out rather than guess. Keep it under about 120 lines. Do not change any other file. "
     "Finish with two sentences on what you wrote.";
+
+// /init when AGENTS.md exists: a small, reviewable update instead of a rewrite.
+const char *kInitUpdatePrompt =
+    "AGENTS.md exists in the project root. Bring it up to date; do not rewrite it. First read it with read_file. Then check what it says "
+    "against the project: directory_tree, the build files (package.json, build.gradle*, pom.xml, CMakeLists.txt, *.pro, Cargo.toml, "
+    "pyproject.toml, Makefile ... whatever exists), the README and the test setup. Correct what is wrong or out of date (renamed or removed "
+    "folders, build, run and test commands that changed) and add what is missing and verified (new important folders, commands you saw in "
+    "the build files). Change only the lines that need it, with replace_text or edit_range, never create_file. Keep the order, the wording "
+    "of the parts that are still right, and every section you cannot check (the user's own notes, conventions, pitfalls). Do not change "
+    "any other file. If nothing needs to change, change nothing and say so. Finish with a short list of what you changed and why.";
 } // namespace
 
 void AgentPanel::recallPrompt(int delta)
@@ -1579,10 +1592,15 @@ bool AgentPanel::runSlash(const QString &prompt)
     const QString cmd = prompt.section(QRegularExpression(QStringLiteral("\\s")), 0, 0).toLower();
     const QString arg = prompt.mid(cmd.size()).trimmed().toLower();
     if (cmd == QLatin1String("/init")) {
-        if (QFileInfo::exists(m_root + QStringLiteral("/AGENTS.md")))
-            addNote(tr("AGENTS.md already exists in this project, so /init left it alone. Ask QODE to update it if it is out of date."));
+        const bool fresh = arg == QLatin1String("--fresh");
+        if (QFileInfo::exists(m_root + QStringLiteral("/AGENTS.md")) && !fresh)
+            startRun(QStringLiteral("/init"), QString::fromLatin1(kInitUpdatePrompt), {});
         else
-            startRun(QStringLiteral("/init"), QString::fromLatin1(kInitPrompt), {});
+            startRun(fresh ? QStringLiteral("/init --fresh") : QStringLiteral("/init"), QString::fromLatin1(kInitPrompt), {});
+        return true;
+    }
+    if (cmd == QLatin1String("/rules")) {
+        editRules();
         return true;
     }
     if (cmd == QLatin1String("/compact")) {
@@ -1779,6 +1797,25 @@ void AgentPanel::redoFromUi()
     if (!r.conflicts.isEmpty())
         note += tr(" Not possible: %1.").arg(r.conflicts.join(QStringLiteral("; ")));
     addNote(note);
+}
+
+// --- project rules ------------------------------------------------------------------------------------------------
+
+QString AgentPanel::rulesFile() const
+{
+    const QString dir = m_root.isEmpty() ? QString() : SettingsManager::instance().projectDataDir();
+    return dir.isEmpty() ? QString() : dir + QStringLiteral("/rules.md");
+}
+
+void AgentPanel::editRules()
+{
+    const QString file = rulesFile();
+    if (file.isEmpty())
+        return;
+    ProjectRulesDialog dlg(file, QFileInfo(m_root).fileName(), this);
+    if (dlg.exec() == QDialog::Accepted)
+        addNote(ProjectRulesDialog::read(file).trimmed().isEmpty() ? tr("No project rules: QODE follows AGENTS.md only.")
+                                                                    : tr("Project rules saved: they apply from the next message."));
 }
 
 // --- edit / restore an earlier message -----------------------------------------------------------------------------

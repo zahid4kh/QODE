@@ -52,7 +52,8 @@ public:
     bool running() const { return m_running; }
 
     // The fixed instructions, then the project's AGENTS.md when there is one (the text stays the same between requests).
-    static QString systemPrompt(const QString &root);
+    // The base instructions, the project's AGENTS.md (CLAUDE.md when there is none) and the user's rules for the project.
+    static QString systemPrompt(const QString &root, const QString &rules = QString());
     static QString baseInstructions(const QString &root);
 
 signals:

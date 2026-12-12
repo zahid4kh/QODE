@@ -1921,8 +1921,12 @@ bool AgentPanel::approve(const QString &tool, const QString &title, const QStrin
     box.setWindowTitle(tr("QODE request"));
     box.setText(tr("QODE wants to: <b>%1</b>").arg(title.toHtmlEscaped()));
     box.setInformativeText(detail.left(1500));
+    // Clicking and typing in the web preview are one grant: a test of a form needs both, and asking per kind was a
+    // second dialog for the same session. preview_eval (any JavaScript) keeps its own.
+    const QStringList pageActions{QStringLiteral("preview_click"), QStringLiteral("preview_type")};
+    const bool pageAction = pageActions.contains(tool);
     QPushButton *once = box.addButton(tr("Allow once"), QMessageBox::AcceptRole);
-    QPushButton *always = box.addButton(tr("Allow for this chat"), QMessageBox::AcceptRole);
+    QPushButton *always = box.addButton(pageAction ? tr("Allow page clicks and typing for this chat") : tr("Allow for this chat"), QMessageBox::AcceptRole);
     box.addButton(tr("Deny"), QMessageBox::RejectRole);
     box.setDefaultButton(once);
     const QString status = m_status;
@@ -1932,7 +1936,11 @@ bool AgentPanel::approve(const QString &tool, const QString &title, const QStrin
     m_status = status;
     updateContext();
     if (box.clickedButton() == always) {
-        m_alwaysAllow.insert(tool);
+        if (pageAction)
+            for (const QString &t : pageActions)
+                m_alwaysAllow.insert(t);
+        else
+            m_alwaysAllow.insert(tool);
         return true;
     }
     return box.clickedButton() == once;

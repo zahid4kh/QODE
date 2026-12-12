@@ -376,14 +376,14 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 16. One approval for a preview session
+### 16. One approval for a preview session — ✅ DONE (the card itself comes with #2)
 **Audit:** Improve, Micro. **Verdict:** **Mostly done already** (see section 0).
 
 **Now:** "Allow for this chat" on preview_click covers preview_click for the chat (per tool). The dialog already names the element ("Type into textbox "Email" (e4)").
 
 **Do (what is left):**
 1. A grant group: "Allow page actions for this chat" covers `preview_click` + `preview_type` (not `preview_eval`, which runs arbitrary JS and keeps its own grant).
-2. The transcript row of an auto-allowed click shows the element label (check the row uses `m_refLabels`; if it shows only the ref, fix it).
+2. ~~The transcript row of an auto-allowed click shows the element label.~~ Already so: the call text is `Click button "Subscribe" (e4) in the page`.
 3. Built on the card from #2 (no modal dialog).
 
 **Test:** the first click asks; the grant covers typing; eval still asks; a new chat asks again.

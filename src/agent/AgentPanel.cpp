@@ -335,6 +335,24 @@ AgentPanel::AgentPanel(QWidget *parent)
     bottom->setContentsMargins(10, 4, 10, 10);
     bottom->setSpacing(4);
     bottom->addWidget(m_context);
+    m_queueList = new claudecode::QueueList(this);
+    connect(m_queueList, &claudecode::QueueList::removeRequested, this, [this](int i) {
+        if (i >= 0 && i < m_queue.size())
+            m_queue.removeAt(i);
+        updateQueue();
+    });
+    connect(m_queueList, &claudecode::QueueList::sendNowRequested, this, [this](int i) {
+        if (i < 0 || i >= m_queue.size())
+            return;
+        m_queue.move(i, 0);
+        if (m_busy) {
+            m_sendNow = true;
+            stop();
+        } else {
+            sendNext();
+        }
+    });
+    bottom->addWidget(m_queueList);
     bottom->addWidget(m_inputBox);
 
     auto *lay = new QVBoxLayout(this);
@@ -353,7 +371,13 @@ AgentPanel::AgentPanel(QWidget *parent)
 
     // --- wiring -------------------------------------------------------------------------------------------------
     connect(m_newBtn, &QToolButton::clicked, this, &AgentPanel::startNewChat);
-    connect(m_send, &QToolButton::clicked, this, [this] { m_busy ? stop() : send(); });
+    connect(m_send, &QToolButton::clicked, this, [this] {
+        // While a run goes the button stops it, unless something is written: then it queues that.
+        if (m_busy && m_input->toPlainText().trimmed().isEmpty() && !m_attach->hasImages())
+            stop();
+        else
+            send();
+    });
     connect(m_input, &AiInput::sendRequested, this, &AgentPanel::send);
     connect(m_input, &AiInput::mentionQuery, this, &AgentPanel::updateMentions);
     connect(m_input, &AiInput::mentionClosed, this, &AgentPanel::closeMentions);
@@ -783,6 +807,9 @@ void AgentPanel::setProject(const QString &root)
     if (root == m_root)
         return;
     abandonRun();
+    m_queue.clear();
+    m_queueHeld = m_sendNow = false;
+    updateQueue();
     saveSession();
     m_root = root;
     m_files.clear();
@@ -912,6 +939,9 @@ void AgentPanel::saveSession()
 void AgentPanel::startNewChat()
 {
     abandonRun();
+    m_queue.clear();
+    m_queueHeld = m_sendNow = false;
+    updateQueue();
     saveSession();
     m_session = Session::create(SettingsManager::instance().aiModel());
     m_alwaysAllow.clear();
@@ -928,6 +958,9 @@ void AgentPanel::loadSession(const QString &id)
     if (!m_store.load(id, &s))
         return;
     abandonRun();
+    m_queue.clear();
+    m_queueHeld = m_sendNow = false;
+    updateQueue();
     saveSession();
     m_session = s;
     followChatProvider();
@@ -1054,26 +1087,63 @@ QString AgentPanel::contextFor(const QStringList &mentioned) const
 
 void AgentPanel::send()
 {
-    if (m_busy)
-        return;
     const QString prompt = m_input->toPlainText().trimmed();
     if (prompt.isEmpty() && !m_attach->hasImages())
         return;
     updateNotice();
     if (!m_input->isEnabled())
         return;
-    if (prompt.startsWith(QLatin1Char('/')) && runSlash(prompt)) { // the pictures wait for the next message
+    if (!m_busy && prompt.startsWith(QLatin1Char('/')) && runSlash(prompt)) { // the pictures wait for the next message
         m_input->clear();
         return;
     }
-    const QString quote = m_quote->isHidden() ? QString() : m_quote->text();
-    const QString lead = m_quoteLead;
+    Queued q;
+    q.prompt = prompt;
+    q.quote = m_quote->isHidden() ? QString() : m_quote->text();
+    q.quoteLead = m_quoteLead;
     setQuote(QString());
-    QJsonArray images;
     for (const claudecode::ImageAttachment &img : m_attach->images())
-        images.append(QJsonObject{{"mimeType", img.mediaType}, {"data", QString::fromLatin1(img.data.toBase64())}});
+        q.images.append(QJsonObject{{"mimeType", img.mediaType}, {"data", QString::fromLatin1(img.data.toBase64())}});
     m_attach->clearImages();
-    startRun(prompt, prompt, mentionedFiles(prompt), quote, lead, images);
+    if (m_busy) { // sent after this run
+        m_input->clear();
+        m_queue.append(q);
+        updateQueue();
+        return;
+    }
+    startRun(q.prompt, q.prompt, mentionedFiles(q.prompt), q.quote, q.quoteLead, q.images);
+}
+
+void AgentPanel::sendNext()
+{
+    if (m_queue.isEmpty() || m_busy || m_root.isEmpty())
+        return;
+    updateNotice();
+    if (!m_input->isEnabled()) // no key any more: the queue waits
+        return;
+    const Queued q = m_queue.takeFirst();
+    m_queueHeld = false;
+    updateQueue();
+    if (q.prompt.startsWith(QLatin1Char('/')) && runSlash(q.prompt)) {
+        if (!m_busy) // /undo, /mcp …: no run, so the next one can go (/compact sends it when it is done)
+            QTimer::singleShot(0, this, &AgentPanel::sendNext);
+        return;
+    }
+    startRun(q.prompt, q.prompt, mentionedFiles(q.prompt), q.quote, q.quoteLead, q.images);
+}
+
+void AgentPanel::updateQueue()
+{
+    if (!m_queueList)
+        return;
+    QStringList items;
+    for (const Queued &q : std::as_const(m_queue)) {
+        QString text = q.prompt.simplified();
+        if (!q.images.isEmpty())
+            text = tr("%n image(s)", nullptr, int(q.images.size())) + (text.isEmpty() ? QString() : QStringLiteral(" · ") + text);
+        items << text;
+    }
+    m_queueList->setItems(items, m_queueHeld);
 }
 
 void AgentPanel::addImages(const QList<QImage> &images)
@@ -1460,6 +1530,14 @@ void AgentPanel::compact()
         setBusy(false);
         saveSession();
         rebuild();
+        const bool go = ok || m_sendNow;
+        m_sendNow = false;
+        if (!m_queue.isEmpty()) {
+            m_queueHeld = !go;
+            updateQueue();
+            if (go)
+                QTimer::singleShot(0, this, &AgentPanel::sendNext);
+        }
     };
     if (provider() == AiEnv::Provider::Claude) {
         ClaudeClient::Request req;
@@ -1768,6 +1846,14 @@ void AgentPanel::finishRun(const QString &error)
     scheduleProjectChanged();
     rebuild();
     m_input->setFocus();
+    const bool go = error.isEmpty() || m_sendNow; // after Stop or an error the queue waits
+    m_sendNow = false;
+    if (m_queue.isEmpty())
+        return;
+    m_queueHeld = !go;
+    updateQueue();
+    if (go)
+        QTimer::singleShot(0, this, &AgentPanel::sendNext);
 }
 
 void AgentPanel::setBusy(bool busy)
@@ -1779,9 +1865,8 @@ void AgentPanel::setBusy(bool busy)
         m_clockTimer->start();
     else
         m_clockTimer->stop();
-    m_input->setReadOnly(busy);
     m_modelBtn->setEnabled(!busy);
-    m_send->setToolTip(busy ? tr("Stop") : tr("Send (Ctrl+Enter)"));
+    m_send->setToolTip(busy ? tr("Stop (with a message written: queue it for after this run)") : tr("Send (Ctrl+Enter)"));
     applyTheme();
     updateMeter();
     updateNotice();
@@ -2145,6 +2230,8 @@ void AgentPanel::applyTheme()
                       "QFrame#ccChip { background: %4; border: 1px solid %5; border-radius: 6px; }"
                       "QPushButton#ccChipText { background: transparent; border: none; padding: 1px 3px; text-align: left; }"
                       "QToolButton#ccChipX { background: transparent; border: none; border-radius: 4px; padding: 0px; }"
+                      "QFrame#ccQueued { background: %4; border: 1px dashed %5; border-radius: 8px; }"
+                      "QFrame#ccQueued QLabel { background: transparent; }"
                       "QToolButton#ccChipX:hover { background: %5; }"
                       "QLabel#ccThumb { background: %6; border: 1px solid %5; border-radius: 4px; }"
                       // The /mcp card (claudecode::McpCard, shared with the Claude Code view)

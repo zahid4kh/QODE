@@ -429,7 +429,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ## Part B — New (19–40)
 
-### 19. A prompt queue
+### 19. A prompt queue — ✅ DONE
 **Audit:** New, Micro. **Verdict:** Valid.
 
 **Now:** `setBusy(true)` makes the input read-only. Fix with QODE / Ask about this while busy already "wait in the input".
@@ -438,7 +438,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 1. Keep the input editable while busy. Enter (Ctrl+Enter) while busy → append the draft to a **queue** shown as small rows under the input (text, remove ×, edit by click).
 2. When the run finishes (not when it is stopped or fails), send the first queued item. Stop leaves the queue paused, with a "Send next" button.
 3. Pictures and quotes travel with the queued item.
-4. The Send button while busy stays Stop; a separate small "queue" hint shows Enter's new meaning.
+4. The Send button while busy stays Stop; a separate small "queue" hint shows Enter's new meaning. (Done as in the Claude Code view: the button stops only while the input is empty, and its tooltip says it queues otherwise.)
 
 **Test:** queue two prompts during a run → they run in order; Stop pauses the queue.
 

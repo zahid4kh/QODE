@@ -37,6 +37,7 @@ class Manager;
 namespace claudecode {
 class AttachmentBar;
 class ContextMeter;
+class QueueList;
 }
 
 namespace agent {
@@ -95,6 +96,8 @@ private:
     void saveJournal();
     // running
     void send();
+    void sendNext();    // the first queued message, when no run is going
+    void updateQueue();
     void addImages(const QList<QImage> &images); // pasted, dropped or picked: chips above the input
     void pickImages();
     // `quoteLead`: where the quote is from, for the model ("" = its earlier reply). `images`: {"mimeType", "data"}
@@ -176,6 +179,15 @@ private:
     bool m_gitOk = false;
     bool m_keyOk = false;
     bool m_busy = false;
+    // Messages written while a run is going: sent one by one when a run ends well. After Stop or an error the queue
+    // waits ("Send now" sends one).
+    struct Queued {
+        QString prompt, quote, quoteLead;
+        QJsonArray images;
+    };
+    QVector<Queued> m_queue;
+    bool m_queueHeld = false, m_sendNow = false;
+    claudecode::QueueList *m_queueList = nullptr;
     QStringList m_files;          // project-relative, for @-mentions
     QSet<QString> m_fileSet;
     QStringList m_allFiles;       // absolute, for the tools

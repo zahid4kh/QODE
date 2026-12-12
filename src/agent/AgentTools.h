@@ -108,6 +108,10 @@ public:
     // Tool groups beyond the core ones that every project gets ("preview", "servers", "http", "jvm_debug", "android"): only the
     // groups set here are declared and callable. Set before each run; a chat's groups only grow (see AgentPanel).
     void setGroups(const QStringList &groups);
+    // Plan / Ask mode (and, later, read-only sub-tasks): every tool is still declared, so the cached prefix stays the same,
+    // but only Risk::ReadOnly ones run; the others, and every MCP tool, are refused with a note the model can act on.
+    void setReadOnly(bool readOnly) { m_readOnly = readOnly; }
+    bool readOnly() const { return m_readOnly; }
     // The groups in their fixed order (also the order of their prompt sections).
     static const QStringList &allGroups();
     // What the system prompt says about the set groups (empty when none is set).
@@ -267,6 +271,7 @@ private:
     QString m_root;       // canonical
     Hooks m_hooks;
     QVector<Spec> m_specs;
+    bool m_readOnly = false;
     QVector<ExtraTool> m_extra;
     QSet<QString> m_groups;
     QHash<QString, QString> m_groupText; // a group's section of the system prompt

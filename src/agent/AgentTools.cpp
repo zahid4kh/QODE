@@ -317,9 +317,16 @@ QString deniedText(const QString &note)
 
 ToolResult AgentTools::execute(const QString &name, const QJsonObject &args)
 {
+    auto readOnlyRefusal = [](const QString &call) {
+        ToolResult r = fail(QStringLiteral("refused: this message was sent in a mode that changes nothing (Plan or Ask). Only tools that read run. "
+                                           "Do not try other ways to change things; say in your answer what you would do."));
+        r.call = call;
+        r.summary = QStringLiteral("not in this mode");
+        return r;
+    };
     for (const ExtraTool &e : std::as_const(m_extra))
         if (e.name == name)
-            return executeExtra(e, args);
+            return m_readOnly ? readOnlyRefusal(extraCall(e, args)) : executeExtra(e, args);
     const Spec *spec = find(name);
     if (!spec) {
         const bool known = std::any_of(m_specs.cbegin(), m_specs.cend(), [&name](const Spec &s) { return s.name == name; });
@@ -328,6 +335,8 @@ ToolResult AgentTools::execute(const QString &name, const QJsonObject &args)
         return r;
     }
     const QString call = spec->call ? spec->call(args) : name;
+    if (m_readOnly && spec->risk != Risk::ReadOnly)
+        return readOnlyRefusal(call);
     if (m_cancelled) {
         ToolResult r = fail(QStringLiteral("cancelled by the user"));
         r.call = call;

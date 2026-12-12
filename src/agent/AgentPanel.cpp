@@ -88,6 +88,28 @@ const struct {
                 {"xhigh", "Extra high: hard problems"},
                 {"max", "Max: no limit on thinking"}};
 
+// The chat's modes (Session::mode; "" = act). Plan and Ask run with AgentTools::setReadOnly.
+const struct {
+    const char *id, *label, *hint;
+} kModes[] = {{"", QT_TRANSLATE_NOOP("agent::AgentPanel", "Act"), QT_TRANSLATE_NOOP("agent::AgentPanel", "reads, edits and runs (asks before commands)")},
+              {"plan", QT_TRANSLATE_NOOP("agent::AgentPanel", "Plan"), QT_TRANSLATE_NOOP("agent::AgentPanel", "reads, then answers with a plan to apply; changes nothing")},
+              {"ask", QT_TRANSLATE_NOOP("agent::AgentPanel", "Ask"), QT_TRANSLATE_NOOP("agent::AgentPanel", "reads and answers; changes nothing")}};
+
+// Put in front of a message sent in Plan / Ask mode (it is part of `sent`, so the system prompt and the cached prefix
+// stay the same whatever the mode).
+QString modeInstruction(const QString &mode)
+{
+    if (mode == QLatin1String("plan"))
+        return QStringLiteral("[Plan mode for this message: change nothing. Read and search the project as much as you need, then answer with a plan: "
+                              "one or two sentences on the approach, then a Markdown checklist (\"- [ ] ...\") of concrete steps, each naming the files "
+                              "and functions to change, then the risks and how to test it. Tools that edit, create, delete or run are refused in this "
+                              "mode. The user applies the plan in a later message.]\n\n");
+    if (mode == QLatin1String("ask"))
+        return QStringLiteral("[Ask mode for this message: answer it; change nothing. Read and search the project as much as you need. Tools that "
+                              "edit, create, delete or run are refused in this mode.]\n\n");
+    return QString();
+}
+
 using AiModels::providerColor;
 using AiModels::providerIcon;
 QString modelLabel(const QString &id) { return AiModels::label(id); }
@@ -322,6 +344,20 @@ AgentPanel::AgentPanel(QWidget *parent)
     modelRow->setSpacing(12);
     modelRow->addWidget(modelLabel);
     modelRow->addWidget(m_modelBtn, 1);
+    m_modeBtn = new QToolButton(this);
+    m_modeBtn->setObjectName(QStringLiteral("aiMode"));
+    m_modeBtn->setPopupMode(QToolButton::InstantPopup);
+    m_modeBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_modeBtn->setCursor(Qt::PointingHandCursor);
+    m_modeBtn->setMenu(new QMenu(m_modeBtn));
+    for (const auto &c : kModes) {
+        const QString id = QString::fromLatin1(c.id);
+        QAction *a = m_modeBtn->menu()->addAction(QStringLiteral("%1  —  %2").arg(tr(c.label), tr(c.hint)));
+        a->setCheckable(true);
+        a->setData(id);
+        connect(a, &QAction::triggered, this, [this, id] { setMode(id); });
+    }
+    modelRow->addWidget(m_modeBtn);
     m_meter = new claudecode::ContextMeter(this);
     connect(m_meter, &QToolButton::clicked, this, &AgentPanel::compact);
     modelRow->addWidget(m_meter);
@@ -1472,7 +1508,9 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
     const QString restored = m_restored;
     m_restored.clear();
     prepareToolGroups(); // before the mentions: @preview / @logcat use the group's tools
-    const QString sent = restored + rejected + expandMentions(request) + contextFor(mentioned)
+    const QString mode = m_session.mode;
+    m_tools.setReadOnly(!mode.isEmpty());
+    const QString sent = modeInstruction(mode) + restored + rejected + expandMentions(request) + contextFor(mentioned)
                          + (quote.isEmpty() ? QString() : AiQuote::block(quote, quoteLead) + QStringLiteral("\n\n")) + request;
 
     AgentRun::Config cfg;
@@ -1495,6 +1533,7 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
     user.images = images;
     user.time = QDateTime::currentDateTime();
     user.turn = turn;
+    user.mode = mode;
     m_session.messages.append(user);
     m_session.model = m_modelName;
     if (m_session.title.isEmpty())
@@ -1506,6 +1545,7 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
     m_live.model = m_modelName;
     m_live.time = QDateTime::currentDateTime();
     m_live.turn = turn;
+    m_live.mode = mode;
     m_runClock.start();
 
     m_input->clear();
@@ -2607,7 +2647,7 @@ void AgentPanel::rebuild(bool keepScroll)
             add(view);
             m_lastTurn = view;
             view->setCopyPinned(i == lastReply); // pinning each and unpinning it again showed and hid every Copy button
-            if (QWidget *footer = turnFooter(m, review ? view : nullptr))
+            if (QWidget *footer = turnFooter(m, review ? view : nullptr, i == lastReply))
                 add(footer);
         } else if (m.role == QLatin1String("summary")) {
             add(summaryCard(m));
@@ -2632,6 +2672,7 @@ void AgentPanel::rebuild(bool keepScroll)
         add(card);
     for (AgentTurnView *view : std::as_const(cached)) // replies that are gone (a new chat, a rewind)
         view->deleteLater();
+    updateModeButton();
     m_stick = !keepScroll;
     QTimer::singleShot(0, this, [this, keepScroll, scrollAt] {
         m_scroll->verticalScrollBar()->setValue(keepScroll ? scrollAt : m_scroll->verticalScrollBar()->maximum());
@@ -2639,8 +2680,10 @@ void AgentPanel::rebuild(bool keepScroll)
 }
 
 // Under each assistant turn: what it changed, with Undo / Redo (the time and tokens are in the turn view).
-QWidget *AgentPanel::turnFooter(const Message &m, AgentTurnView *review)
+QWidget *AgentPanel::turnFooter(const Message &m, AgentTurnView *review, bool last)
 {
+    // A plan (Plan mode) that is the chat's last reply: Apply runs it, Edit puts it into the input to change first.
+    const bool plan = last && !m_busy && m.mode == QLatin1String("plan") && !m.answer().isEmpty();
     const auto entries = m.turn >= 0 ? m_journal.entries(m.turn) : QVector<Journal::Entry>();
     const bool canRedo = m.turn >= 0 && m_journal.canRedo(m.turn);
     QStringList facts;
@@ -2658,6 +2701,8 @@ QWidget *AgentPanel::turnFooter(const Message &m, AgentTurnView *review)
     }
     if (m.contextTokens > 100000)
         facts << tr("context is large: /compact is advised");
+    if (plan)
+        facts.prepend(tr("Plan: nothing was changed"));
     if (facts.isEmpty())
         return nullptr;
 
@@ -2670,6 +2715,18 @@ QWidget *AgentPanel::turnFooter(const Message &m, AgentTurnView *review)
     text->setWordWrap(true);
     l->addWidget(text, 1);
     const int turn = m.turn;
+    if (plan) {
+        auto *apply = new QPushButton(tr("Apply Plan"), row);
+        apply->setObjectName(QStringLiteral("agentFooterBtn"));
+        apply->setToolTip(tr("Switch to Act and have QODE carry out this plan"));
+        connect(apply, &QPushButton::clicked, this, [this, m] { applyPlan(m); });
+        l->addWidget(apply, 0, Qt::AlignTop);
+        auto *edit = new QPushButton(tr("Edit Plan"), row);
+        edit->setObjectName(QStringLiteral("agentFooterBtn"));
+        edit->setToolTip(tr("Put the plan into the input to change it before applying it"));
+        connect(edit, &QPushButton::clicked, this, [this, m] { editPlan(m); });
+        l->addWidget(edit, 0, Qt::AlignTop);
+    }
     if (review) {
         auto *all = new QPushButton(tr("Review Changes"), row);
         all->setObjectName(QStringLiteral("agentFooterBtn"));
@@ -2692,6 +2749,58 @@ QWidget *AgentPanel::turnFooter(const Message &m, AgentTurnView *review)
         l->addWidget(redo, 0, Qt::AlignTop);
     }
     return row;
+}
+
+void AgentPanel::setMode(const QString &mode)
+{
+    if (m_session.mode == mode)
+        return;
+    m_session.mode = mode;
+    if (!m_session.messages.isEmpty())
+        saveSession();
+    updateModeButton();
+    if (!m_busy)
+        rebuild(true); // a plan's Apply / Edit only while its chat is in a state to apply it
+}
+
+void AgentPanel::updateModeButton()
+{
+    if (!m_modeBtn)
+        return;
+    for (const auto &c : kModes)
+        if (m_session.mode == QLatin1String(c.id)) {
+            m_modeBtn->setText(tr(c.label) + QStringLiteral("  ▾"));
+            m_modeBtn->setToolTip(tr("Mode of the next message: %1").arg(tr(c.hint)));
+        }
+    m_modeBtn->setProperty("readOnly", !m_session.mode.isEmpty());
+    m_modeBtn->style()->unpolish(m_modeBtn);
+    m_modeBtn->style()->polish(m_modeBtn);
+    for (QAction *a : m_modeBtn->menu()->actions())
+        a->setChecked(a->data().toString() == m_session.mode);
+}
+
+// The plan is the reply just above, so it is in the history already: the request only points at it.
+void AgentPanel::applyPlan(const Message &plan)
+{
+    Q_UNUSED(plan)
+    if (m_busy)
+        return;
+    cancelEdit();
+    updateNotice();
+    if (!m_input->isEnabled())
+        return;
+    setMode(QString());
+    startRun(tr("Apply the plan."), QStringLiteral("Carry out the plan from your last answer, step by step. Check the result (build, tests or "
+                                                   "diagnostics) when you are done, and say what differs from the plan, if anything."), {});
+}
+
+void AgentPanel::editPlan(const Message &plan)
+{
+    cancelEdit();
+    setMode(QString());
+    m_input->setPlainText(tr("Carry out this plan, as changed here:") + QStringLiteral("\n\n") + plan.answer());
+    m_input->moveCursor(QTextCursor::End);
+    m_input->setFocus();
 }
 
 QWidget *AgentPanel::summaryCard(const Message &m)
@@ -2794,6 +2903,10 @@ void AgentPanel::applyTheme()
                       "QPushButton#aiModel:hover { border-color: %7; }"
                       "QPushButton#aiModel:disabled { color: %2; }"
                       "QPushButton#aiModel::menu-indicator { image: none; width: 0px; }"
+                      "QToolButton#aiMode { color: %2; background: transparent; border: 1px solid %5; border-radius: 8px; padding: 5px 10px; }"
+                      "QToolButton#aiMode:hover { border-color: %7; }"
+                      "QToolButton#aiMode[readOnly=\"true\"] { color: %7; border-color: %7; }"
+                      "QToolButton#aiMode::menu-indicator { image: none; width: 0px; }"
                       "QLineEdit#aiCustomModel { background: %6; border: 1px solid %5; border-radius: 6px; padding: 5px 8px; min-width: 200px; }"
                       "QLineEdit#aiCustomModel:focus { border-color: %7; }"
                       "QToolButton#aiSend { background: %7; border: none; border-radius: 13.5px; padding: 0px; }"

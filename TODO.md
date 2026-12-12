@@ -474,7 +474,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 21. Plan mode
+### 21. Plan mode — ✅ DONE (option (a): all tools declared, non-read ones refused; step 4, per-step checkboxes, not built)
 **Audit:** New, Big. **Verdict:** Valid.
 
 **Do:**

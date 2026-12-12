@@ -59,6 +59,7 @@ struct Message {
     QString model;
     QDateTime time;
     int turn = -1;          // user and assistant: the number the journal files this turn's changes under
+    QString mode;           // user and assistant: "plan" / "ask" when the message was sent in that mode (empty = act)
     // assistant: what the run cost
     int requests = 0, promptTokens = 0, cachedTokens = 0, outputTokens = 0, contextTokens = 0; // summary: what /compact cost
     QVector<RequestStats> requestLog; // every request in order (also the stopped one)
@@ -90,6 +91,7 @@ struct Session {
     // The tool groups the chat's requests declare (AgentTools::setGroups). They only grow, so the declarations, which
     // are part of the cached prefix, stay the same from run to run.
     QStringList toolGroups;
+    QString mode;           // the mode the next message is sent in: "plan", "ask" or empty (act: reads, edits, runs)
 
     static Session create(const QString &model);
     // Gemini `contents` of the earlier turns: prompts (with their pictures as `inlineData` parts) and final answers, each

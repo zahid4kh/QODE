@@ -170,6 +170,8 @@ QJsonObject Message::toJson() const
         o.insert(QStringLiteral("sent"), sent);
     if (turn >= 0)
         o.insert(QStringLiteral("turn"), turn);
+    if (!mode.isEmpty())
+        o.insert(QStringLiteral("mode"), mode);
     if (requests > 0)
         o.insert(QStringLiteral("usage"), QJsonObject{{QStringLiteral("requests"), requests}, {QStringLiteral("prompt"), promptTokens},
                                                       {QStringLiteral("cached"), cachedTokens}, {QStringLiteral("output"), outputTokens},
@@ -198,6 +200,7 @@ Message Message::fromJson(const QJsonObject &o)
     m.quote = o.value(QStringLiteral("quote")).toString();
     m.images = o.value(QStringLiteral("images")).toArray();
     m.turn = o.value(QStringLiteral("turn")).toInt(-1);
+    m.mode = o.value(QStringLiteral("mode")).toString();
     const QJsonObject u = o.value(QStringLiteral("usage")).toObject();
     m.requests = u.value(QStringLiteral("requests")).toInt();
     m.promptTokens = u.value(QStringLiteral("prompt")).toInt();
@@ -311,7 +314,8 @@ QJsonObject Session::toJson() const
             {QStringLiteral("created"), created.toString(Qt::ISODate)},
             {QStringLiteral("updated"), updated.toString(Qt::ISODate)},
             {QStringLiteral("messages"), msgs},
-            {QStringLiteral("toolGroups"), QJsonArray::fromStringList(toolGroups)}};
+            {QStringLiteral("toolGroups"), QJsonArray::fromStringList(toolGroups)},
+            {QStringLiteral("mode"), mode}};
 }
 
 Session Session::fromJson(const QJsonObject &o)
@@ -326,6 +330,7 @@ Session Session::fromJson(const QJsonObject &o)
         s.messages.append(Message::fromJson(v.toObject()));
     for (const QJsonValue &v : o.value(QStringLiteral("toolGroups")).toArray())
         s.toolGroups.append(v.toString());
+    s.mode = o.value(QStringLiteral("mode")).toString();
     return s;
 }
 

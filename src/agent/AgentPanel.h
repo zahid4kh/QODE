@@ -129,7 +129,13 @@ private:
     bool writeText(const QString &abs, const QString &text);
     void updateSlash();
     void scheduleProjectChanged();
-    QWidget *turnFooter(const Message &m, AgentTurnView *review); // review: its view, when its cards offer Reject / Restore
+    // review: its view, when its cards offer Reject / Restore; last: the chat's last reply (a plan there offers Apply / Edit)
+    QWidget *turnFooter(const Message &m, AgentTurnView *review, bool last);
+    // Act / Plan / Ask (Session::mode): what the next message may do.
+    void setMode(const QString &mode);
+    void updateModeButton();
+    void applyPlan(const Message &plan);
+    void editPlan(const Message &plan);
     void rejectFile(int turn, const QString &path);
     void restoreFile(const QString &path);
     QWidget *summaryCard(const Message &m);
@@ -245,6 +251,7 @@ private:
     QToolButton *m_historyBtn, *m_keyBtn, *m_newBtn, *m_indexBtn, *m_mcpBtn, *m_usageBtn;
     claudecode::ContextMeter *m_meter = nullptr; // how full the context is; click compacts
     QPushButton *m_modelBtn;
+    QToolButton *m_modeBtn = nullptr;     // Act / Plan / Ask
     QMenu *m_modelMenu;
     QLabel *m_modelIcon, *m_modelArrow, *m_modelText;
     QLineEdit *m_customModel = nullptr;

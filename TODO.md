@@ -456,7 +456,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 20. Edit a previous message and rewind (with #27)
+### 20. Edit a previous message and rewind (with #27) — ✅ DONE
 **Audit:** New, Medium. **Verdict:** Valid. The journal makes it feasible.
 
 **Do:**
@@ -585,7 +585,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 27. A checkpoint scrubber on the chat (with #20)
+### 27. A checkpoint scrubber on the chat (with #20) — ✅ DONE
 **Audit:** New, Medium. **Verdict:** Valid; shares #20's journal work.
 
 **Do:**

@@ -49,6 +49,7 @@ public:
         QString path;          // only this file (project-relative); empty = every file
         int startLine = 0, endLine = 0; // with a path: only the changes touching these lines (1-based, in the file as it is now)
         bool force = false;    // overwrite files that were changed after the agent left them
+        bool andLater = false; // with a turn number: that turn and every later one (rewinding the chat to before it)
     };
     struct Result {
         QStringList done;       // what was reverted / re-applied
@@ -78,12 +79,16 @@ public:
     bool isEmpty() const { return m_ops.isEmpty(); }
     int lastTurn() const;                               // -1 when nothing is recorded
     QVector<Entry> entries(int turn) const;             // turn: a number, Last or All
+    QVector<Entry> entriesFrom(int turn) const;         // that turn and every later one
     bool canRedo(int turn = All) const;                 // All = anything at all
     QVector<Entry> redoEntries() const;                 // what the next redo would bring back
     QSet<QString> revertedPaths(int turn) const;        // files with changes of `turn` that were undone and can be redone
 
     Result undo(const Scope &scope);
     Result redo(const QString &path = QString(), bool force = false);
+    // Forgets turn `turn` and every later one, undone or not: the chat was cut back to before that message, and the
+    // numbers will be used again by the messages that follow.
+    void forgetFrom(int turn);
 
 private:
     struct RedoItem {

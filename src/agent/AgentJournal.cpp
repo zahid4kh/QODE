@@ -209,6 +209,26 @@ QVector<Journal::Entry> Journal::entries(int turn) const
     return out;
 }
 
+QVector<Journal::Entry> Journal::entriesFrom(int turn) const
+{
+    QVector<Entry> out;
+    for (const auto &op : m_ops)
+        if (op->turn >= turn)
+            out.append(entryOf(*op));
+    return out;
+}
+
+void Journal::forgetFrom(int turn)
+{
+    m_ops.erase(std::remove_if(m_ops.begin(), m_ops.end(), [turn](const auto &op) { return op->turn >= turn; }), m_ops.end());
+    for (int g = m_redo.size() - 1; g >= 0; --g) {
+        auto &items = m_redo[g].items;
+        items.erase(std::remove_if(items.begin(), items.end(), [turn](const RedoItem &it) { return it.op->turn >= turn || (it.patched && it.patched->turn >= turn); }), items.end());
+        if (items.isEmpty())
+            m_redo.removeAt(g);
+    }
+}
+
 bool Journal::canRedo(int turn) const
 {
     for (const RedoGroup &g : m_redo)
@@ -252,7 +272,7 @@ bool Journal::revertOp(Op &op, bool force, QString *why)
     switch (op.kind) {
     case Op::Text:
         if (!force && !textIs(op.path, op.existsAfter, op.after)) {
-            *why = QStringLiteral("it was changed after the agent left it");
+            *why = QStringLiteral("it was changed after QODE left it");
             return false;
         }
         if (op.existedBefore ? !m_io.write(abs(op.path), op.before) : (QFileInfo::exists(abs(op.path)) && !m_io.remove(abs(op.path)))) {
@@ -369,7 +389,8 @@ Journal::Result Journal::undo(const Scope &scope)
     QVector<std::shared_ptr<Op>> selected;
     for (int i = m_ops.size() - 1; i >= 0; --i) {
         const auto &op = m_ops.at(i);
-        if ((turn == All || op->turn == turn) && (scope.path.isEmpty() || touches(*op, scope.path)))
+        const bool inTurn = turn == All || op->turn == turn || (scope.andLater && op->turn > turn);
+        if (inTurn && (scope.path.isEmpty() || touches(*op, scope.path)))
             selected.append(op);
     }
     if (selected.isEmpty()) {
@@ -421,7 +442,7 @@ Journal::Result Journal::undoLines(const Scope &scope, int turn)
         return r;
     }
     if (!scope.force && current != last->after) {
-        r.conflicts << QStringLiteral("%1: it was changed after the agent left it").arg(scope.path);
+        r.conflicts << QStringLiteral("%1: it was changed after QODE left it").arg(scope.path);
         r.conflictPaths << scope.path;
         return r;
     }

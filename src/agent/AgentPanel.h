@@ -112,6 +112,14 @@ private:
     void compact();
     void undoFromUi(int turn, const QString &what);
     void redoFromUi();
+    // Edit an earlier message (the chat goes back to before it, QODE's changes since are undone) or only restore the
+    // project to before it. `index` is the user message in m_session.messages.
+    bool canEdit(int index) const;
+    bool canRestore(int index) const;
+    void beginEdit(int index);
+    void cancelEdit();
+    void restoreTo(int index);
+    QStringList revertFrom(int turn, QStringList *leftAlone); // undoes that turn and the later ones; the files changed since stay (their paths)
     QString collectDiagnostics(const QString &abs, QVector<Diag> *rows, bool afterEdit, bool settle, const std::function<bool()> &cancelled);
     bool writeText(const QString &abs, const QString &text);
     void updateSlash();
@@ -150,7 +158,7 @@ private:
     QString expandMentions(const QString &prompt);
     // view
     void rebuild(bool keepScroll = false); // keepScroll: stay where the user is (a card's Reject / Restore)
-    QWidget *userBubble(const Message &m);
+    QWidget *userBubble(const Message &m, int index);
     void wireTurn(AgentTurnView *view);
     QWidget *emptyHint();
     void followLink(const QUrl &url);
@@ -206,6 +214,10 @@ private:
     QSet<QString> m_alwaysAllow;  // tools the user allowed for the rest of this chat
     QStringList m_commandAllow;   // run_command prefixes allowed for the rest of this chat (agent/CommandRules)
     QStringList m_rejected;       // files whose edits were rejected on a card since the last message (told to the model)
+    QString m_restored;           // a restore to before an earlier message since the last message (told to the model)
+    int m_editIndex = -1;         // the message being edited, -1 = none
+    QWidget *m_editBanner = nullptr;
+    QLabel *m_editLabel = nullptr;
     struct Approval {
         enum { Deny, Once, Always, AlwaysProject };
         QEventLoop *loop = nullptr;

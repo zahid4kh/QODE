@@ -44,6 +44,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEvent>
+#include <QKeyEvent>
 #include <QEventLoop>
 #include <QFile>
 #include <QDebug>
@@ -353,6 +354,24 @@ AgentPanel::AgentPanel(QWidget *parent)
         }
     });
     bottom->addWidget(m_queueList);
+    // Editing an earlier message: what sending will do, and a way out.
+    m_editBanner = new QWidget(this);
+    auto *eb = new QHBoxLayout(m_editBanner);
+    eb->setContentsMargins(4, 0, 0, 0);
+    eb->setSpacing(6);
+    m_editLabel = new QLabel(m_editBanner);
+    m_editLabel->setObjectName(QStringLiteral("aiWho"));
+    m_editLabel->setWordWrap(true);
+    auto *editCancel = new QToolButton(m_editBanner);
+    editCancel->setText(tr("Cancel"));
+    editCancel->setAutoRaise(true);
+    editCancel->setCursor(Qt::PointingHandCursor);
+    editCancel->setToolTip(tr("Stop editing (Esc)"));
+    connect(editCancel, &QToolButton::clicked, this, &AgentPanel::cancelEdit);
+    eb->addWidget(m_editLabel, 1);
+    eb->addWidget(editCancel, 0, Qt::AlignTop);
+    m_editBanner->hide();
+    bottom->addWidget(m_editBanner);
     bottom->addWidget(m_inputBox);
 
     auto *lay = new QVBoxLayout(this);
@@ -992,6 +1011,8 @@ void AgentPanel::startNewChat()
     m_alwaysAllow.clear();
     m_commandAllow.clear();
     m_rejected.clear();
+    m_restored.clear();
+    cancelEdit();
     setQuote(QString());
     loadJournal();
     setBusy(false);
@@ -1014,6 +1035,8 @@ void AgentPanel::loadSession(const QString &id)
     m_alwaysAllow.clear();
     m_commandAllow.clear();
     m_rejected.clear();
+    m_restored.clear();
+    cancelEdit();
     setQuote(QString());
     loadJournal();
     setBusy(false);
@@ -1076,6 +1099,21 @@ void AgentPanel::rebuildHistoryMenu()
     undoLast->setEnabled(!m_busy && !m_journal.isEmpty());
     undoAll->setEnabled(!m_busy && !m_journal.isEmpty());
     redo->setEnabled(!m_busy && m_journal.canRedo());
+    // The chat's messages with the files QODE changed from each one on: picking one restores the project to before it.
+    QMenu *restore = menu->addMenu(tr("Restore to before…"));
+    for (int i = 0; i < m_session.messages.size(); ++i) {
+        const Message &m = m_session.messages.at(i);
+        if (m.role != QLatin1String("user") || m.turn < 0)
+            continue;
+        QSet<QString> files;
+        for (const Journal::Entry &e : m_journal.entriesFrom(m.turn))
+            files.insert(e.path);
+        const QString text = m.text.isEmpty() ? tr("Image") : m.text.simplified();
+        QAction *a = restore->addAction(QStringLiteral("%1   ·   %2").arg(text.left(48), tr("%n file(s) changed since", nullptr, int(files.size()))));
+        a->setEnabled(!m_busy && !files.isEmpty());
+        connect(a, &QAction::triggered, this, [this, i] { restoreTo(i); });
+    }
+    restore->setEnabled(!restore->isEmpty());
     const auto sessions = m_store.list();
     if (!sessions.isEmpty())
         menu->addSeparator();
@@ -1142,6 +1180,47 @@ void AgentPanel::send()
     updateNotice();
     if (!m_input->isEnabled())
         return;
+    if (m_editIndex >= 0 && !m_busy) {
+        // The chat goes back to before the edited message: QODE's changes since are undone (files the user changed
+        // since stay), the later messages are dropped, and the edited message runs in its place. No redo across this.
+        const int index = m_editIndex;
+        m_editIndex = -1;
+        m_editBanner->hide();
+        if (!canEdit(index))
+            return;
+        const QString quote = m_quote->isHidden() ? QString() : m_quote->text();
+        const QString quoteLead = m_quoteLead;
+        setQuote(QString());
+        QJsonArray images;
+        for (const claudecode::ImageAttachment &img : m_attach->images())
+            images.append(QJsonObject{{"mimeType", img.mediaType}, {"data", QString::fromLatin1(img.data.toBase64())}});
+        m_attach->clearImages();
+        m_input->clear();
+        const int turn = m_session.messages.at(index).turn;
+        QStringList leftAlone;
+        const QStringList done = revertFrom(turn, &leftAlone);
+        m_journal.forgetFrom(turn);
+        saveJournal();
+        m_session.messages.resize(index);
+        m_restored.clear();
+        if (!done.isEmpty() || !leftAlone.isEmpty()) {
+            QString note = done.isEmpty() ? QString() : tr("Undid %1 change(s) made after this message: %2.").arg(done.size()).arg(done.join(QStringLiteral(", ")));
+            if (!leftAlone.isEmpty()) {
+                note += (note.isEmpty() ? QString() : QStringLiteral(" "))
+                        + tr("Left alone, as they were changed since (earlier versions are in Local History): %1.").arg(leftAlone.join(QStringLiteral(", ")));
+                m_restored = QStringLiteral("[These files may hold changes from an earlier version of this conversation: %1.]\n\n")
+                                 .arg(leftAlone.join(QStringLiteral(", ")));
+            }
+            Message n;
+            n.role = QStringLiteral("note");
+            n.text = note;
+            n.time = QDateTime::currentDateTime();
+            m_session.messages.append(n);
+        }
+        saveSession();
+        startRun(prompt, prompt, mentionedFiles(prompt), quote, quoteLead, images);
+        return;
+    }
     if (!m_busy && prompt.startsWith(QLatin1Char('/')) && runSlash(prompt)) { // the pictures wait for the next message
         m_input->clear();
         return;
@@ -1226,6 +1305,7 @@ void AgentPanel::pickImages()
 
 void AgentPanel::askAbout(const QString &text)
 {
+    cancelEdit();
     updateNotice();
     if (!m_input->isEnabled())
         return;
@@ -1244,6 +1324,7 @@ void AgentPanel::askAbout(const QString &text)
 
 void AgentPanel::startFix(const QString &display, const QString &request, const QStringList &files, const QString &quote, const QString &quoteLead)
 {
+    cancelEdit();
     updateNotice();
     const QString shown = maskSecrets(quote); // terminal output can hold a token or a password
     if (m_busy || !m_input->isEnabled()) { // after this turn (or once a key / git is there): ready to send
@@ -1309,8 +1390,10 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
         : QStringLiteral("[The user rejected your earlier edits to %1 (they were reverted). Do not make them again unless asked.]\n\n")
               .arg(m_rejected.join(QStringLiteral(", ")));
     m_rejected.clear();
+    const QString restored = m_restored;
+    m_restored.clear();
     prepareToolGroups(); // before the mentions: @preview / @logcat use the group's tools
-    const QString sent = rejected + expandMentions(request) + contextFor(mentioned)
+    const QString sent = restored + rejected + expandMentions(request) + contextFor(mentioned)
                          + (quote.isEmpty() ? QString() : AiQuote::block(quote, quoteLead) + QStringLiteral("\n\n")) + request;
 
     AgentRun::Config cfg;
@@ -1688,11 +1771,125 @@ void AgentPanel::redoFromUi()
         return;
     }
     const Journal::Result r = m_journal.redo();
+    if (!r.done.isEmpty())
+        m_restored.clear(); // the project is back to where the model left it
     saveJournal();
     scheduleProjectChanged();
     QString note = r.done.isEmpty() ? tr("Nothing was redone.") : tr("Redid %1 change(s): %2.").arg(r.done.size()).arg(r.done.join(QStringLiteral(", ")));
     if (!r.conflicts.isEmpty())
         note += tr(" Not possible: %1.").arg(r.conflicts.join(QStringLiteral("; ")));
+    addNote(note);
+}
+
+// --- edit / restore an earlier message -----------------------------------------------------------------------------
+
+// Messages before the last /compact are only in its summary: editing one would drop the summary.
+bool AgentPanel::canEdit(int index) const
+{
+    if (m_busy || index < 0 || index >= m_session.messages.size())
+        return false;
+    const Message &m = m_session.messages.at(index);
+    if (m.role != QLatin1String("user") || m.turn < 0)
+        return false;
+    for (int i = index + 1; i < m_session.messages.size(); ++i)
+        if (m_session.messages.at(i).role == QLatin1String("summary"))
+            return false;
+    return true;
+}
+
+bool AgentPanel::canRestore(int index) const
+{
+    if (m_busy || index < 0 || index >= m_session.messages.size())
+        return false;
+    const Message &m = m_session.messages.at(index);
+    return m.role == QLatin1String("user") && m.turn >= 0 && !m_journal.entriesFrom(m.turn).isEmpty();
+}
+
+void AgentPanel::beginEdit(int index)
+{
+    if (!canEdit(index) || !m_input->isEnabled())
+        return;
+    const Message &m = m_session.messages.at(index);
+    m_editIndex = index;
+    int later = 0;
+    for (int i = index + 1; i < m_session.messages.size(); ++i)
+        if (m_session.messages.at(i).role == QLatin1String("user"))
+            ++later;
+    QSet<QString> files;
+    for (const Journal::Entry &e : m_journal.entriesFrom(m.turn))
+        files.insert(e.path);
+    QString text = later == 0 ? tr("Editing your last message: QODE's reply to it will be replaced.")
+                              : tr("Editing this message: the %n later message(s) and their replies will be removed.", nullptr, later);
+    if (!files.isEmpty())
+        text += QLatin1Char(' ') + tr("QODE's changes to %n file(s) since then are undone.", nullptr, int(files.size()));
+    text += QLatin1Char(' ') + tr("Commands that ran are not undone.");
+    m_editLabel->setText(text);
+    m_editBanner->show();
+    m_input->setPlainText(m.text);
+    m_input->moveCursor(QTextCursor::End);
+    setQuote(m.quote);
+    m_input->setFocus();
+}
+
+void AgentPanel::cancelEdit()
+{
+    if (m_editIndex < 0)
+        return;
+    m_editIndex = -1;
+    m_editBanner->hide();
+    m_input->clear();
+    setQuote(QString());
+}
+
+QStringList AgentPanel::revertFrom(int turn, QStringList *leftAlone)
+{
+    Journal::Scope scope;
+    scope.turn = turn;
+    scope.andLater = true;
+    const Journal::Result r = m_journal.undo(scope);
+    leftAlone->clear();
+    for (const QString &p : r.conflictPaths)
+        if (!leftAlone->contains(p))
+            leftAlone->append(p);
+    scheduleProjectChanged();
+    return r.done;
+}
+
+// Puts the project back to how it was before a message, without changing the chat. One undo group, so Redo brings
+// it all back; files the user changed since stay as they are.
+void AgentPanel::restoreTo(int index)
+{
+    if (!canRestore(index))
+        return;
+    const Message &m = m_session.messages.at(index);
+    const auto entries = m_journal.entriesFrom(m.turn);
+    QStringList lines;
+    for (const auto &e : entries)
+        lines << QStringLiteral("%1 %2").arg(e.what, e.path);
+    if (lines.size() > 14)
+        lines = lines.mid(0, 14) + QStringList{tr("… and %1 more").arg(entries.size() - 14)};
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Question);
+    box.setWindowTitle(tr("Restore the project"));
+    box.setText(tr("Undo QODE's changes since \"%1\"? The chat stays as it is; Redo undone changes brings them back.")
+                    .arg(m.text.simplified().left(60)));
+    box.setInformativeText(lines.join(QLatin1Char('\n')));
+    QPushButton *yes = box.addButton(tr("Restore"), QMessageBox::AcceptRole);
+    box.addButton(tr("Cancel"), QMessageBox::RejectRole);
+    box.setDefaultButton(yes);
+    box.exec();
+    if (box.clickedButton() != yes)
+        return;
+    const QString what = m.text.simplified().left(80);
+    QStringList leftAlone;
+    const QStringList done = revertFrom(m.turn, &leftAlone);
+    saveJournal();
+    if (!done.isEmpty())
+        m_restored = QStringLiteral("[The user restored the project to how it was before their message \"%1\": your changes since then were undone.%2]\n\n")
+                         .arg(what, leftAlone.isEmpty() ? QString() : QStringLiteral(" Files they changed since were kept: %1.").arg(leftAlone.join(QStringLiteral(", "))));
+    QString note = done.isEmpty() ? tr("Nothing was undone.") : tr("Restored to before \"%1\": undid %2 change(s): %3.").arg(what).arg(done.size()).arg(done.join(QStringLiteral(", ")));
+    if (!leftAlone.isEmpty())
+        note += QLatin1Char(' ') + tr("Left alone, as they were changed since (earlier versions are in Local History): %1.").arg(leftAlone.join(QStringLiteral(", ")));
     addNote(note);
 }
 
@@ -1968,6 +2165,10 @@ void AgentPanel::setBusy(bool busy)
     if (busy && !m_busy)
         m_runClock.start();
     m_busy = busy;
+    if (busy && m_editIndex >= 0) { // a run started some other way: the draft stays, as a new message
+        m_editIndex = -1;
+        m_editBanner->hide();
+    }
     if (busy)
         m_clockTimer->start();
     else
@@ -2038,7 +2239,43 @@ void AgentPanel::closeMentions()
 
 // --- transcript ---------------------------------------------------------------------------------------------------
 
-QWidget *AgentPanel::userBubble(const Message &m)
+namespace {
+// A small icon button in a message's header, shown while the pointer is over the message.
+class BubbleAction : public QToolButton
+{
+public:
+    BubbleAction(QWidget *host, const QString &icon, const QString &tip)
+        : QToolButton(host), m_host(host)
+    {
+        setAutoRaise(true);
+        setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::NoFocus);
+        setToolTip(tip);
+        const Theme t = Theme::byName(SettingsManager::instance().theme());
+        setIcon(Icons::tinted(icon, t.textMuted));
+        const int s = SettingsManager::instance().scaled(13);
+        setIconSize(QSize(s, s));
+        QSizePolicy sp = sizePolicy();
+        sp.setRetainSizeWhenHidden(true);
+        setSizePolicy(sp);
+        host->installEventFilter(this);
+        hide();
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == m_host && (event->type() == QEvent::Enter || event->type() == QEvent::Leave))
+            QTimer::singleShot(0, this, [this] { setVisible(m_host->underMouse()); });
+        return QToolButton::eventFilter(watched, event);
+    }
+
+private:
+    QWidget *m_host;
+};
+} // namespace
+
+QWidget *AgentPanel::userBubble(const Message &m, int index)
 {
     auto *box = new QFrame;
     box->setObjectName(QStringLiteral("aiUser"));
@@ -2050,6 +2287,16 @@ QWidget *AgentPanel::userBubble(const Message &m)
     auto *head = new QHBoxLayout;
     head->setContentsMargins(0, 0, 0, 0);
     head->addWidget(who, 1);
+    if (canRestore(index)) {
+        auto *restore = new BubbleAction(box, QStringLiteral(":/new-icons/history.svg"), tr("Restore the project to before this message"));
+        connect(restore, &QToolButton::clicked, this, [this, index] { restoreTo(index); });
+        head->addWidget(restore);
+    }
+    if (canEdit(index)) {
+        auto *edit = new BubbleAction(box, QStringLiteral(":/new-icons/pencil.svg"), tr("Edit this message and send it again"));
+        connect(edit, &QToolButton::clicked, this, [this, index] { beginEdit(index); });
+        head->addWidget(edit);
+    }
     auto *copy = new CopyButton(box, false);
     copy->setSource([text = m.text] { return text; });
     copy->revealOnHover(box);
@@ -2139,9 +2386,10 @@ void AgentPanel::rebuild(bool keepScroll)
     m_lastTurn = nullptr;
     if (m_session.messages.isEmpty() && !m_busy)
         add(emptyHint());
-    for (const Message &m : std::as_const(m_session.messages)) {
+    for (int i = 0; i < m_session.messages.size(); ++i) {
+        const Message &m = m_session.messages.at(i);
         if (m.role == QLatin1String("user")) {
-            add(userBubble(m));
+            add(userBubble(m, i));
         } else if (m.role == QLatin1String("assistant")) {
             auto *view = new AgentTurnView(m.model, m_list);
             view->setBlocks(m.blocks);
@@ -2312,6 +2560,11 @@ void AgentPanel::resizeEvent(QResizeEvent *event)
 
 bool AgentPanel::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == m_input && event->type() == QEvent::KeyPress && m_editIndex >= 0 && !m_popup->isVisible()
+        && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
+        cancelEdit();
+        return true;
+    }
     if (watched == m_input && (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut)) {
         m_inputBox->setProperty("focused", event->type() == QEvent::FocusIn);
         m_inputBox->style()->unpolish(m_inputBox);

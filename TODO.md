@@ -89,7 +89,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 2. Permission cards, and stop asking for read-only git
+### 2. Permission cards, and stop asking for read-only git — ✅ DONE
 **Audit:** Improve, Medium. **Verdict:** Valid. Both halves are confirmed.
 
 **Now:**
@@ -112,6 +112,8 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 **Test:** git_status runs without a card; git_commit shows a card; Allow for this chat covers the next commit; Stop while a card waits → the run stops cleanly. Check both providers.
 
 **Files:** `agent/AgentTools.cpp`, `agent/AgentPanel.cpp`, `agent/AgentTurnView.{h,cpp}`, possibly a shared `ApprovalCard`, `dev-docs/agent.md`.
+
+**Done:** the card lives in `agent/AgentPanelApproval.cpp` (own small widget, styled with the Claude Code card's object names; the Claude Code card itself is tied to the CLI's permission JSON, so it was not lifted). Differences from the plan: the card is removed after the answer instead of collapsing into a row, because the tool's row in the turn already shows "denied" or the result; Deny with a note is the note field plus Deny (no separate button). Tested with Gemini only.
 
 ---
 
@@ -376,7 +378,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 16. One approval for a preview session — ✅ DONE (the card itself comes with #2)
+### 16. One approval for a preview session — ✅ DONE
 **Audit:** Improve, Micro. **Verdict:** **Mostly done already** (see section 0).
 
 **Now:** "Allow for this chat" on preview_click covers preview_click for the chat (per tool). The dialog already names the element ("Type into textbox "Email" (e4)").

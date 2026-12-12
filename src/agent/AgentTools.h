@@ -84,8 +84,8 @@ public:
         std::function<bool(const QString &abs, QVector<Diag> *rows)> knownDiagnostics;
         // A language server checks this file (running or starting): its errors are worth fetching after an edit.
         std::function<bool(const QString &abs)> checksFile;
-        // Asks the user. `tool` is the function name; false = denied.
-        std::function<bool(const QString &tool, const QString &title, const QString &detail)> approve;
+        // Asks the user. `tool` is the function name; false = denied, with what the user wrote in `note` ("" = nothing).
+        std::function<bool(const QString &tool, const QString &title, const QString &detail, QString *note)> approve;
         // Drives the window around the chat (panels, theme, editor options, language servers; MainWindowIde.cpp). Paths in
         // `args` are absolute and already confined to the project. An "error" key in the answer means it failed.
         std::function<QJsonObject(const QString &action, const QJsonObject &args)> ide;

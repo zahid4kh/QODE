@@ -277,6 +277,16 @@ QString AgentTools::describe(const QString &name, const QJsonObject &args) const
     return name;
 }
 
+namespace {
+// The error a denied call answers with; the user's note (Deny with a note) tells the model what to do instead.
+QString deniedText(const QString &note)
+{
+    if (note.trimmed().isEmpty())
+        return QStringLiteral("the user denied this action; do not retry it, say so and continue without it");
+    return QStringLiteral("the user denied this action and says: %1").arg(note.trimmed());
+}
+} // namespace
+
 ToolResult AgentTools::execute(const QString &name, const QJsonObject &args)
 {
     for (const ExtraTool &e : std::as_const(m_extra))
@@ -297,8 +307,9 @@ ToolResult AgentTools::execute(const QString &name, const QJsonObject &args)
     }
     if (spec->risk == Risk::Dangerous) {
         const QString detail = spec->detail ? spec->detail(args) : QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Indented));
-        if (!m_hooks.approve || !m_hooks.approve(name, call, detail)) {
-            ToolResult r = fail(QStringLiteral("the user denied this action; do not retry it, say so and continue without it"));
+        QString note;
+        if (!m_hooks.approve || !m_hooks.approve(name, call, detail, &note)) {
+            ToolResult r = fail(deniedText(note));
             r.call = call;
             r.summary = QStringLiteral("denied");
             return r;
@@ -330,8 +341,9 @@ ToolResult AgentTools::executeExtra(const ExtraTool &tool, const QJsonObject &ar
     if (tool.ask) {
         const QString detail = args.isEmpty() ? QStringLiteral("(no arguments)")
                                               : QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Indented));
-        if (!m_hooks.approve || !m_hooks.approve(tool.name, call, detail))
-            return refused(QStringLiteral("the user denied this action; do not retry it, say so and continue without it"), QStringLiteral("denied"));
+        QString note;
+        if (!m_hooks.approve || !m_hooks.approve(tool.name, call, detail, &note))
+            return refused(deniedText(note), QStringLiteral("denied"));
     }
     flushEdits(); // a server may read the project's files
     ToolResult r = tool.run(args);
@@ -918,6 +930,8 @@ ToolResult AgentTools::gitTool(const QString &what, const QJsonObject &a)
         m_hooks.changed();
     if (p.exitCode() != 0)
         return fail(errText.isEmpty() ? out.trimmed() : errText);
+    if (what == QLatin1String("diff"))
+        out = maskSecrets(out); // a diff can hold a key the user is about to commit
     if (out.size() > 12000)
         out = out.left(12000) + QStringLiteral("\n...(cut; pass a path to narrow it)");
     if (out.trimmed().isEmpty())
@@ -1757,10 +1771,13 @@ void AgentTools::registerAll()
     add({"get_open_files", "Files open in editor tabs, marking unsaved ones.", makeSchema({}), Risk::ReadOnly,
          [this](const QJsonObject &a) { return openFilesTool(a); }, [](const QJsonObject &) { return QStringLiteral("List open tabs"); }, {}});
 
-    // Every git tool asks the user first (Allow once / Allow for this chat / Deny). Push, reset and discarding changes are not offered.
+    // Looking (status, diff, log) runs without asking; every git tool that changes the index, the working tree or the
+    // branch asks the user first (Allow once / Allow for this chat / Deny). Push, reset and discarding changes are not offered.
     auto addGit = [this](const char *name, const char *desc, const QJsonObject &schema, const char *action, std::function<QString(const QJsonObject &)> label) {
-        add({QString::fromLatin1(name), QString::fromLatin1(desc), schema, Risk::Dangerous,
-             [this, action](const QJsonObject &a) { return gitTool(QString::fromLatin1(action), a); }, label, label});
+        const QString what = QString::fromLatin1(action);
+        const bool looks = what == QLatin1String("status") || what == QLatin1String("diff") || what == QLatin1String("log");
+        add({QString::fromLatin1(name), QString::fromLatin1(desc), schema, looks ? Risk::ReadOnly : Risk::Dangerous,
+             [this, what](const QJsonObject &a) { return gitTool(what, a); }, label, label});
     };
     auto joined = [](const QJsonObject &a) {
         QStringList l;

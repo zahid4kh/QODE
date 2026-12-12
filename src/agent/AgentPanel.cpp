@@ -463,7 +463,7 @@ AgentPanel::AgentPanel(QWidget *parent)
             m_editors->pathRenamed(from, to);
     };
     hooks.changed = [this] { scheduleProjectChanged(); };
-    hooks.approve = [this](const QString &tool, const QString &title, const QString &detail) { return approve(tool, title, detail); };
+    hooks.approve = [this](const QString &tool, const QString &title, const QString &detail, QString *note) { return approve(tool, title, detail, note); };
     hooks.diagnostics = [this](const QString &abs, QVector<Diag> *rows, bool afterEdit, bool settle) {
         return collectDiagnostics(abs, rows, afterEdit, settle, [this] { return m_tools.cancelled(); });
     };
@@ -1721,7 +1721,7 @@ AgentTools::Hooks AgentPanel::ideHooks(std::function<bool()> cancelled)
     h.saveFiles = nullptr;
     h.pathDeleted = nullptr;
     h.pathMoved = nullptr;
-    h.approve = [](const QString &, const QString &, const QString &) { return true; };
+    h.approve = [](const QString &, const QString &, const QString &, QString *) { return true; };
     h.diagnostics = [this, cancelled](const QString &abs, QVector<Diag> *rows, bool afterEdit, bool settle) {
         return collectDiagnostics(abs, rows, afterEdit, settle, cancelled);
     };
@@ -1828,6 +1828,7 @@ QString AgentPanel::collectDiagnostics(const QString &abs, QVector<Diag> *rows, 
 
 void AgentPanel::stop()
 {
+    endApproval(Approval::Deny); // a card waiting for the user answers Deny; the run then stops
     if (m_compacting) { // reports "Cancelled" through the callback
         m_gemini->cancel();
         m_claude->cancel();
@@ -1844,6 +1845,7 @@ void AgentPanel::abandonRun()
         m_gemini->cancel();
         m_claude->cancel();
     }
+    endApproval(Approval::Deny);
     if (!m_run)
         return;
     AgentRun *run = m_run;
@@ -1909,41 +1911,6 @@ void AgentPanel::setBusy(bool busy)
     updateMeter();
     updateNotice();
     updateContext();
-}
-
-// The agent wants to do something that needs the user's say: run a command, delete a file.
-bool AgentPanel::approve(const QString &tool, const QString &title, const QString &detail)
-{
-    if (m_alwaysAllow.contains(tool))
-        return true;
-    QMessageBox box(this);
-    box.setIcon(tool == QLatin1String("run_command") || tool == QLatin1String("delete_path") ? QMessageBox::Warning : QMessageBox::Question);
-    box.setWindowTitle(tr("QODE request"));
-    box.setText(tr("QODE wants to: <b>%1</b>").arg(title.toHtmlEscaped()));
-    box.setInformativeText(detail.left(1500));
-    // Clicking and typing in the web preview are one grant: a test of a form needs both, and asking per kind was a
-    // second dialog for the same session. preview_eval (any JavaScript) keeps its own.
-    const QStringList pageActions{QStringLiteral("preview_click"), QStringLiteral("preview_type")};
-    const bool pageAction = pageActions.contains(tool);
-    QPushButton *once = box.addButton(tr("Allow once"), QMessageBox::AcceptRole);
-    QPushButton *always = box.addButton(pageAction ? tr("Allow page clicks and typing for this chat") : tr("Allow for this chat"), QMessageBox::AcceptRole);
-    box.addButton(tr("Deny"), QMessageBox::RejectRole);
-    box.setDefaultButton(once);
-    const QString status = m_status;
-    m_status = tr("Waiting for your approval");
-    updateContext();
-    box.exec();
-    m_status = status;
-    updateContext();
-    if (box.clickedButton() == always) {
-        if (pageAction)
-            for (const QString &t : pageActions)
-                m_alwaysAllow.insert(t);
-        else
-            m_alwaysAllow.insert(tool);
-        return true;
-    }
-    return box.clickedButton() == once;
 }
 
 // --- mentions -----------------------------------------------------------------------------------------------------
@@ -2074,9 +2041,10 @@ void AgentPanel::rebuild()
 {
     m_liveView = nullptr; // rebuilt below when a run is going
     updateUsage();        // every change of the chat (new, loaded, run finished, compacted) comes through here
+    QWidget *card = m_approval ? m_approval->card.data() : nullptr; // a card waiting for the user stays
     while (m_listLayout->count() > 1) {
         QLayoutItem *it = m_listLayout->takeAt(0);
-        if (QWidget *w = it->widget())
+        if (QWidget *w = it->widget(); w && w != card)
             w->deleteLater();
         delete it;
     }
@@ -2119,6 +2087,8 @@ void AgentPanel::rebuild()
             add(e);
         }
     }
+    if (card)
+        add(card);
     m_stick = true;
     QTimer::singleShot(0, this, [this] { m_scroll->verticalScrollBar()->setValue(m_scroll->verticalScrollBar()->maximum()); });
 }
@@ -2253,6 +2223,10 @@ void AgentPanel::applyTheme()
                       "QFrame#aiUser QLabel { background: transparent; }"
                       "QFrame#aiNotice { background: %4; border: 1px solid %5; border-radius: 10px; }"
                       "QFrame#aiNotice QLabel { background: transparent; }"
+                      // the approval card (AgentPanelApproval.cpp), as the Claude Code view's permission card
+                      "QLabel#ccCardTitle { font-weight: 600; }"
+                      "QLabel#ccCode { font-family: monospace; background: %6; border: 1px solid %5; border-radius: 6px; padding: 6px 8px; }"
+                      "QPushButton#ccPrimary { background: %7; color: %8; border: none; border-radius: 6px; padding: 3px 14px; font-size: 8pt; }"
                       "QFrame#aiInputBox { background: %6; border: 1px solid %5; border-radius: 10px; }"
                       "QFrame#aiInputBox[focused=\"true\"] { border-color: %7; }"
                       "AiInput { background: transparent; border: none; padding: 2px; }"
@@ -2292,7 +2266,8 @@ void AgentPanel::applyTheme()
                       "QFrame#ccFileRow:hover { background: %5; }"
                       "QPushButton#ccLink { background: transparent; border: none; padding: 2px 0px; color: %7; text-align: left; }"
                       "QPushButton#ccLink:hover { text-decoration: underline; }")
-                      .arg(t.window.name(), t.textMuted.name(), t.danger.name(), t.panel.name(), t.border.name(), t.editorBg.name(), t.accent.name()));
+                      .arg(t.window.name(), t.textMuted.name(), t.danger.name(), t.panel.name(), t.border.name(), t.editorBg.name(), t.accent.name(),
+                           t.onAccent().name()));
     const QString res = m_busy ? QStringLiteral(":/new-icons/square.svg") : QStringLiteral(":/new-icons/arrow-up.svg");
     m_modelArrow->setPixmap(Icons::pixmap(QStringLiteral(":/new-icons/chevron-down.svg"), t.textMuted, 14));
     updateModelButton();

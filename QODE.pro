@@ -104,6 +104,7 @@ SOURCES += \
     src/agent/AgentJournal.cpp \
     src/agent/AgentPanel.cpp \
     src/agent/AgentPanelMcp.cpp \
+    src/agent/AgentPanelApproval.cpp \
     src/agent/AgentPanelUsage.cpp \
     src/mcp/McpClient.cpp \
     src/mcp/McpConfig.cpp \

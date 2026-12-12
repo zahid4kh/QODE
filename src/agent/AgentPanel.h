@@ -15,6 +15,7 @@
 
 class AiInput;
 class AiQuote;
+class QEventLoop;
 class QHBoxLayout;
 class ClaudeClient;
 class GeminiClient;
@@ -129,7 +130,10 @@ private:
     void abandonRun();
     void setBusy(bool busy);
     void finishRun(const QString &error);
-    bool approve(const QString &tool, const QString &title, const QString &detail);
+    // The approval card (AgentPanelApproval.cpp): AgentTools asks on the UI thread and waits in a local event loop
+    // until the user answers, Stop is pressed or the chat goes away (Deny).
+    bool approve(const QString &tool, const QString &title, const QString &detail, QString *note);
+    void endApproval(int answer, const QString &note = QString());
     QString focusedFile() const;
     QStringList mentionedFiles(const QString &prompt) const;
     QString contextFor(const QStringList &mentioned) const;
@@ -192,6 +196,14 @@ private:
     QSet<QString> m_fileSet;
     QStringList m_allFiles;       // absolute, for the tools
     QSet<QString> m_alwaysAllow;  // tools the user allowed for the rest of this chat
+    struct Approval {
+        enum { Deny, Once, Always };
+        QEventLoop *loop = nullptr;
+        int answer = Deny;
+        QString note;             // Deny with a note: what the model is told instead
+        QPointer<QWidget> card;
+    };
+    Approval *m_approval = nullptr; // the card waiting for the user (on approve()'s stack)
     QString m_status;
     int m_recallPos = 0;
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QVector>
 
 namespace claudecode {
 
@@ -18,6 +19,14 @@ struct Files {
 // Writes what differs from the shipped files (cheap when nothing does: called for every new process, so a folder
 // removed meanwhile comes back) and returns the paths.
 Files install();
+
+// The same skills for QODE's own chat (agent/AgentTools: read_skill). The SKILL.md files hold placeholders that
+// both expand: {{tool:x}} (mcp__qode__x here, x in the chat), {{Bash}} (run_command) and {{Edit tool}} (edit tools).
+struct Skill {
+    QString name, description; // from the frontmatter
+    QString body;              // the text after it
+};
+QVector<Skill> chatSkills();
 
 } // namespace QodePlugin
 } // namespace claudecode

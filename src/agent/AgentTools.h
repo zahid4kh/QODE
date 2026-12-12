@@ -1,5 +1,6 @@
 #pragma once
 
+#include "claudecode/QodePlugin.h"
 #include "refactor/MoveRefactor.h"
 #include "ai/AiChat.h"
 #include "agent/AgentJournal.h"
@@ -269,6 +270,7 @@ private:
     QVector<ExtraTool> m_extra;
     QSet<QString> m_groups;
     QHash<QString, QString> m_groupText; // a group's section of the system prompt
+    QVector<claudecode::QodePlugin::Skill> m_skills; // the guides read_skill returns (shared with the Claude Code view)
     QSet<QString> m_touched;   // absolute paths edited by the agent
     QSet<QString> m_created;   // files the agent created (the project index may not know them yet)
     QSet<QString> m_gone;      // files the agent deleted or moved away

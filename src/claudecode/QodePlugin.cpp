@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QStringList>
@@ -46,6 +47,17 @@ bool put(const QString &path, const QByteArray &data)
     QDir().mkpath(QFileInfo(path).absolutePath());
     QSaveFile out(path);
     return out.open(QIODevice::WriteOnly) && out.write(data) == data.size() && out.commit();
+}
+
+// A SKILL.md for Claude Code (QODE's MCP server is "qode") or for QODE's chat.
+QByteArray expand(const QByteArray &text, bool chat)
+{
+    static const QRegularExpression tool(QStringLiteral("\\{\\{tool:([a-z_]+)\\}\\}"));
+    QString s = QString::fromUtf8(text);
+    s.replace(tool, chat ? QStringLiteral("\\1") : QStringLiteral("mcp__qode__\\1"));
+    s.replace(QLatin1String("{{Bash}}"), chat ? QLatin1String("run_command") : QLatin1String("Bash"));
+    s.replace(QLatin1String("{{Edit tool}}"), chat ? QLatin1String("edit tools") : QLatin1String("Edit tool"));
+    return s.toUtf8();
 }
 
 // The shipped skills this build offers, by folder name.
@@ -90,7 +102,7 @@ Files write()
     for (const QString &name : names) {
         shipped.insert(name);
         ok = put(QStringLiteral("%1/skills/%2/SKILL.md").arg(plugin, name),
-                 resource(QStringLiteral(":/claude-code/skills/%1/SKILL.md").arg(name))) && ok;
+                 expand(resource(QStringLiteral(":/claude-code/skills/%1/SKILL.md").arg(name)), false)) && ok;
     }
     // Skills an earlier QODE shipped (or the preview skills after switching to a build without the preview).
     const QDir skillDir(plugin + QStringLiteral("/skills"));
@@ -111,6 +123,28 @@ Files write()
 Files install()
 {
     return write();
+}
+
+QVector<Skill> chatSkills()
+{
+    QVector<Skill> out;
+    for (const QString &name : skills()) {
+        const QString text = QString::fromUtf8(expand(resource(QStringLiteral(":/claude-code/skills/%1/SKILL.md").arg(name)), true));
+        Skill skill;
+        skill.name = name;
+        skill.body = text;
+        if (text.startsWith(QLatin1String("---"))) {
+            const int end = int(text.indexOf(QLatin1String("\n---"), 3));
+            if (end > 0) {
+                for (const QString &line : text.mid(3, end - 3).split(QLatin1Char('\n')))
+                    if (line.startsWith(QLatin1String("description:")))
+                        skill.description = line.mid(12).trimmed();
+                skill.body = text.mid(end + 4).trimmed();
+            }
+        }
+        out.append(skill);
+    }
+    return out;
 }
 
 } // namespace claudecode::QodePlugin

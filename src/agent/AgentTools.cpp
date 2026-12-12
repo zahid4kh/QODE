@@ -248,9 +248,34 @@ const QStringList &AgentTools::allGroups()
 }
 
 
+namespace {
+// The tool group a skill works with: it is offered only when the chat declares that group.
+QString skillGroup(const QString &name)
+{
+    if (name == QLatin1String("android"))
+        return QStringLiteral("android");
+    if (name == QLatin1String("debug"))
+        return QStringLiteral("jvm_debug");
+    if (name == QLatin1String("dev-server"))
+        return QStringLiteral("servers");
+    if (name == QLatin1String("check-ui") || name == QLatin1String("expo-web") || name == QLatin1String("web-app"))
+        return QStringLiteral("preview");
+    return QStringLiteral("core");
+}
+} // namespace
+
 QString AgentTools::groupPrompt() const
 {
     QString out;
+    QStringList skills;
+    for (const auto &skill : m_skills) {
+        const QString group = skillGroup(skill.name);
+        if (group == QLatin1String("core") || m_groups.contains(group))
+            skills << QStringLiteral("- %1: %2").arg(skill.name, skill.description);
+    }
+    if (!skills.isEmpty())
+        out += QStringLiteral("\n\nSkills: step-by-step guides for some tasks in QODE. When a task matches one, call read_skill with its name first and "
+                              "follow it.\n%1").arg(skills.join(QLatin1Char('\n')));
     for (const QString &g : allGroups()) {
         if (!m_groups.contains(g))
             continue;
@@ -1887,6 +1912,21 @@ void AgentTools::registerAll()
                      {"regex", "boolean", "Default false.", false}, {"case_sensitive", "boolean", "Default false.", false}}),
          Risk::ReadOnly, [this](const QJsonObject &a) { return findTextRange(a); },
          [](const QJsonObject &a) { return QStringLiteral("Locate text in %1").arg(str(a, "path")); }, {}});
+
+    m_skills = claudecode::QodePlugin::chatSkills();
+    QStringList skillNames;
+    for (const auto &skill : std::as_const(m_skills))
+        skillNames << skill.name;
+    if (!skillNames.isEmpty())
+        add({"read_skill", "Read one of QODE's skills (listed in the system prompt): a step-by-step guide for that kind of task.",
+             withEnum(makeSchema({{"name", "string", "The skill."}}), "name", skillNames), Risk::ReadOnly,
+             [this](const QJsonObject &a) {
+                 for (const auto &skill : std::as_const(m_skills))
+                     if (skill.name == str(a, "name"))
+                         return success({{"name", skill.name}, {"guide", skill.body}}, QStringLiteral("%1 lines").arg(skill.body.count(QLatin1Char('\n')) + 1));
+                 return fail(QStringLiteral("no skill named %1").arg(str(a, "name")));
+             },
+             [](const QJsonObject &a) { return QStringLiteral("Read the %1 skill").arg(str(a, "name")); }, {}});
 
     add({"get_open_files", "Files open in editor tabs, marking unsaved ones.", makeSchema({}), Risk::ReadOnly,
          [this](const QJsonObject &a) { return openFilesTool(a); }, [](const QJsonObject &) { return QStringLiteral("List open tabs"); }, {}});

@@ -550,7 +550,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 25. Skills for the built-in chat
+### 25. Skills for the built-in chat — ✅ DONE
 **Audit:** New, Medium. **Verdict:** Valid, with an adaptation step.
 
 **Now:** 7 skills in `resources/claude-code/skills/` (android, check-ui, debug, dev-server, expo-web, fix-problems, web-app; ~24 KB total). They name tools as `mcp__qode__…` (5–12 mentions each), which the built-in chat does not use.

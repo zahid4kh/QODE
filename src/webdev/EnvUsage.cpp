@@ -182,6 +182,23 @@ private:
                     add(name, file, newlines, int(m.capturedStart()), int(m.capturedStart()), clean, QString());
             }
         }
+        // import { env } from '$env/dynamic/private' (or `env as e`), then env.A / env['A']: undefined at run time when unset
+        static const QRegularExpression dynamicImport(QStringLiteral(R"(\bimport\s*\{\s*env(?:\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*))?\s*\}\s*from\s*['"]\$env/dynamic/(private|public)['"])"));
+        for (auto it = dynamicImport.globalMatch(clean); it.hasNext();) {
+            const QRegularExpressionMatch m = it.next();
+            const QString alias = m.captured(1).isEmpty() ? QStringLiteral("env") : m.captured(1);
+            const bool isPublic = m.captured(2) == QLatin1String("public");
+            const QRegularExpression read(QStringLiteral(R"((?<![.\w$])%1\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|\[\s*['"`]([A-Za-z_][A-Za-z0-9_]*)['"`]\s*\]))")
+                                              .arg(QRegularExpression::escape(alias)));
+            for (auto r = read.globalMatch(clean); r.hasNext();) {
+                const QRegularExpressionMatch rm = r.next();
+                const QString name = rm.captured(1).isEmpty() ? rm.captured(2) : rm.captured(1);
+                const QString why = isPublic && !name.startsWith(QLatin1String("PUBLIC_"))
+                                        ? QStringLiteral("$env/dynamic/public only holds PUBLIC_ variables (SvelteKit's publicPrefix), so it is undefined (%1)").arg(file)
+                                        : QString();
+                add(name, file, newlines, int(rm.capturedStart()), int(rm.capturedEnd()), clean, why);
+            }
+        }
     }
 
     QString m_dir, m_framework;

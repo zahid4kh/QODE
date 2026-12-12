@@ -5,6 +5,8 @@
 
 #include "ai/AiEnv.h"
 #include "ai/AiHub.h"
+#include "debug/DebugPanel.h"
+#include "debug/DebugSession.h"
 #include "editor/Document.h"
 #include "editor/EditorManager.h"
 #include "platform/Platform.h"
@@ -21,6 +23,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QRegularExpression>
 
 namespace {
@@ -358,4 +361,67 @@ void MainWindow::fixPreviewError(const QString &title, const QString &message, c
     intro += tr("Find the cause and fix it. The dev server reloads saved files by itself; afterwards check that the error is gone "
                 "(preview_status, or preview_screenshot to look at the page) and, for a build error, the server's output (server_log).");
     startFixChat(display, intro, report, QStringLiteral("The error in the web preview:"), spots);
+}
+
+// The uncaught exception the debugger is paused at: the exception, the top frames (project frames as file:line), the
+// variables of the first project frame; the session stays paused so the model can look further with the jvm_debug tools.
+void MainWindow::fixDebugException()
+{
+    if (!m_projects->hasProject() || m_debug->state() != DebugSession::State::Suspended)
+        return;
+    const DebugStop stop = m_debug->lastStop();
+    if (stop.reason != QLatin1String("exception"))
+        return;
+    QList<QPair<QString, int>> spots;
+    QStringList stack;
+    int projectFrame = -1;
+    for (int i = 0; i < stop.frames.size() && i < 15; ++i) {
+        const DebugFrame &f = stop.frames.at(i);
+        const QString file = f.sourceName.isEmpty() ? QString() : resolveSource(f.pkgPath, f.sourceName);
+        const QString method = QStringLiteral("%1.%2").arg(f.className.section(QLatin1Char('.'), -1), f.method);
+        if (file.isEmpty()) {
+            stack << QStringLiteral("  #%1 %2 (%3:%4)").arg(i).arg(method, f.sourceName.isEmpty() ? f.className : f.sourceName).arg(f.line);
+            continue;
+        }
+        stack << QStringLiteral("  #%1 %2 at %3:%4").arg(i).arg(method, ideRelative(file)).arg(f.line);
+        if (projectFrame < 0)
+            projectFrame = i;
+        if (!AiEnv::isSensitive(file))
+            spots.append({file, f.line});
+    }
+    if (stop.frames.size() > 15)
+        stack << tr("  … %n more frames", nullptr, int(stop.frames.size()) - 15);
+
+    QString quote = tr("Uncaught exception in thread \"%1\": %2").arg(stop.threadName, stop.exception);
+    quote += QStringLiteral("\n") + tr("Stack (project frames with their file):") + QLatin1Char('\n') + stack.join(QLatin1Char('\n'));
+    // The variables of the frame where the project's code threw (or let it through), as the debug panel shows them.
+    const int frame = qMax(0, projectFrame);
+    const QJsonObject state = ideDebugState(frame, 0, false);
+    QStringList vars;
+    for (const QJsonValue &v : state.value("variables").toArray()) {
+        const QJsonObject o = v.toObject();
+        if (vars.size() >= 30)
+            break;
+        QString value = o.value("value").toString();
+        if (value.size() > 120)
+            value = value.left(120) + QStringLiteral("…");
+        vars << QStringLiteral("  %1: %2 = %3").arg(o.value("name").toString(), o.value("type").toString().section(QLatin1Char('.'), -1), value);
+    }
+    if (!vars.isEmpty() && frame < stop.frames.size()) {
+        const DebugFrame &f = stop.frames.at(frame);
+        quote += QStringLiteral("\n") + tr("Variables of frame #%1 (%2.%3):").arg(frame).arg(f.className.section(QLatin1Char('.'), -1), f.method)
+                 + QLatin1Char('\n') + vars.join(QLatin1Char('\n'));
+    }
+
+    QString first = stop.exception.section(QLatin1Char('\n'), 0, 0).trimmed();
+    if (first.size() > 100)
+        first = first.left(100) + QStringLiteral("…");
+    const QString where = spots.isEmpty() ? QString() : QStringLiteral(" (%1:%2)").arg(QFileInfo(spots.first().first).fileName()).arg(spots.first().second);
+    const QString display = tr("Fix this exception: %1%2").arg(first, where);
+    const QString intro = tr("The program (%1) is paused in QODE's debugger at the uncaught exception quoted above, with its stack and the variables of frame #%2. "
+                             "The session is still paused: the jvm_debug tools (debug_state with another frame or an object_id, debug_evaluate) can inspect more. "
+                             "Find the cause and fix it in the project's code; then stop the session (debug_control stop) and run the program or its test again to check.")
+                              .arg(m_debugPanel && !m_debugPanel->target().isEmpty() ? m_debugPanel->target() : tr("the program"))
+                              .arg(frame);
+    startFixChat(display, intro, quote, QStringLiteral("The exception in the debugger:"), spots);
 }

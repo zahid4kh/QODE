@@ -126,6 +126,7 @@ DebugPanel *MainWindow::debugPanel()
     m_debugPanel->setActions({m_resumeAct, m_pauseAct, m_stepOverAct, m_stepIntoAct, m_stepOutAct, m_stopDebugAct});
     m_debugPanel->setResolver([this](const QString &pkgPath, const QString &source) { return resolveSource(pkgPath, source); });
     connect(m_debugPanel, &DebugPanel::closeRequested, this, &MainWindow::hideMedia);
+    connect(m_debugPanel, &DebugPanel::fixRequested, this, &MainWindow::fixDebugException);
     connect(m_debugPanel, &DebugPanel::frameShown, this, [this](const QString &path, int line) {
         clearExecutionLine();
         if (path.isEmpty() || line <= 0)

@@ -407,6 +407,7 @@ private:
     void fixAndroidCrash(const QString &trace); // "Fix with QODE" on a crash in the log (MainWindowFix.cpp)
     // "Fix with QODE" on the preview's notice: the dev server's error overlay, a hydration error, a crash (MainWindowFix.cpp)
     void fixPreviewError(const QString &title, const QString &message, const QString &report);
+    void fixDebugException(); // "Fix with QODE" on the debug panel's uncaught exception (MainWindowFix.cpp)
     // The Android build check after a save, the Kotlin server's false errors in Android code, and AGP's Compose Preview
     // task that breaks the server's import (MainWindowAndroidCheck.cpp).
     void setupAndroidCheck();

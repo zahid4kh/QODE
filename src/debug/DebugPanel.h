@@ -34,6 +34,7 @@ public:
     void setBreakpoints(const QHash<QString, QList<int>> &all);
     bool breakOnUncaught() const;
     void setTarget(const QString &text); // what is being debugged ("MainKt", "script.main.kts" …)
+    QString target() const { return m_target; }
 
 signals:
     void frameShown(const QString &path, int line); // the selected frame: show the line in the editor ("" path = not a project file)
@@ -42,6 +43,7 @@ signals:
     void clearBreakpointsRequested();
     void breakOnUncaughtChanged(bool on);
     void closeRequested();
+    void fixRequested(); // Fix with QODE on the uncaught exception the session is paused at
 
 private:
     void onStateChanged();
@@ -54,6 +56,7 @@ private:
     DebugSession *m_session;
     std::function<QString(const QString &, const QString &)> m_resolve;
     QLabel *m_status;
+    QWidget *m_exceptionBox; // the exception's text and its Fix with QODE button
     QLabel *m_exception;
     QWidget *m_buttons;
     QComboBox *m_threads;

@@ -19,6 +19,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPainter>
+#include <QPushButton>
 #include <QSplitter>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -70,11 +71,19 @@ DebugPanel::DebugPanel(DebugSession *session, QWidget *parent)
     auto *bl = new QHBoxLayout(m_buttons);
     bl->setContentsMargins(6, 0, 6, 0);
     bl->setSpacing(2);
-    m_exception = new QLabel(this);
+    m_exceptionBox = new QWidget(this);
+    m_exception = new QLabel(m_exceptionBox);
     m_exception->setWordWrap(true);
-    m_exception->setContentsMargins(10, 4, 10, 4);
     m_exception->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_exception->hide();
+    auto *fixBtn = new QPushButton(tr("Fix with QODE"), m_exceptionBox);
+    fixBtn->setToolTip(tr("Start a QODE chat with this exception, the stack, the frame's variables and the project files in it"));
+    connect(fixBtn, &QPushButton::clicked, this, &DebugPanel::fixRequested);
+    auto *exl = new QVBoxLayout(m_exceptionBox);
+    exl->setContentsMargins(10, 4, 10, 4);
+    exl->setSpacing(4);
+    exl->addWidget(m_exception);
+    exl->addWidget(fixBtn, 0, Qt::AlignLeft);
+    m_exceptionBox->hide();
 
     // Frames
     auto *framesBox = new QWidget(this);
@@ -184,7 +193,7 @@ DebugPanel::DebugPanel(DebugSession *session, QWidget *parent)
     layout->addWidget(header);
     layout->addWidget(m_status);
     layout->addWidget(m_buttons);
-    layout->addWidget(m_exception);
+    layout->addWidget(m_exceptionBox);
     layout->addWidget(split, 1);
 
     connect(session, &DebugSession::stateChanged, this, &DebugPanel::onStateChanged);
@@ -211,7 +220,7 @@ DebugPanel::DebugPanel(DebugSession *session, QWidget *parent)
         m_frames->clear();
         m_vars->clear();
         m_threads->clear();
-        m_exception->hide();
+        m_exceptionBox->hide();
         emit frameShown(QString(), 0);
     });
     onStateChanged();
@@ -291,7 +300,7 @@ void DebugPanel::onStateChanged()
     case DebugSession::State::Running:
         text = tr("● Running %1").arg(m_target);
         color = t.success;
-        m_exception->hide();
+        m_exceptionBox->hide();
         break;
     case DebugSession::State::Suspended:
         text = tr("❚❚ Paused in %1").arg(m_target);
@@ -318,9 +327,9 @@ void DebugPanel::onStopped(const DebugStop &stop)
     if (stop.reason == QLatin1String("exception")) {
         m_exception->setStyleSheet(QStringLiteral("color: %1;").arg(t.danger.name()));
         m_exception->setText(tr("Uncaught exception: %1").arg(stop.exception));
-        m_exception->show();
+        m_exceptionBox->show();
     } else if (stop.reason != QLatin1String("thread")) {
-        m_exception->hide();
+        m_exceptionBox->hide();
     }
     m_frames->blockSignals(true);
     m_frames->clear();

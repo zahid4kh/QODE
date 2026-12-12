@@ -203,6 +203,8 @@ QString toolTrace(const QString &name, const QString &call, const ToolResult &r)
         if (o.contains(QLatin1String("failures")))
             out = QString::fromUtf8(QJsonDocument(o.value(QLatin1String("failures")).toArray()).toJson(QJsonDocument::Compact)).left(800);
         t = QStringLiteral("- %1 → %2").arg(head, r.summary) + traceLines(out, 10, !o.contains(QLatin1String("failures")));
+    } else if (name == QLatin1String("explore") && o.contains(QLatin1String("answer"))) {
+        t = QStringLiteral("- %1 → %2").arg(head, r.summary) + traceLines(o.value(QLatin1String("answer")).toString(), 25);
     } else if (o.contains(QLatin1String("problems")) || o.contains(QLatin1String("diagnostics"))) {
         const QString rows = o.value(o.contains(QLatin1String("problems")) ? QLatin1String("problems") : QLatin1String("diagnostics")).toString();
         t = QStringLiteral("- %1 → %2").arg(head, r.summary) + traceLines(rows, 5);
@@ -636,6 +638,7 @@ AgentPanel::AgentPanel(QWidget *parent)
             }
         return m_index->search(query, scope, max, unsaved, note);
     };
+    hooks.explore = [this](const QString &question, const QStringList &paths) { return runExplore(question, paths); };
     m_tools.setHooks(hooks);
 
     // Undo / redo reach the files through the editor tabs, so open documents stay in sync with the disk.
@@ -864,8 +867,15 @@ void AgentPanel::rebuildModelMenu()
         }
     }
 
+    m_modelMenu->setToolTipsVisible(true);
     m_modelMenu->addSeparator();
     connect(m_modelMenu->addAction(tr("Command Permissions…")), &QAction::triggered, this, &AgentPanel::showCommandRules);
+    QAction *explore = m_modelMenu->addAction(tr("Research Questions on the Chat's Model"));
+    explore->setCheckable(true);
+    explore->setChecked(SettingsManager::instance().aiExploreWithChatModel());
+    explore->setToolTip(tr("QODE hands broad questions about the project to a helper that only reads. It runs on %1 unless this is on.")
+                            .arg(provider() == AiEnv::Provider::Claude ? QStringLiteral("Claude Haiku 5.5") : QStringLiteral("Gemini 3.5 Flash-Lite")));
+    connect(explore, &QAction::toggled, this, [](bool on) { SettingsManager::instance().setAiExploreWithChatModel(on); });
 
     m_modelMenu->addSeparator();
     auto *wa = new QWidgetAction(m_modelMenu);
@@ -1546,6 +1556,7 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
     m_live.time = QDateTime::currentDateTime();
     m_live.turn = turn;
     m_live.mode = mode;
+    m_subUsage = AgentRun::Usage();
     m_runClock.start();
 
     m_input->clear();
@@ -1612,11 +1623,11 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
         updateContext();
     });
     connect(run, &AgentRun::usage, this, [this](const AgentRun::Usage &u) {
-        m_live.requests = u.requests;
-        m_live.promptTokens = u.prompt;
-        m_live.cachedTokens = u.cached;
-        m_live.outputTokens = u.output;
-        m_live.contextTokens = u.context;
+        m_live.requests = u.requests + m_subUsage.requests;
+        m_live.promptTokens = u.prompt + m_subUsage.prompt;
+        m_live.cachedTokens = u.cached + m_subUsage.cached;
+        m_live.outputTokens = u.output + m_subUsage.output;
+        m_live.contextTokens = u.context; // the parent's context: what the next request carries
     });
     connect(run, &AgentRun::requestProgress, this, [this](const RequestStats &r) {
         if (r.done)
@@ -2292,8 +2303,11 @@ void AgentPanel::stop()
     if (m_compacting) { // reports "Cancelled" through the callback
         m_gemini->cancel();
         m_claude->cancel();
-    } else if (m_run)
+    } else if (m_run) {
+        if (m_explore)
+            m_explore->cancel(); // the parent's explore call returns "cancelled", then the parent stops
         m_run->cancel(); // reports "Stopped." through failed()
+    }
 }
 
 // Drops a run without reporting it (the chat or project it belonged to is going away).
@@ -2306,6 +2320,8 @@ void AgentPanel::abandonRun()
         m_claude->cancel();
     }
     endApproval(Approval::Deny);
+    if (m_explore)
+        m_explore->cancel();
     if (!m_run)
         return;
     AgentRun *run = m_run;
@@ -2749,6 +2765,105 @@ QWidget *AgentPanel::turnFooter(const Message &m, AgentTurnView *review, bool la
         l->addWidget(redo, 0, Qt::AlignTop);
     }
     return row;
+}
+
+ToolResult AgentPanel::runExplore(const QString &question, const QStringList &paths)
+{
+    if (m_explore || !m_run) {
+        ToolResult busy;
+        busy.ok = false;
+        busy.response = QJsonObject{{"error", "explore is busy"}};
+        busy.summary = QStringLiteral("busy");
+        return busy;
+    }
+    const AiEnv::Provider prov = provider();
+    const bool own = SettingsManager::instance().aiExploreWithChatModel();
+    const QString model = own ? m_modelName
+                              : prov == AiEnv::Provider::Claude ? QStringLiteral("claude-haiku-5-5") : QStringLiteral("gemini-3.5-flash-lite");
+    AgentRun::Config cfg;
+    cfg.provider = prov;
+    cfg.apiKey = AiEnv::apiKey(prov, m_root);
+    cfg.model = model;
+    cfg.effort = QStringLiteral("low");
+    cfg.thinkingLevel = QStringLiteral("low");
+    cfg.maxRounds = 12;
+    cfg.systemInstruction = QStringLiteral(
+        "You research one question about a software project for another coding agent, which will act on your answer. Project root: %1 "
+        "(tool paths are relative to it). You can only search and read: nothing you do changes anything. Work fast: issue independent calls "
+        "together (several searches or reads in one turn), prefer semantic_search and search_text over reading whole files, and stop as soon as "
+        "you can answer. You have at most 12 turns.\n\n"
+        "Answer in at most 25 lines: first the answer in a few sentences, then `Evidence:` with one line per place, `path:line — what is "
+        "there`. Name exact files, functions and line numbers. Say plainly what you could not find. No advice on what to change unless the "
+        "question asks.").arg(m_root) + m_tools.environmentPrompt();
+    QString ask = question.trimmed();
+    if (!paths.isEmpty())
+        ask += QStringLiteral("\n\nStart from: %1").arg(paths.join(QStringLiteral(", ")));
+    cfg.contents = QJsonArray{QJsonObject{{"role", "user"}, {"parts", userParts(ask, {})}}};
+
+    const bool wasReadOnly = m_tools.readOnly();
+    m_tools.setSubTask(true);
+    auto *run = new AgentRun(&m_tools, this);
+    m_explore = run;
+    QString answer, error;
+    int calls = 0;
+    QStringList trail; // the calls in words, for the row's details and the digest
+    QEventLoop loop;
+    const QString parentStatus = m_status;
+    connect(run, &AgentRun::textDelta, this, [&answer](const QString &t) { answer += t; });
+    connect(run, &AgentRun::toolStarted, this, [this, &calls, &trail](const QString &, const QString &call) {
+        ++calls;
+        trail << call;
+        m_status = tr("Exploring: %1").arg(call);
+        updateContext();
+    });
+    AgentRun::Usage used;
+    connect(run, &AgentRun::usage, this, [&used](const AgentRun::Usage &u) { used = u; });
+    connect(run, &AgentRun::requestProgress, this, [this, model](const RequestStats &r) {
+        RequestStats x = r;
+        x.model = model;
+        if (x.done)
+            m_live.requestLog.append(x);
+        if (m_liveView)
+            m_liveView->setLiveStats(m_live.requestLog, x, !x.done, m_runClock.elapsed());
+        updateUsage();
+    });
+    connect(run, &AgentRun::finished, &loop, &QEventLoop::quit);
+    connect(run, &AgentRun::failed, &loop, [&loop, &error](const QString &e) {
+        error = e;
+        loop.quit();
+    });
+    run->start(cfg);
+    if (run->running())
+        loop.exec();
+    run->disconnect(this);
+    run->deleteLater();
+    m_explore = nullptr;
+    m_tools.setSubTask(false);
+    m_tools.setReadOnly(wasReadOnly);
+    m_status = parentStatus;
+    updateContext();
+    m_subUsage.requests += used.requests;
+    m_subUsage.prompt += used.prompt;
+    m_subUsage.cached += used.cached;
+    m_subUsage.output += used.output;
+
+    answer = answer.trimmed();
+    if (answer.size() > 3000)
+        answer = answer.left(3000) + QStringLiteral("\n… (clipped)");
+    ToolResult r;
+    r.output = trail.join(QLatin1Char('\n'));
+    if (answer.isEmpty()) {
+        r.ok = false;
+        r.response = QJsonObject{{"error", error.isEmpty() ? QStringLiteral("the helper found no answer; search and read yourself") : error}};
+        r.summary = error.isEmpty() ? tr("no answer") : tr("failed");
+        return r;
+    }
+    QJsonObject resp{{"answer", answer}, {"tool_calls", calls}};
+    if (!error.isEmpty())
+        resp.insert("note", QStringLiteral("the helper stopped early (%1); the answer may be incomplete").arg(error.left(200)));
+    r.response = resp;
+    r.summary = tr("answered after %n call(s)", nullptr, calls);
+    return r;
 }
 
 void AgentPanel::setMode(const QString &mode)

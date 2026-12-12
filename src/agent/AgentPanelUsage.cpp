@@ -49,7 +49,7 @@ struct Totals {
         const QString model = m.model.isEmpty() ? fallbackModel : m.model;
         if (!m.requestLog.isEmpty()) {
             for (const RequestStats &r : m.requestLog)
-                add(r, model);
+                add(r, r.model.isEmpty() ? model : r.model);
             return;
         }
         if (m.promptTokens <= 0 && m.outputTokens <= 0)
@@ -82,8 +82,8 @@ void collect(const Session &session, const QString &model, const Message *live, 
     if (liveRequest.prompt > 0 || liveRequest.output > 0)
         requests.append(liveRequest); // the request being streamed
     for (const RequestStats &r : std::as_const(requests)) {
-        run->add(r, live->model);
-        chat->add(r, live->model);
+        run->add(r, r.model.isEmpty() ? live->model : r.model);
+        chat->add(r, r.model.isEmpty() ? live->model : r.model);
     }
 }
 

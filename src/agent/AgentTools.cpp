@@ -154,7 +154,7 @@ QJsonArray AgentTools::toolsJson() const
 {
     QJsonArray decls;
     for (const Spec &s : m_specs) {
-        if (!active(s))
+        if (!active(s) || (m_subTask && !subTaskTool(s)))
             continue;
         QJsonObject d{{"name", s.name}, {"description", s.description}};
         if (!s.parameters.value("properties").toObject().isEmpty())
@@ -162,6 +162,8 @@ QJsonArray AgentTools::toolsJson() const
         decls.append(d);
     }
     for (const ExtraTool &e : m_extra) {
+        if (m_subTask)
+            break;
         QJsonObject d{{"name", e.name}, {"description", e.description}};
         if (!e.schema.value("properties").toObject().isEmpty())
             d.insert("parametersJsonSchema", e.schema); // full JSON Schema, which `parameters` (an OpenAPI subset) is not
@@ -174,7 +176,7 @@ QJsonArray AgentTools::claudeToolsJson() const
 {
     QJsonArray tools;
     for (const Spec &s : m_specs) {
-        if (!active(s))
+        if (!active(s) || (m_subTask && !subTaskTool(s)))
             continue;
         QJsonObject schema = s.parameters;
         if (schema.isEmpty())
@@ -183,8 +185,9 @@ QJsonArray AgentTools::claudeToolsJson() const
         // the run then validates the JSON itself.
         tools.append(QJsonObject{{"name", s.name}, {"description", s.description}, {"input_schema", schema}, {"eager_input_streaming", true}});
     }
-    for (const ExtraTool &e : m_extra)
-        tools.append(QJsonObject{{"name", e.name}, {"description", e.description}, {"input_schema", e.schema}});
+    if (!m_subTask)
+        for (const ExtraTool &e : m_extra)
+            tools.append(QJsonObject{{"name", e.name}, {"description", e.description}, {"input_schema", e.schema}});
     return tools;
 }
 
@@ -315,6 +318,17 @@ QString deniedText(const QString &note)
 }
 } // namespace
 
+void AgentTools::setSubTask(bool on)
+{
+    if (on == m_subTask)
+        return;
+    m_subTask = on;
+    if (on)
+        m_parentMarks = m_roundMarks;
+    else
+        m_roundMarks = m_parentMarks;
+}
+
 ToolResult AgentTools::execute(const QString &name, const QJsonObject &args)
 {
     auto readOnlyRefusal = [](const QString &call) {
@@ -326,7 +340,7 @@ ToolResult AgentTools::execute(const QString &name, const QJsonObject &args)
     };
     for (const ExtraTool &e : std::as_const(m_extra))
         if (e.name == name)
-            return m_readOnly ? readOnlyRefusal(extraCall(e, args)) : executeExtra(e, args);
+            return m_readOnly || m_subTask ? readOnlyRefusal(extraCall(e, args)) : executeExtra(e, args);
     const Spec *spec = find(name);
     if (!spec) {
         const bool known = std::any_of(m_specs.cbegin(), m_specs.cend(), [&name](const Spec &s) { return s.name == name; });
@@ -335,8 +349,13 @@ ToolResult AgentTools::execute(const QString &name, const QJsonObject &args)
         return r;
     }
     const QString call = spec->call ? spec->call(args) : name;
-    if (m_readOnly && spec->risk != Risk::ReadOnly)
+    if ((m_readOnly || m_subTask) && spec->risk != Risk::ReadOnly)
         return readOnlyRefusal(call);
+    if (m_subTask && !subTaskTool(*spec)) {
+        ToolResult r = fail(QStringLiteral("not available here"));
+        r.call = call;
+        return r;
+    }
     if (m_cancelled) {
         ToolResult r = fail(QStringLiteral("cancelled by the user"));
         r.call = call;
@@ -1936,6 +1955,26 @@ void AgentTools::registerAll()
                  return fail(QStringLiteral("no skill named %1").arg(str(a, "name")));
              },
              [](const QJsonObject &a) { return QStringLiteral("Read the %1 skill").arg(str(a, "name")); }, {}});
+
+    add({"explore", "Hand a research question about the project to a helper that searches and reads on its own (a faster model, a "
+         "small budget, nothing it does can change anything) and answers in a few lines with path:line evidence. Use it for broad questions "
+         "that would take you many searches and reads (\"where is the auth token refreshed and who calls it\", \"how does a request reach "
+         "the database\"), so your own context stays small; read the files it points at yourself before you edit them. Not for one "
+         "known file or one exact name (read_file / search_text are quicker). Several independent questions: one call each.",
+         makeSchema({{"question", "string", "What to find out, as a full question with whatever you already know."},
+                     {"paths", "array", "Files or folders to start from, when you know them.", false}}),
+         Risk::ReadOnly,
+         [this](const QJsonObject &a) {
+             if (!m_hooks.explore)
+                 return fail(QStringLiteral("explore is not available right now; search and read yourself"));
+             if (str(a, "question").trimmed().isEmpty())
+                 return fail(QStringLiteral("missing 'question'"));
+             QStringList paths;
+             for (const QJsonValue &v : a.value("paths").toArray())
+                 paths << v.toString();
+             return m_hooks.explore(str(a, "question"), paths);
+         },
+         [](const QJsonObject &a) { return QStringLiteral("Explore: %1").arg(str(a, "question").simplified().left(120)); }, {}});
 
     add({"get_open_files", "Files open in editor tabs, marking unsaved ones.", makeSchema({}), Risk::ReadOnly,
          [this](const QJsonObject &a) { return openFilesTool(a); }, [](const QJsonObject &) { return QStringLiteral("List open tabs"); }, {}});

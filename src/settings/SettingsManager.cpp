@@ -1085,6 +1085,16 @@ void SettingsManager::setAiEffort(const QString &effort)
     m_settings.setValue(QStringLiteral("ai/effort"), effort.trimmed());
 }
 
+bool SettingsManager::aiExploreWithChatModel() const
+{
+    return m_settings.value(QStringLiteral("ai/exploreWithChatModel"), false).toBool();
+}
+
+void SettingsManager::setAiExploreWithChatModel(bool on)
+{
+    m_settings.setValue(QStringLiteral("ai/exploreWithChatModel"), on);
+}
+
 QString SettingsManager::aiShell() const
 {
     return m_settings.value(QStringLiteral("ai/shell")).toString();

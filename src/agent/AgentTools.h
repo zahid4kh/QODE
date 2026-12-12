@@ -89,6 +89,8 @@ public:
         // Asks the user. `tool` is the function name, `args` its arguments; false = denied, with what the user wrote in
         // `note` ("" = nothing).
         std::function<bool(const QString &tool, const QString &title, const QString &detail, const QJsonObject &args, QString *note)> approve;
+        // explore: answers a read-only research question with a nested run of its own (AgentPanel::runExplore).
+        std::function<ToolResult(const QString &question, const QStringList &paths)> explore;
         // Drives the window around the chat (panels, theme, editor options, language servers; MainWindowIde.cpp). Paths in
         // `args` are absolute and already confined to the project. An "error" key in the answer means it failed.
         std::function<QJsonObject(const QString &action, const QJsonObject &args)> ide;
@@ -112,6 +114,11 @@ public:
     // but only Risk::ReadOnly ones run; the others, and every MCP tool, are refused with a note the model can act on.
     void setReadOnly(bool readOnly) { m_readOnly = readOnly; }
     bool readOnly() const { return m_readOnly; }
+    // While an explore sub-task runs on this same instance: only the read-only tools are declared (no explore, no MCP
+    // tools) and only they run. The parent run waits inside its explore call meanwhile, so nothing else uses the tools;
+    // the round's server marks are kept for the parent's check after its round.
+    void setSubTask(bool on);
+    bool subTask() const { return m_subTask; }
     // The groups in their fixed order (also the order of their prompt sections).
     static const QStringList &allGroups();
     // What the system prompt says about the set groups (empty when none is set).
@@ -186,6 +193,13 @@ private:
     };
     bool active(const Spec &s) const { return s.group == QLatin1String("core") || m_groups.contains(s.group); }
     const Spec *find(const QString &name) const; // an active spec
+    // Declared and run in an explore sub-task: the read-only tools, except explore itself and the ones about QODE's own
+    // state that the parent is better placed to use.
+    static bool subTaskTool(const Spec &s)
+    {
+        return s.risk == Risk::ReadOnly && s.name != QLatin1String("explore") && s.name != QLatin1String("list_changes")
+               && s.name != QLatin1String("read_skill");
+    }
 
     void registerAll();
     void registerServerTools(); // AgentToolsServers.cpp
@@ -272,6 +286,8 @@ private:
     Hooks m_hooks;
     QVector<Spec> m_specs;
     bool m_readOnly = false;
+    bool m_subTask = false;
+    QJsonObject m_parentMarks; // m_roundMarks of the parent's round while a sub-task runs
     QVector<ExtraTool> m_extra;
     QSet<QString> m_groups;
     QHash<QString, QString> m_groupText; // a group's section of the system prompt

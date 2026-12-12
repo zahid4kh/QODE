@@ -40,6 +40,7 @@ struct RequestStats {
     bool exact = true;
     bool done = false;    // only ever false live
     bool stopped = false; // cancelled or failed: the token counts are what had arrived
+    QString model;        // set when it is not the turn's model (an explore sub-task's requests)
 
     QJsonObject toJson() const;
     static RequestStats fromJson(const QJsonObject &o);

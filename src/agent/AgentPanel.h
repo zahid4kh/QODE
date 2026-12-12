@@ -1,6 +1,7 @@
 #pragma once
 
 #include "agent/AgentJournal.h"
+#include "agent/AgentRun.h"
 #include "agent/AgentSession.h"
 #include "agent/AgentTools.h"
 #include "ai/AiEnv.h"
@@ -135,6 +136,9 @@ private:
     void setMode(const QString &mode);
     void updateModeButton();
     void applyPlan(const Message &plan);
+    // The explore tool (AgentTools::Hooks::explore): a nested run with the read-only tools and a fresh history, waited for
+    // inside the parent's tool call.
+    ToolResult runExplore(const QString &question, const QStringList &paths);
     void editPlan(const Message &plan);
     void rejectFile(int turn, const QString &path);
     void restoreFile(const QString &path);
@@ -252,6 +256,8 @@ private:
     claudecode::ContextMeter *m_meter = nullptr; // how full the context is; click compacts
     QPushButton *m_modelBtn;
     QToolButton *m_modeBtn = nullptr;     // Act / Plan / Ask
+    QPointer<AgentRun> m_explore;         // an explore sub-task while it runs
+    AgentRun::Usage m_subUsage;           // what this turn's explore sub-tasks used (added to the run's own usage)
     QMenu *m_modelMenu;
     QLabel *m_modelIcon, *m_modelArrow, *m_modelText;
     QLineEdit *m_customModel = nullptr;

@@ -119,6 +119,8 @@ QJsonObject RequestStats::toJson() const
         o.insert(QStringLiteral("estimated"), true);
     if (stopped)
         o.insert(QStringLiteral("stopped"), true);
+    if (!model.isEmpty())
+        o.insert(QStringLiteral("model"), model);
     return o;
 }
 
@@ -135,6 +137,7 @@ RequestStats RequestStats::fromJson(const QJsonObject &o)
     r.thinkMs = o.value(QStringLiteral("thinkMs")).toInteger();
     r.exact = !o.value(QStringLiteral("estimated")).toBool();
     r.stopped = o.value(QStringLiteral("stopped")).toBool();
+    r.model = o.value(QStringLiteral("model")).toString();
     r.done = true;
     return r;
 }

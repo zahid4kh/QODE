@@ -258,6 +258,10 @@ public:
     void setInlineModel(const QString &model);
     QString aiEffort() const;
     void setAiEffort(const QString &effort);
+    // The QODE chat's explore tool runs on the provider's fast model (Haiku, Flash-Lite) unless this is set: then on the
+    // chat's own model. Global.
+    bool aiExploreWithChatModel() const;
+    void setAiExploreWithChatModel(bool on);
     // The shell the QODE chat's run_command uses (a Platform::chatShells id; "" = the default), global. Only Windows
     // offers a choice (PowerShell or Git Bash).
     QString aiShell() const;

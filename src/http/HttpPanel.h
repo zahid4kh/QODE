@@ -55,6 +55,7 @@ signals:
     void locationRequested(const QString &path, int line); // 0-based
     void openTextRequested(const QString &text);
     void newFileRequested();
+    void fixRequested(const HttpResult &result); // Fix with QODE on a failed request's response
 
 private:
     void applyTheme();

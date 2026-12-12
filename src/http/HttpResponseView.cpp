@@ -16,8 +16,10 @@
 #include <QImage>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QNetworkReply>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QToolButton>
@@ -117,7 +119,12 @@ HttpResponseView::HttpResponseView(QWidget *parent) : QWidget(parent)
     auto *statusWrap = new QWidget(this);
     auto *sw = new QHBoxLayout(statusWrap);
     sw->setContentsMargins(10, 6, 8, 2);
-    sw->addWidget(m_status);
+    sw->addWidget(m_status, 1);
+    m_fix = new QPushButton(tr("Fix with QODE"), statusWrap);
+    m_fix->setToolTip(tr("Start a QODE chat with this request as written, the response and the files that handle it"));
+    m_fix->hide();
+    connect(m_fix, &QPushButton::clicked, this, [this] { emit fixRequested(m_result); });
+    sw->addWidget(m_fix, 0, Qt::AlignTop);
     auto *head = new QWidget(this);
     m_toolRow = new QHBoxLayout(head);
     m_toolRow->setContentsMargins(8, 0, 6, 0);
@@ -180,6 +187,7 @@ void HttpResponseView::clear()
     m_result = HttpResult();
     m_status->clear();
     m_status->hide();
+    m_fix->hide();
     m_text->clear();
     m_image->clear();
     m_stack->setCurrentWidget(m_text);
@@ -189,6 +197,7 @@ void HttpResponseView::clear()
 
 void HttpResponseView::showBusy(const QString &text)
 {
+    m_fix->hide();
     m_status->show();
     m_status->setText(QStringLiteral("<span style=\"color:%1\">%2</span>").arg(m_theme.textMuted.name(), text.toHtmlEscaped()));
 }
@@ -220,6 +229,8 @@ void HttpResponseView::showResult(const HttpResult &r)
     if (!r.note.isEmpty())
         html += QStringLiteral("<br><span style=\"color:%1\">%2</span>").arg(muted, r.note.toHtmlEscaped());
     m_status->setText(html);
+    const bool failed = r.status >= 400 || (!r.ok() && r.error != QNetworkReply::OperationCanceledError);
+    m_fix->setVisible(m_fixEnabled && failed && !r.file.isEmpty());
     m_save->setEnabled(r.ok() && !r.body.isEmpty());
     showTab(m_tab);
 }

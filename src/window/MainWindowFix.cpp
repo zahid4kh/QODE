@@ -18,6 +18,12 @@
 #include "webdev/WebPreview.h"
 #include "editor/TextEncoding.h"
 #include "expo/ExpoBar.h"
+#include "http/HttpFile.h"
+#include "http/HttpRunner.h"
+#include "ktor/KtorBar.h"
+#include "ktor/KtorSource.h"
+#include "spring/SpringBar.h"
+#include "spring/SpringEndpoints.h"
 #include "webdev/DevServerBar.h"
 
 #include <QDir>
@@ -31,6 +37,32 @@ constexpr int kMaxFiles = 5;       // files pointed at
 constexpr int kContext = 8;        // lines above and below an error spot
 constexpr int kMaxExcerpt = 4000;  // characters per file
 constexpr int kMaxProblems = 30;   // listed in the quote
+
+// A header whose value is a credential: shown as "***" in what the model gets.
+bool secretHeader(const QString &name)
+{
+    static const QRegularExpression re(QStringLiteral("authorization|cookie|token|secret|api[-_]?key|password|session"), QRegularExpression::CaseInsensitiveOption);
+    return re.match(name).hasMatch();
+}
+
+// Whether a route path ("/users/{id}", Ktor's "/files/{path...}") serves `path` ("/users/42").
+bool routeMatches(const QString &route, const QString &path)
+{
+    const QStringList want = route.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    const QStringList got = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    for (int i = 0; i < want.size(); ++i) {
+        const QString &w = want.at(i);
+        if (w.startsWith(QLatin1Char('{')) && (w.endsWith(QLatin1String("...}")) || w == QLatin1String("*") || w == QLatin1String("{...}")))
+            return true; // tail card
+        if (i >= got.size())
+            return w.startsWith(QLatin1Char('{')) && w.endsWith(QLatin1String("?}")) && i == want.size() - 1;
+        if (w == QLatin1String("*") || (w.startsWith(QLatin1Char('{')) && w.endsWith(QLatin1Char('}'))))
+            continue;
+        if (w != got.at(i))
+            return false;
+    }
+    return want.size() == got.size();
+}
 
 // Folders whose files are not the project's own code (dependencies, build output).
 bool generated(const QString &rel)
@@ -424,4 +456,95 @@ void MainWindow::fixDebugException()
                               .arg(m_debugPanel && !m_debugPanel->target().isEmpty() ? m_debugPanel->target() : tr("the program"))
                               .arg(frame);
     startFixChat(display, intro, quote, QStringLiteral("The exception in the debugger:"), spots);
+}
+
+// A request from a .http file that failed (4xx / 5xx, or no response): the request as written (variables left as
+// {{name}}, so no environment value reaches the model), the status, the response headers (credentials masked) and the
+// body clipped to 4 KB; the .http file and the Spring / Ktor handler of the route are the files.
+void MainWindow::fixHttpRequest(const HttpResult &result)
+{
+    if (!m_projects->hasProject() || result.file.isEmpty())
+        return;
+    QString text;
+    if (Document *d = m_editors->documentForPath(result.file)) {
+        text = d->text();
+    } else {
+        QFile f(result.file);
+        if (f.open(QIODevice::ReadOnly))
+            text = TextEncoding::decode(f.readAll()).text;
+    }
+    const HttpFileParse parse = HttpFile::parse(text);
+    const HttpRequestSpec *spec = nullptr;
+    for (const HttpRequestSpec &r : parse.requests)
+        if (r.line == result.requestLine)
+            spec = &r;
+    if (!spec)
+        return;
+
+    // The request block as written, from its request line to the block's end, comments left out.
+    const QStringList all = text.split(QLatin1Char('\n'));
+    QStringList written;
+    bool inBody = false;
+    for (int i = spec->line; i <= spec->lastLine && i < all.size(); ++i) {
+        QString line = all.at(i);
+        if (line.trimmed().isEmpty())
+            inBody = i > spec->line;
+        if (!inBody && i > spec->line && (line.startsWith(QLatin1Char('#')) || line.startsWith(QLatin1String("//"))))
+            continue;
+        const int colon = line.indexOf(QLatin1Char(':'));
+        if (!inBody && i > spec->line && colon > 0 && secretHeader(line.left(colon)))
+            line = line.left(colon + 1) + QStringLiteral(" ***");
+        written << line;
+    }
+    while (!written.isEmpty() && written.last().trimmed().isEmpty())
+        written.removeLast();
+    const QString rel = ideRelative(result.file);
+
+    QString quote = tr("The request in %1 (line %2), as written:").arg(rel).arg(spec->line + 1) + QLatin1Char('\n') + written.join(QLatin1Char('\n')) + QStringLiteral("\n\n");
+    QString status;
+    if (result.ok()) {
+        status = QStringLiteral("%1 %2").arg(result.status).arg(result.reason);
+        quote += tr("Response: %1 (%2 ms)").arg(status).arg(result.ms) + QLatin1Char('\n');
+        for (const auto &[name, value] : result.headers) {
+            const QString n = QString::fromLatin1(name);
+            quote += QStringLiteral("%1: %2\n").arg(n, secretHeader(n) ? QStringLiteral("***") : QString::fromLatin1(value));
+        }
+        QString body = QString::fromUtf8(result.body.left(4096));
+        if (result.body.size() > 4096)
+            body += tr("\n… (%1 bytes in all)").arg(result.body.size());
+        if (!body.trimmed().isEmpty())
+            quote += QLatin1Char('\n') + body;
+    } else {
+        status = HttpRunner::describeError(result);
+        static const QRegularExpression tags(QStringLiteral("<[^>]*>"));
+        status.remove(tags);
+        quote += tr("No response: %1").arg(status);
+    }
+
+    // The handler: a Spring mapping or Ktor route whose method and path match the URL that went out.
+    QList<QPair<QString, int>> spots{{result.file, spec->line + 1}};
+    QString handler;
+    const QString path = result.request.url.path();
+    QVector<SpringEndpoint> endpoints;
+    if (m_springBar && m_springBar->isAvailable())
+        endpoints += SpringEndpoints::scan(m_springBar->project().sourceRoots()).endpoints;
+    if (m_ktorBar && m_ktorBar->isAvailable())
+        endpoints += KtorSource::scan(m_ktorBar->project().sourceRoots()).http.endpoints;
+    for (const SpringEndpoint &e : std::as_const(endpoints)) {
+        if ((e.method == spec->method.toUpper() || e.method == QLatin1String("ANY")) && routeMatches(e.path, path) && !AiEnv::isSensitive(e.file)) {
+            spots.append({e.file, e.line});
+            handler = tr(" The route is handled by %1 in %2:%3.").arg(e.handler.isEmpty() ? e.title() : e.handler, ideRelative(e.file)).arg(e.line);
+            break;
+        }
+    }
+
+    const QString label = QStringLiteral("%1 %2").arg(spec->method, spec->url.left(80));
+    const QString display = result.ok() ? tr("Fix this request: %1 answered %2.").arg(label, status) : tr("Fix this request: %1 got no response.").arg(label);
+    QString intro = result.ok()
+                        ? tr("This request from %1 got %2 (quoted above).").arg(rel, status)
+                        : tr("This request from %1 got no response (quoted above).").arg(rel);
+    intro += handler;
+    intro += tr(" Find out whether the request or the server is wrong and fix that (say which it was). Variables in {{ }} come from the file or its environment; their values are not shown here. "
+                "Then send the request again (http_request) to check.");
+    startFixChat(display, intro, quote, QStringLiteral("The failed request:"), spots);
 }

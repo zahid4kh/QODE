@@ -9,6 +9,7 @@ class QButtonGroup;
 class QHBoxLayout;
 class QLabel;
 class QPlainTextEdit;
+class QPushButton;
 class QScrollArea;
 class QStackedWidget;
 class QToolButton;
@@ -32,10 +33,13 @@ public:
     void setPlaceholder(const QString &text);
     // Puts a button of the owner on the tab row, left of the view's own ones.
     void addTool(QToolButton *button);
+    // A Fix with QODE button next to the status of a failed request from a .http file (4xx / 5xx, no response).
+    void setFixEnabled(bool on) { m_fixEnabled = on; }
 
 signals:
     void linkActivated(const QString &link);
     void openTextRequested(const QString &text); // "Open in editor"
+    void fixRequested(const HttpResult &result);
 
 private:
     void applyTheme();
@@ -48,6 +52,8 @@ private:
     bool m_hasResult = false;
     int m_tab = 0;
     QLabel *m_status;
+    QPushButton *m_fix;
+    bool m_fixEnabled = false;
     QButtonGroup *m_tabs;
     QHBoxLayout *m_toolRow;
     int m_toolIndex = 0;

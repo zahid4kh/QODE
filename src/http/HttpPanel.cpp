@@ -175,7 +175,9 @@ HttpPanel::HttpPanel(QWidget *parent) : QWidget(parent), m_runner(new HttpRunner
     });
     connect(m_items, &QWidget::customContextMenuRequested, this, &HttpPanel::itemMenu);
     connect(m_historyBtn, &QToolButton::clicked, this, &HttpPanel::historyMenu);
+    m_response->setFixEnabled(true);
     connect(m_response, &HttpResponseView::openTextRequested, this, &HttpPanel::openTextRequested);
+    connect(m_response, &HttpResponseView::fixRequested, this, &HttpPanel::fixRequested);
     connect(m_response, &HttpResponseView::linkActivated, this, [this](const QString &link) {
         if (link == QLatin1String("new"))
             emit newFileRequested();

@@ -61,6 +61,7 @@ HttpPanel *MainWindow::httpPanel()
     connect(m_http, &HttpPanel::openTextRequested, this, &MainWindow::openTextInEditor);
     connect(m_http, &HttpPanel::newFileRequested, this, &MainWindow::newHttpFile);
     connect(m_http, &HttpPanel::requestFinished, this, &MainWindow::noteHttpForChat);
+    connect(m_http, &HttpPanel::fixRequested, this, &MainWindow::fixHttpRequest);
     if (m_projects->hasProject())
         m_http->setProjectRoot(m_projects->root());
     return m_http;

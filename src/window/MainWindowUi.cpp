@@ -632,6 +632,7 @@ void MainWindow::createMenus()
     createLspMenu(menuBar()->addMenu(tr("&LSP")));
 
     QMenu *help = menuBar()->addMenu(tr("&Help"));
+    help->addAction(tr("What's New in QODE…"), this, &MainWindow::showWhatsNew);
     help->addAction(tr("QODE's Files…"), this, [this] { (new QodeFilesDialog(this))->open(); });
     help->addAction(tr("Startup Time…"), this, &MainWindow::showStartupTime);
     help->addSeparator();

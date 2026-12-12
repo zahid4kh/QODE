@@ -301,6 +301,7 @@ SOURCES += \
     src/dialogs/CompilerFlagsDialog.cpp \
     src/dialogs/FileDialogs.cpp \
     src/dialogs/QodeFilesDialog.cpp \
+    src/dialogs/WhatsNewDialog.cpp \
     src/dialogs/IncludePathsDialog.cpp \
     src/dialogs/LspInstallDialog.cpp \
     src/dialogs/JdtlsInstallDialog.cpp \
@@ -626,6 +627,7 @@ HEADERS += \
     src/dialogs/IncludePathsDialog.h \
     src/dialogs/FileDialogs.h \
     src/dialogs/QodeFilesDialog.h \
+    src/dialogs/WhatsNewDialog.h \
     src/dialogs/LspInstallDialog.h \
     src/dialogs/JdtlsInstallDialog.h \
     src/dialogs/LspRemoveDialog.h \

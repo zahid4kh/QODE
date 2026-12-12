@@ -694,7 +694,7 @@ All of these are also in `plans/new-android-ideas-not-done-yet.md`. Remove them 
 
 **Do:** when no Gemini key, no Claude key and no signed-in `claude` CLI are found (check `AiEnv::apiKey` for both providers + `ClaudeCodeInfo` login state), `editor/WelcomePage` shows a card: "Set up QODE chat": Gemini key… / Claude key… (the existing `AiKeyDialog`) / Use Claude Code (when the CLI is installed; opens that page, where sign-in happens — the sign-in check is an async `claude auth status`, so it is not run for the welcome page). Dismissible ("Don't show again" in settings). Keys stay in the owner-only files (unchanged path).
 
-### 40. What's new, from the copy already in the app
+### 40. What's new, from the copy already in the app — ✅ DONE
 **Verdict:** Valid, with a different source (see section 0).
 
 **Do:**

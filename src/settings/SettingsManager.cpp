@@ -1058,6 +1058,16 @@ void SettingsManager::setCodeEmbeddings(bool on)
     m_settings.setValue(QStringLiteral("ai/codeEmbeddings"), on);
 }
 
+QString SettingsManager::lastSeenVersion() const
+{
+    return m_settings.value(QStringLiteral("ui/lastSeenVersion")).toString();
+}
+
+void SettingsManager::setLastSeenVersion(const QString &version)
+{
+    m_settings.setValue(QStringLiteral("ui/lastSeenVersion"), version);
+}
+
 bool SettingsManager::chatSetupDismissed() const
 {
     return m_settings.value(QStringLiteral("ui/chatSetupDismissed"), false).toBool();

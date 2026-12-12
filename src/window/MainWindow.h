@@ -171,6 +171,8 @@ private:
     void updateGradleUi();
     void toggleAiPanel();
     void toggleClaudeCode();
+    void showWhatsNew();
+    void noteUpdate(); // after an upgrade: a status bar button to the release notes, once
     void updateChatSetup(); // the welcome page's "Set up QODE chat" card: while no chat key is found
     void showMcpServers();
     void setAgentVisible(bool show);

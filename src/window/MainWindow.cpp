@@ -11,6 +11,7 @@
 #include "cpp/CppTools.h"
 #include "debug/DebugPanel.h"
 #include "debug/DebugSession.h"
+#include "dialogs/WhatsNewDialog.h"
 #include "dialogs/FileDialogs.h"
 #include "dialogs/NewProjectDialog.h"
 #include "dialogs/RunConfigDialog.h"
@@ -300,6 +301,7 @@ MainWindow::MainWindow(QWidget *parent)
     createMenus();
     createToolBar();
     createStatusBar();
+    noteUpdate();
     StartupProfile::mark(QStringLiteral("window: menus, toolbar, status bar"));
 
     connect(m_projects, &ProjectManager::projectOpened, this, &MainWindow::onProjectOpened);
@@ -1801,6 +1803,32 @@ void MainWindow::about()
                            // Logos shown in the file icons and panels; the notices must stay.
                            + QStringLiteral("<p><small>Copyright © 2026 JetBrains s.r.o. Kotlin and the Kotlin logo are trademarks of JetBrains s.r.o.<br>"
                                             "Copyright © 2026 JetBrains s.r.o. Ktor and the Ktor logo are trademarks of JetBrains s.r.o.</small></p>"));
+}
+
+void MainWindow::showWhatsNew()
+{
+    auto *dlg = new WhatsNewDialog(this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->open();
+}
+
+void MainWindow::noteUpdate()
+{
+    const QString current = QCoreApplication::applicationVersion();
+    const QString seen = SettingsManager::instance().lastSeenVersion();
+    if (seen == current)
+        return;
+    SettingsManager::instance().setLastSeenVersion(current);
+    if (seen.isEmpty()) // a first start, not an upgrade
+        return;
+    auto *note = new QPushButton(tr("QODE was updated to %1 · What's new").arg(current), this);
+    note->setFlat(true);
+    note->setCursor(Qt::PointingHandCursor);
+    statusBar()->addWidget(note);
+    connect(note, &QPushButton::clicked, this, [this, note] {
+        note->deleteLater();
+        showWhatsNew();
+    });
 }
 
 void MainWindow::showStartupTime()

@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file>icons/qode.svg</file>
+        <file alias="changelog">../packaging/changelog</file>
         <file>icons/qode-16.png</file>
         <file>icons/qode-32.png</file>
         <file>icons/qode-48.png</file>

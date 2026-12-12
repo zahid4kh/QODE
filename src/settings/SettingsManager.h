@@ -260,6 +260,9 @@ public:
     void setCodeEmbeddings(bool on);
     // The welcome page's "Set up QODE chat" card was closed with Not now (global).
     bool chatSetupDismissed() const;
+    // The QODE version that last ran ("" before the first start): an upgrade shows a What's new button once.
+    QString lastSeenVersion() const;
+    void setLastSeenVersion(const QString &version);
     void setChatSetupDismissed(bool dismissed);
     // The Claude Code view (global): "model", "permissionMode", "auth" (account | apiKey); "" when unset.
     QString claudeCode(const QString &key) const;

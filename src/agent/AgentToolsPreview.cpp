@@ -142,6 +142,8 @@ ToolResult AgentTools::checkRoutes(const QJsonObject &input)
             what << plural(row.value("failed_request_count").toInt(), "failed request", "failed requests");
         if (row.contains("load_note"))
             what << row.value("load_note").toString();
+        if (pg.value("unmatched").toBool())
+            what << QStringLiteral("matches no route of the app (a single-page app answers 200 to any URL): check that this page exists");
         const bool failed = status == 0 || status >= 400 || !what.isEmpty();
         QString result = failed ? what.join(QStringLiteral("; ")) : QStringLiteral("ok");
         if (status == 0)
@@ -303,7 +305,7 @@ void AgentTools::registerPreviewTools()
                                         "per page; the user sees the preview move.",
                 makeSchema({{"params", "array", "Values for dynamic segments by name, as name=value, used for every route that has them, e.g. [\"slug=hello-world\", \"id=1\"].", false},
                             {"paths", "array", "Concrete paths for dynamic routes, e.g. [\"/blog/hello-world\", \"/shop/shoes/42\"]; each is used for the route it "
-                                               "matches. Paths no route matches are checked too.", false},
+                                               "matches. Only paths the app has: one that matches no route is checked too but flagged.", false},
                             {"include", "string", "Only routes whose pattern contains this, e.g. /blog or /dashboard.", false},
                             {"max_pages", "integer", "At most this many pages. Default 30, max 100.", false},
                             {"timeout_seconds", "integer", "Stop after this long. Default 300, max 480.", false},

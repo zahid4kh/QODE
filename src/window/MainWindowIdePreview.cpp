@@ -416,10 +416,23 @@ QJsonObject MainWindow::idePreviewAction(const QString &action, const QJsonObjec
                 }
                 add(r.path, url, file);
             }
-        // Paths the caller passed that no listed route matched: checked as they are.
-        for (const QString &path : std::as_const(paths))
-            if (!usedPaths.contains(path) && !seen.contains(path))
-                add(QString(), path, QString());
+        // Paths the caller passed that no listed route took: checked as they are. One that matches no page route at all
+        // is marked: a single-page app answers 200 with its index.html to any URL, so it would look fine.
+        for (const QString &path : std::as_const(paths)) {
+            if (usedPaths.contains(path) || seen.contains(path))
+                continue;
+            bool known = false;
+            for (const WebRouteSet &set : sets)
+                for (const WebRoute &r : set.routes)
+                    if (r.kind == WebRoute::Kind::Page && !known)
+                        known = r.path == QUrl(path).path() || WebRoutes::regex(r.path).match(QUrl(path).path()).hasMatch();
+            add(QString(), path, QString());
+            if (!known && !pages.isEmpty() && pages.last().toObject().value("url").toString() == path) {
+                QJsonObject last = pages.last().toObject();
+                last.insert("unmatched", true);
+                pages[pages.size() - 1] = last;
+            }
+        }
         QJsonObject o{{"pages", pages}, {"skipped", skipped}, {"original", p->currentUrl().toString()}};
         if (over)
             o.insert("over_limit", over);

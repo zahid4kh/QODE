@@ -141,7 +141,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 4. Inline edit sees the neighbourhood
+### 4. Inline edit sees the neighbourhood — ✅ DONE
 **Audit:** Improve, Medium. **Verdict:** Valid.
 
 **Now:** `ai/InlineEdit` + `ai/InlineClient`: one streamed request, no tools, the whole file (or a window around the marked lines above `kMaxFileChars = 160000`, `InlineEdit.cpp:34`). There are no diagnostics and no related code.

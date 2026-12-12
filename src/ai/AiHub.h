@@ -42,6 +42,7 @@ public:
     // Runs the chat's IDE tools (MainWindow::ideAction).
     void setIdeHandler(std::function<QJsonObject(const QString &action, const QJsonObject &args)> handler);
     void focusInput();
+    QString relatedCode(const QString &query, const QString &excludeAbs, int maxSections, int maxChars) const; // AgentPanel::relatedCode
     void editApiKey();
     void editApiKeyFor(AiEnv::Provider provider);
     void showMcpServers(); // the QODE chat's MCP servers dialog

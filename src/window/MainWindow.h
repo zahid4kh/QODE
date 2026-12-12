@@ -668,6 +668,8 @@ private:
     void createInlineActions();
     void wireInline(Document *doc, CodeEditor *editor);
     void openInlineEdit(Document *doc, CodeEditor *editor, int triggerPosition); // triggerPosition: where "/?" was typed, or -1
+    // The inline edit's extra context: diagnostics near the marked lines (1-based) and related code from other files.
+    QString inlineContext(const QString &path, const QString &instruction, const QString &marked, int firstLine, int lastLine);
     QAction *m_inlineEditAct = nullptr, *m_askChangeAct = nullptr;
 
     // Language server assists: hints, highlights, light bulb, source actions (MainWindowAssist.cpp)

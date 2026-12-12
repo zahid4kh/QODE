@@ -406,7 +406,8 @@ double CodeIndex::bm25(const Entry &e, const QVector<quint32> &query) const
     return score;
 }
 
-QVector<CodeIndex::Hit> CodeIndex::search(const QString &query, const QString &scopeIn, int max, const QHash<QString, QString> &overlay, QString *note)
+QVector<CodeIndex::Hit> CodeIndex::search(const QString &query, const QString &scopeIn, int max, const QHash<QString, QString> &overlay, QString *note,
+                                          bool quick)
 {
     QStringList notes;
     if (m_root.isEmpty()) {
@@ -417,18 +418,18 @@ QVector<CodeIndex::Hit> CodeIndex::search(const QString &query, const QString &s
     if (scope == QLatin1String(".") || scope == QLatin1String("/"))
         scope.clear();
 
-    if (m_thread && !waitForJob(30000))
+    if (!quick && m_thread && !waitForJob(30000))
         notes << QStringLiteral("the index is still being built; results cover the files indexed so far");
 
     // Meaning first: embedding the query runs an event loop, and nothing may change the sections while they are ranked.
     QVector<float> qvec;
-    const bool meaningWanted = embeddingsEnabled() && !m_blocked && !m_vectors.isEmpty();
+    const bool meaningWanted = !quick && embeddingsEnabled() && !m_blocked && !m_vectors.isEmpty();
     if (meaningWanted) {
         QString err;
         if (!embedQuery(query, &qvec, &err))
             notes << QStringLiteral("meaning search unavailable (%1); keyword ranking only").arg(err);
     }
-    if (!m_thread)
+    if (!m_thread && !quick)
         refreshNow(scope);
 
     struct Ref {
@@ -493,8 +494,8 @@ QVector<CodeIndex::Hit> CodeIndex::search(const QString &query, const QString &s
         byMeaning.resize(qMin(byMeaning.size(), qsizetype(kRanked)));
         if (withVector < refs.size() * 9 / 10)
             notes << QStringLiteral("meaning search covers %1 of %2 sections so far; the rest ranked by keywords").arg(withVector).arg(refs.size());
-    } else if (!embeddingsEnabled()) {
-        // keyword ranking only, by the user's choice: nothing to say
+    } else if (quick || !embeddingsEnabled()) {
+        // keyword ranking only, by the caller's or the user's choice: nothing to say
     } else if (apiKey().isEmpty()) {
         notes << QStringLiteral("keyword ranking only (no Gemini key for meaning search)");
     } else if (m_vectors.isEmpty() && notes.isEmpty()) {

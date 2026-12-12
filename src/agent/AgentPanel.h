@@ -76,6 +76,9 @@ public:
     // at), `request` the text the model gets after the quote (the lines around the error included). While a run is going
     // it waits in the input instead.
     void startFix(const QString &display, const QString &request, const QStringList &files, const QString &quote, const QString &quoteLead);
+    // Code from other files that matches `query` (the codebase index's keyword ranking, no network, no waiting): at most
+    // `maxSections` sections and `maxChars` characters, as "== path:first-last  symbol" and the lines. For the inline edit.
+    QString relatedCode(const QString &query, const QString &excludeAbs, int maxSections, int maxChars) const;
 
 signals:
     void openFileRequested(const QString &absolute, int line = 0);

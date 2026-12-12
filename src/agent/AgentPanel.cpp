@@ -1799,6 +1799,46 @@ void AgentPanel::redoFromUi()
     addNote(note);
 }
 
+// --- related code for the inline edit ----------------------------------------------------------------------------
+
+QString AgentPanel::relatedCode(const QString &query, const QString &excludeAbs, int maxSections, int maxChars) const
+{
+    if (m_root.isEmpty() || query.trimmed().isEmpty())
+        return {};
+    QHash<QString, QString> unsaved;
+    if (m_editors)
+        for (const QString &p : m_editors->openFilePaths()) {
+            Document *d = m_editors->documentForPath(p);
+            if (d && d->isModified() && Platform::isUnder(p, m_root) && !AiEnv::isSensitive(p))
+                unsaved.insert(relative(p), d->text());
+        }
+    QString note;
+    const QVector<CodeIndex::Hit> hits = m_index->search(query, QString(), maxSections * 3, unsaved, &note, true);
+    QString out;
+    int shown = 0;
+    for (const CodeIndex::Hit &h : hits) {
+        const QString abs = m_root + QLatin1Char('/') + h.path;
+        if (shown >= maxSections || Platform::samePath(abs, excludeAbs) || AiEnv::isSensitive(abs))
+            continue;
+        QString text;
+        if (unsaved.contains(h.path))
+            text = unsaved.value(h.path);
+        else if (!FileManager::readText(abs, &text))
+            continue;
+        const QStringList lines = text.split(QLatin1Char('\n'));
+        const int last = qMin(int(lines.size()), qMin(h.end, h.start + 39));
+        if (h.start < 1 || h.start > last)
+            continue;
+        QString block = QStringLiteral("== %1:%2-%3%4\n").arg(h.path).arg(h.start).arg(last).arg(h.symbol.isEmpty() ? QString() : QStringLiteral("  ") + h.symbol);
+        block += lines.mid(h.start - 1, last - h.start + 1).join(QLatin1Char('\n')) + QLatin1Char('\n');
+        if (out.size() + block.size() > maxChars)
+            continue;
+        out += block;
+        ++shown;
+    }
+    return out;
+}
+
 // --- project rules ------------------------------------------------------------------------------------------------
 
 QString AgentPanel::rulesFile() const

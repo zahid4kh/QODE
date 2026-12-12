@@ -4,6 +4,7 @@
 #include <QFrame>
 #include <QJsonArray>
 #include <QPointer>
+#include <functional>
 
 class CodeEditor;
 class Document;
@@ -32,6 +33,11 @@ public:
                             bool *created = nullptr);
 
     ~InlineEdit() override;
+
+    // What the first request adds about the code around the marked lines (diagnostics, related code from other files),
+    // asked when it is sent: (instruction, marked text, first and last marked line, 1-based). "" = nothing.
+    using ContextProvider = std::function<QString(const QString &instruction, const QString &marked, int firstLine, int lastLine)>;
+    void setContextProvider(ContextProvider provider) { m_context = std::move(provider); }
 
 signals:
     void statusMessage(const QString &text);
@@ -93,6 +99,7 @@ private:
     QString m_reply;       // raw text of the reply being streamed
     bool m_answerMode = false;
     QString m_lastInstruction;
+    ContextProvider m_context;
     QTimer *m_flushTimer;
     QTimer *m_clockTimer;
     QElapsedTimer m_clock;

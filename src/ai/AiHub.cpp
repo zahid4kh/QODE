@@ -131,6 +131,11 @@ void AiHub::showMcpServers()
     m_agent->showMcpServers();
 }
 
+QString AiHub::relatedCode(const QString &query, const QString &excludeAbs, int maxSections, int maxChars) const
+{
+    return m_agent->relatedCode(query, excludeAbs, maxSections, maxChars);
+}
+
 void AiHub::startFix(const QString &display, const QString &request, const QStringList &files, const QString &quote, const QString &quoteLead)
 {
     setPage(Page::Qode);

@@ -50,6 +50,9 @@ QString systemPrompt()
         "- When the file shows <<<INSERT HERE>>> instead of marked lines, reply with the code to insert at that place, "
         "indented for it.\n"
         "- Never repeat code that is outside the marked lines.\n"
+        "- <diagnostics> lists what the language server reports in and near the marked lines, and <related> shows code from "
+        "other files of the project that may matter (helpers, types, callers). Use them when they help; never copy them into "
+        "the reply unless the instruction asks for it.\n"
         "- If the instruction is a question that does not ask for a change, reply with the line @@answer and then a short "
         "answer (a few sentences; `inline code` and short lists are fine, no headings); the file is left as it is.");
 }
@@ -506,6 +509,11 @@ QString InlineEdit::firstMessage(const QString &instruction) const
     } else {
         msg += before + QStringLiteral("<<<MARKED LINES START>>>\n") + marked + QStringLiteral("\n<<<MARKED LINES END>>>") + after;
         msg += QStringLiteral("\n</file>\n\nThe marked lines (%1–%2), which your reply replaces:\n<marked>\n%3\n</marked>\n\n").arg(first).arg(last).arg(marked);
+    }
+    if (m_context) {
+        const QString extra = m_context(instruction, marked, first, m_insertMode ? first : last);
+        if (!extra.isEmpty())
+            msg += extra + QStringLiteral("\n\n");
     }
     msg += QStringLiteral("Instruction: ") + instruction;
     return msg;

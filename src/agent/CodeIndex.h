@@ -70,7 +70,10 @@ public:
     // Runs on the UI thread and blocks (with an event loop) while a build finishes and the query is embedded.
     // `scope` is a project-relative folder or file ("" = everything); `overlay` maps project-relative paths of unsaved
     // editor buffers to their text, which is searched instead of the file on disk. `note` explains a partial result.
-    QVector<Hit> search(const QString &query, const QString &scope, int max, const QHash<QString, QString> &overlay, QString *note);
+    // `quick`: keyword ranking over what is indexed now, without waiting for a build, refreshing from the disk or
+    // embedding the query (no network): for the inline edit, which must stay fast.
+    QVector<Hit> search(const QString &query, const QString &scope, int max, const QHash<QString, QString> &overlay, QString *note,
+                        bool quick = false);
 
     Status status() const;
 

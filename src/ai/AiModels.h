@@ -36,6 +36,36 @@ inline QString label(const QString &id)
     return id;
 }
 
+// Input tokens a model takes (its context window), 0 when not known. Gemini 3.x and current Claude models (4.6 and later,
+// Fable, Mythos) take 1M; Claude 4.5 and older take 200k.
+inline int contextWindow(const QString &id)
+{
+    if (id.startsWith(QLatin1String("gemini-")))
+        return 1048576;
+    if (!id.startsWith(QLatin1String("claude-")))
+        return 0;
+    if (id.contains(QLatin1String("fable")) || id.contains(QLatin1String("mythos")))
+        return 1000000;
+    // claude-<family>-<major>[-<minor>]: a date suffix (8 digits) is not a version
+    const QStringList parts = id.split(QLatin1Char('-'));
+    int major = -1, minor = 0;
+    for (int i = 1; i < parts.size(); ++i) {
+        bool ok = false;
+        const int n = parts.at(i).toInt(&ok);
+        if (!ok || parts.at(i).size() > 2)
+            continue;
+        if (major < 0)
+            major = n;
+        else {
+            minor = n;
+            break;
+        }
+    }
+    if (major < 0)
+        return 0;
+    return major > 4 || (major == 4 && minor >= 6) ? 1000000 : 200000;
+}
+
 inline QString providerIcon(AiEnv::Provider p)
 {
     return p == AiEnv::Provider::Claude ? QStringLiteral(":/new-icons/claude.svg") : QStringLiteral(":/new-icons/gemini.svg");

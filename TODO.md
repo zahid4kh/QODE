@@ -199,7 +199,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 7. A context meter on the QODE chat
+### 7. A context meter on the QODE chat — ✅ DONE
 **Audit:** Improve, Micro. **Verdict:** Valid. The widget exists.
 
 **Now:** `claudecode::ContextMeter` (a ring, accent → warning → error, click compacts) is used only in the Claude Code view. The QODE chat has the usage button (tokens and cost after the fact) and `Message::contextTokens`.
@@ -207,10 +207,10 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 **Do:**
 1. Put a `ContextMeter` in the QODE chat input row (next to the model picker). `used` = the last request's input tokens (`m_live.contextTokens`, else the last assistant message's `contextTokens`), and `window` = the model's context window (add `contextWindow` to `AiModels`, which also feeds #1's caps).
 2. Click = `/compact` (with the same confirmation the Claude Code view uses, if any).
-3. Above ~85 %, the notice row suggests /compact once per chat.
+3. ~~Above ~85 %, the notice row suggests /compact once per chat.~~ Not done: the notice row disables the input (it is for blocking problems). The ring turns warning / danger colour instead, and its tooltip says click to compact.
 4. Before Send, add an estimate of the draft (characters / 4) so the ring shows "after this message".
 
-**Watch:** the namespace is `claudecode::`. Either move the class to a shared place (`ai/` or `window/`) in the same commit, or include it as is. Moving it is cleaner, and claude-code.md and agent.md both need updating.
+**Watch:** (kept in `claudecode::` for now and included from the chat.) The namespace is `claudecode::`. Either move the class to a shared place (`ai/` or `window/`) in the same commit, or include it as is. Moving it is cleaner, and claude-code.md and agent.md both need updating.
 
 **Test:** a long chat fills the ring; click → summary; the ring resets with the "compacted" tooltip.
 

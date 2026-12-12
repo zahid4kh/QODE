@@ -8,6 +8,7 @@
 #include "agent/AgentToolHelpers.h"
 #include "agent/AgentTurnView.h"
 #include "claudecode/ClaudeCodeInfo.h"
+#include "claudecode/ContextMeter.h"
 #include "claudecode/ClaudeCodePrompt.h"
 #include "dialogs/FileDialogs.h"
 #include "mcp/McpClient.h"
@@ -242,6 +243,9 @@ AgentPanel::AgentPanel(QWidget *parent)
     modelRow->setSpacing(12);
     modelRow->addWidget(modelLabel);
     modelRow->addWidget(m_modelBtn, 1);
+    m_meter = new claudecode::ContextMeter(this);
+    connect(m_meter, &QToolButton::clicked, this, &AgentPanel::compact);
+    modelRow->addWidget(m_meter);
     setModel(m_modelName);
 
     // --- notice -------------------------------------------------------------------------------------------------
@@ -353,7 +357,10 @@ AgentPanel::AgentPanel(QWidget *parent)
     connect(m_input, &AiInput::sendRequested, this, &AgentPanel::send);
     connect(m_input, &AiInput::mentionQuery, this, &AgentPanel::updateMentions);
     connect(m_input, &AiInput::mentionClosed, this, &AgentPanel::closeMentions);
-    connect(m_input, &AiInput::textChanged, this, [this] { updateSlash(); });
+    connect(m_input, &AiInput::textChanged, this, [this] {
+        updateSlash();
+        updateMeter(); // the draft counts toward the next request
+    });
     connect(m_input, &AiInput::historyRequested, this, &AgentPanel::recallPrompt);
     connect(m_input, &AiInput::mentionKey, this, [this](int key) {
         if (m_slash && key != Qt::Key_Up && key != Qt::Key_Down && key != Qt::Key_Escape && m_popup->count()) {
@@ -1776,6 +1783,7 @@ void AgentPanel::setBusy(bool busy)
     m_modelBtn->setEnabled(!busy);
     m_send->setToolTip(busy ? tr("Stop") : tr("Send (Ctrl+Enter)"));
     applyTheme();
+    updateMeter();
     updateNotice();
     updateContext();
 }

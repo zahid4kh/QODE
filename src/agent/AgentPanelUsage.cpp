@@ -4,7 +4,9 @@
 
 #include "agent/AgentTurnView.h"
 #include "ai/AiModels.h"
+#include "ai/AiInput.h"
 #include "ai/AiPricing.h"
+#include "claudecode/ContextMeter.h"
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
 
@@ -109,8 +111,39 @@ QString costText(const Totals &t)
 
 } // namespace
 
+// The ring by the model picker: the last request's input (what the next request resends, plus the draft) against the
+// model's context window. Click compacts the chat.
+void AgentPanel::updateMeter()
+{
+    if (!m_meter)
+        return;
+    const QString model = m_session.model.isEmpty() ? m_modelName : m_session.model;
+    int used = -1;
+    bool compacted = false;
+    if (m_busy && !m_compacting && m_live.contextTokens > 0) {
+        used = m_live.contextTokens;
+    } else {
+        for (int i = m_session.messages.size() - 1; i >= 0; --i) {
+            const Message &m = m_session.messages.at(i);
+            if (m.role == QLatin1String("summary")) {
+                compacted = true;
+                break;
+            }
+            if (m.role == QLatin1String("assistant") && m.contextTokens > 0) {
+                used = m.contextTokens + m.outputTokens; // the reply is part of the next request
+                break;
+            }
+        }
+    }
+    if (used >= 0 && !m_busy)
+        used += int(m_input->toPlainText().size() / 4);
+    m_meter->setUsage(used, AiModels::contextWindow(model), compacted);
+    m_meter->setEnabled(!m_busy && !m_session.messages.isEmpty());
+}
+
 void AgentPanel::updateUsage()
 {
+    updateMeter();
     Totals run, chat;
     const QString model = m_session.model.isEmpty() ? m_modelName : m_session.model;
     collect(m_session, model, m_busy && !m_compacting ? &m_live : nullptr, m_liveRequest, &run, &chat);

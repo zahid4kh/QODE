@@ -36,6 +36,7 @@ class Manager;
 }
 namespace claudecode {
 class AttachmentBar;
+class ContextMeter;
 }
 
 namespace agent {
@@ -119,6 +120,7 @@ private:
     void prepareMcpTools();
     void prepareToolGroups();            // the connected servers' tools for the next run
     void updateUsage();                // the header's meter: tokens, cache hits, cost (AgentPanelUsage.cpp)
+    void updateMeter();                // the context ring by the model picker (AgentPanelUsage.cpp)
     void rebuildUsageMenu();
     void stop();
     void abandonRun();
@@ -188,6 +190,7 @@ private:
     QElapsedTimer m_runClock;     // since the live turn started
 
     QToolButton *m_historyBtn, *m_keyBtn, *m_newBtn, *m_indexBtn, *m_mcpBtn, *m_usageBtn;
+    claudecode::ContextMeter *m_meter = nullptr; // how full the context is; click compacts
     QPushButton *m_modelBtn;
     QMenu *m_modelMenu;
     QLabel *m_modelIcon, *m_modelArrow, *m_modelText;

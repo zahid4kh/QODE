@@ -2314,6 +2314,17 @@ void AgentPanel::closeMentions()
         m_popup->hide();
 }
 
+// The same reply gives the same key, so rebuild() can keep its view.
+QString AgentPanel::turnKey(const Message &m)
+{
+    return QStringLiteral("%1|%2|%3|%4|%5")
+        .arg(m.turn)
+        .arg(m.time.toMSecsSinceEpoch())
+        .arg(m.blocks.size())
+        .arg(qHash(m.answer()))
+        .arg(m.model);
+}
+
 // --- transcript ---------------------------------------------------------------------------------------------------
 
 namespace {
@@ -2452,10 +2463,20 @@ void AgentPanel::rebuild(bool keepScroll)
     m_liveView = nullptr; // rebuilt below when a run is going
     updateUsage();        // every change of the chat (new, loaded, run finished, compacted) comes through here
     QWidget *card = m_approval ? m_approval->card.data() : nullptr; // a card waiting for the user stays
+    // A reply's view (Markdown, tool rows, diff cards) is the costly part: an unchanged reply keeps its view, so a
+    // finished run, a note or an undo in a long chat does not lay out every earlier reply again.
+    QHash<QString, AgentTurnView *> cached;
+    for (auto it = m_turnViews.cbegin(); it != m_turnViews.cend(); ++it)
+        if (it.value())
+            cached.insert(it.key(), it.value());
+    m_turnViews.clear();
     while (m_listLayout->count() > 1) {
         QLayoutItem *it = m_listLayout->takeAt(0);
-        if (QWidget *w = it->widget(); w && w != card)
-            w->deleteLater();
+        if (QWidget *w = it->widget(); w && w != card) {
+            auto *view = qobject_cast<AgentTurnView *>(w);
+            if (!view || std::find(cached.cbegin(), cached.cend(), view) == cached.cend())
+                w->deleteLater(); // a kept view stays shown: hiding and showing it would lay it out again
+        }
         delete it;
     }
     int at = 0;
@@ -2463,15 +2484,25 @@ void AgentPanel::rebuild(bool keepScroll)
     m_lastTurn = nullptr;
     if (m_session.messages.isEmpty() && !m_busy)
         add(emptyHint());
+    int lastReply = -1;
+    for (int i = 0; i < m_session.messages.size(); ++i)
+        if (m_session.messages.at(i).role == QLatin1String("assistant"))
+            lastReply = i;
     for (int i = 0; i < m_session.messages.size(); ++i) {
         const Message &m = m_session.messages.at(i);
         if (m.role == QLatin1String("user")) {
             add(userBubble(m, i));
         } else if (m.role == QLatin1String("assistant")) {
-            auto *view = new AgentTurnView(m.model, m_list);
-            view->setBlocks(m.blocks);
-            view->setStats(m);
-            wireTurn(view);
+            const QString key = turnKey(m);
+            AgentTurnView *view = cached.take(key);
+            const bool reused = view != nullptr;
+            if (!reused) {
+                view = new AgentTurnView(m.model, m_list);
+                view->setBlocks(m.blocks);
+                view->setStats(m);
+                wireTurn(view);
+            }
+            m_turnViews.insert(key, view);
             bool review = false;
             if (m.turn >= 0) {
                 // Each change card: Reject while its file's changes of this turn are in, Restore once they were reverted.
@@ -2485,14 +2516,14 @@ void AgentPanel::rebuild(bool keepScroll)
                     return applied.contains(path) ? 1 : reverted.contains(path) ? 2 : known ? 3 : 0;
                 });
                 const int turn = m.turn;
-                connect(view, &AgentTurnView::rejectRequested, this, [this, turn](const QString &path) { rejectFile(turn, path); });
-                connect(view, &AgentTurnView::restoreRequested, this, &AgentPanel::restoreFile);
+                if (!reused) {
+                    connect(view, &AgentTurnView::rejectRequested, this, [this, turn](const QString &path) { rejectFile(turn, path); });
+                    connect(view, &AgentTurnView::restoreRequested, this, &AgentPanel::restoreFile);
+                }
             }
             add(view);
-            if (m_lastTurn)
-                m_lastTurn->setCopyPinned(false);
             m_lastTurn = view;
-            view->setCopyPinned(true);
+            view->setCopyPinned(i == lastReply); // pinning each and unpinning it again showed and hid every Copy button
             if (QWidget *footer = turnFooter(m, review ? view : nullptr))
                 add(footer);
         } else if (m.role == QLatin1String("summary")) {
@@ -2516,6 +2547,8 @@ void AgentPanel::rebuild(bool keepScroll)
     }
     if (card)
         add(card);
+    for (AgentTurnView *view : std::as_const(cached)) // replies that are gone (a new chat, a rewind)
+        view->deleteLater();
     m_stick = !keepScroll;
     QTimer::singleShot(0, this, [this, keepScroll, scrollAt] {
         m_scroll->verticalScrollBar()->setValue(keepScroll ? scrollAt : m_scroll->verticalScrollBar()->maximum());
@@ -2653,7 +2686,9 @@ bool AgentPanel::eventFilter(QObject *watched, QEvent *event)
 void AgentPanel::applyTheme()
 {
     const Theme t = Theme::byName(SettingsManager::instance().theme()).agentView();
-    setStyleSheet(QStringLiteral(
+    // Called for every run's start and end (the send button): setting the same sheet again re-polished every widget of
+    // the chat, which in a long chat took a few hundred ms.
+    const QString sheet = QStringLiteral(
                       "QWidget#agentRoot, QWidget#aiList { background: %1; }"
                       "QWidget#agentHeader { background: %4; border-bottom: 1px solid %5; }"
                       "QWidget#agentHeader QLabel { background: transparent; border: none; }"
@@ -2708,7 +2743,9 @@ void AgentPanel::applyTheme()
                       "QPushButton#ccLink { background: transparent; border: none; padding: 2px 0px; color: %7; text-align: left; }"
                       "QPushButton#ccLink:hover { text-decoration: underline; }")
                       .arg(t.window.name(), t.textMuted.name(), t.danger.name(), t.panel.name(), t.border.name(), t.editorBg.name(), t.accent.name(),
-                           t.onAccent().name()));
+                           t.onAccent().name());
+    if (styleSheet() != sheet)
+        setStyleSheet(sheet);
     const QString res = m_busy ? QStringLiteral(":/new-icons/square.svg") : QStringLiteral(":/new-icons/arrow-up.svg");
     m_modelArrow->setPixmap(Icons::pixmap(QStringLiteral(":/new-icons/chevron-down.svg"), t.textMuted, 14));
     updateModelButton();

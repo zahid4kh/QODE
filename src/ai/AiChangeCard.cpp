@@ -349,6 +349,9 @@ void AiChangeCard::expand()
 
 void AiChangeCard::setReview(Review review)
 {
+    if (review == m_review && m_reviewSet) // every rebuild of the chat sets it again: nothing to redo then
+        return;
+    m_reviewSet = true;
     m_review = review;
     const bool reverted = review == Review::Reverted || review == Review::Undone;
     m_action->setVisible(review == Review::Applied || review == Review::Reverted);
@@ -373,12 +376,14 @@ void AiChangeCard::applyTheme()
                                         m_change.ok ? t.success : t.danger, 16));
     m_toggle->setIcon(Icons::tinted(m_expanded ? QStringLiteral(":/new-icons/chevron-down.svg") : QStringLiteral(":/new-icons/chevron-right.svg"), t.textMuted));
     m_toggle->setToolTip(m_expanded ? tr("Hide the changed lines") : tr("Show the changed lines"));
-    setStyleSheet(QStringLiteral("QFrame#aiChange { background: %1; border: 1px solid %2; border-radius: 8px; }"
+    const QString sheet = QStringLiteral("QFrame#aiChange { background: %1; border: 1px solid %2; border-radius: 8px; }"
                                  "QFrame#aiChange QWidget { background: transparent; }"
                                  "QLabel#aiChangePath { color: %3; font-weight: 600; }"
                                  "QLabel#aiChangeNote { color: %4; }"
                                  "QToolButton#aiChangeAction { color: %4; border: 1px solid %2; border-radius: 6px; padding: 1px 8px; font-size: 8pt; }"
                                  "QToolButton#aiChangeAction:hover { color: %3; border-color: %3; }"
                                  "QFrame#aiChange AiDiffView { background: %5; border: none; border-top: 1px solid %2; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; }")
-                      .arg(t.panel.name(), t.border.name(), t.accent.name(), t.textMuted.name(), t.editorBg.name()));
+                      .arg(t.panel.name(), t.border.name(), t.accent.name(), t.textMuted.name(), t.editorBg.name());
+    if (styleSheet() != sheet) // setting one re-polishes the whole card
+        setStyleSheet(sheet);
 }

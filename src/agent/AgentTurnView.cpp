@@ -259,8 +259,8 @@ MarkdownView *AgentTurnView::makeView(QWidget *parent, bool muted)
 {
     auto *view = new MarkdownView(parent);
     view->document()->setDocumentMargin(2);
-    view->setStyleSheet(muted ? QStringLiteral("QTextBrowser { background: transparent; color: %1; }").arg(Theme::byName(SettingsManager::instance().theme()).agentView().textMuted.name())
-                              : QStringLiteral("QTextBrowser { background: transparent; }"));
+    // Styled by the turn's style sheet (applyTheme): a style sheet of its own per view made a long chat slow to build.
+    view->setObjectName(muted ? QStringLiteral("agentMarkdownMuted") : QStringLiteral("agentMarkdown"));
     view->setAutoHeight(true);
     view->setChatActions(true);
     view->setZoom(m_zoom);
@@ -588,6 +588,8 @@ QString AgentTurnView::replyText() const
 
 void AgentTurnView::setCopyPinned(bool pinned)
 {
+    if (pinned == m_copyPinned)
+        return;
     m_copyPinned = pinned;
     if (m_copy)
         m_copy->setPinned(pinned);
@@ -736,7 +738,6 @@ void AgentTurnView::applyTheme()
         Item &it = m_items[i];
         if (it.kind == Block::Thought) {
             it.header->setIcon(Icons::tinted(it.open ? QStringLiteral(":/new-icons/chevron-down.svg") : QStringLiteral(":/new-icons/chevron-right.svg"), t.textMuted));
-            it.view->setStyleSheet(QStringLiteral("QTextBrowser { background: transparent; color: %1; }").arg(t.textMuted.name()));
         } else if (it.kind == Block::Tool && it.chevron) {
             setToolOpen(i, it.open);
             if (it.details) {
@@ -747,7 +748,9 @@ void AgentTurnView::applyTheme()
     }
     if (m_stats)
         setStatsOpen(m_statsOpen);
-    setStyleSheet(QStringLiteral("QToolButton#agentThoughtHeader, QToolButton#agentStatsHeader { color: %1; border: none; padding: 2px 4px; background: transparent; }"
+    setStyleSheet(QStringLiteral("QTextBrowser#agentMarkdown { background: transparent; }"
+                                 "QTextBrowser#agentMarkdownMuted { background: transparent; color: %1; }"
+                                 "QToolButton#agentThoughtHeader, QToolButton#agentStatsHeader { color: %1; border: none; padding: 2px 4px; background: transparent; }"
                                  "QLabel#agentStatsRows { color: %1; background: transparent; }"
                                  "QLabel#agentToolText { background: transparent; }"
                                  "QFrame#agentToolRowFold { border-radius: 4px; }"

@@ -323,7 +323,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 13. Long transcripts stay cheap to scroll
+### 13. Long transcripts stay cheap to scroll — ✅ DONE (steps 1, 2 and 4; placeholders, step 3, not built: opening a 100-turn chat still takes ~0.5 s)
 **Audit:** Improve, Medium. **Verdict:** Valid.
 
 **Now:** `AgentPanel::rebuild()` deletes and recreates **every** message widget (`AgentTurnView`, bubbles, footers) in a `QScrollArea`. Rebuild happens on new chat, load, run finished and compact. Diff cards (`AiDiffView`, a `QPlainTextEdit`) exist even when collapsed (check: `setExpanded`).

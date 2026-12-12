@@ -164,6 +164,7 @@ private:
     // view
     void rebuild(bool keepScroll = false); // keepScroll: stay where the user is (a card's Reject / Restore)
     QWidget *userBubble(const Message &m, int index);
+    static QString turnKey(const Message &m);
     void wireTurn(AgentTurnView *view);
     QWidget *emptyHint();
     void followLink(const QUrl &url);
@@ -238,6 +239,7 @@ private:
     RequestStats m_liveRequest;   // its request being streamed (not in m_live.requestLog yet)
     AgentTurnView *m_liveView = nullptr;
     QPointer<AgentTurnView> m_lastTurn; // its Copy button is always shown
+    QHash<QString, QPointer<AgentTurnView>> m_turnViews; // the replies' views by turnKey, kept across rebuild()
     QElapsedTimer m_runClock;     // since the live turn started
 
     QToolButton *m_historyBtn, *m_keyBtn, *m_newBtn, *m_indexBtn, *m_mcpBtn, *m_usageBtn;

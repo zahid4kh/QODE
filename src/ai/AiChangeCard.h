@@ -62,6 +62,7 @@ private:
     QToolButton *m_toggle;
     QToolButton *m_action = nullptr; // Reject / Restore
     Review m_review = Review::None;
+    bool m_reviewSet = false;
     QWidget *m_header;
     AiDiffView *m_diff = nullptr;
     QWidget *m_clip = nullptr;

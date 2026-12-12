@@ -117,7 +117,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 3. Chat renames fix imports
+### 3. Chat renames fix imports — ✅ DONE
 **Audit:** Improve, Medium. **Verdict:** Valid.
 
 **Now:** `move_path`'s description says "References (imports, includes) are NOT updated: fix them yourself". The explorer's drag-and-drop goes through `refactor/MoveController` → `MoveRefactor::plan` (JS/TS, CSS, Python, JVM, C/C++/qmake/CMake, QML, Go, Rust passes; pure Qt Core, thread-safe).
@@ -136,6 +136,8 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 **Test:** move a TS component used in 3 files, move a Kotlin class to another package, rename a C++ header. Undo once restores everything.
 
 **Files:** `agent/AgentTools.cpp`, maybe a small adapter in `refactor/`, `dev-docs/agent.md`, `dev-docs/refactor.md`.
+
+**Done:** `AgentTools::referencePlan` / `applyReferenceChange`. Differences: the edited files show in the answer (`references_updated`) and the turn's footer, not as separate change cards (one tool call has one card); the diagnostics cap was not needed for the test. Tried live only with TypeScript (3 importers, one Undo restored all); Kotlin packages and C++ includes are the explorer's tested passes.
 
 ---
 

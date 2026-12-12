@@ -7,6 +7,8 @@
 #include "ai/AiEnv.h"
 #include "palette/FuzzyMatcher.h"
 #include "platform/ProcessTree.h"
+#include "project/ProjectFiles.h"
+#include "refactor/MoveRefactor.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -19,6 +21,7 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSysInfo>
+#include <QThread>
 #include <QTimer>
 #include <algorithm>
 
@@ -1199,8 +1202,10 @@ ToolResult AgentTools::movePath(const QJsonObject &a, bool copy)
     if (Platform::isUnder(to, from))
         return fail(QStringLiteral("cannot put a folder inside itself"));
     QDir().mkpath(QFileInfo(to).absolutePath());
+    MoveRefactor::Plan plan;
     if (!copy) {
         flushEdits(); // the buffers follow the file, but the disk copy must hold the agent's edits
+        plan = referencePlan(from, to);
         const WatchGuard::Scope guard(from); // Windows: nothing below a folder may be watched while it moves
         if (!QDir().rename(from, to))
             return fail(QStringLiteral("could not move '%1'").arg(relative(from)));
@@ -1208,7 +1213,7 @@ ToolResult AgentTools::movePath(const QJsonObject &a, bool copy)
         if (m_hooks.pathMoved)
             m_hooks.pathMoved(from, to);
         if (m_journal)
-            m_journal->recordMove(m_turn, relative(from), relative(to));
+            m_journal->recordMove(m_turn, relative(from), relative(to)); // before the reference edits: undo goes newest first
     } else {
         flushEdits();
         if (!copyTree(from, to))
@@ -1225,7 +1230,100 @@ ToolResult AgentTools::movePath(const QJsonObject &a, bool copy)
     }
     m_touched.remove(from);
     m_gone.remove(to);
-    return success({{"ok", true}, {"from", relative(from)}, {"to", relative(to)}}, QStringLiteral("%1 -> %2").arg(relative(from), relative(to)));
+    QJsonObject resp{{"ok", true}, {"from", relative(from)}, {"to", relative(to)}};
+    QString summary = QStringLiteral("%1 -> %2").arg(relative(from), relative(to));
+    if (!copy) {
+        // The references the explorer's move would fix (imports, includes, packages, build entries), as journal edits.
+        QJsonArray updated, skipped;
+        for (const MoveRefactor::FileChange &fc : std::as_const(plan.changes)) {
+            const QString why = applyReferenceChange(fc);
+            if (why.isEmpty())
+                updated.append(QJsonObject{{"path", relative(fc.path)}, {"references", fc.references}});
+            else
+                skipped.append(QJsonObject{{"path", relative(fc.path)}, {"why", why}});
+        }
+        if (!updated.isEmpty()) {
+            resp.insert("references_updated", updated);
+            summary += QStringLiteral(", %1 file(s) updated").arg(updated.size());
+        }
+        if (!skipped.isEmpty())
+            resp.insert("references_not_updated", skipped);
+        if (!plan.notes.isEmpty())
+            resp.insert("notes", QJsonArray::fromStringList(plan.notes));
+    }
+    return success(resp, summary);
+}
+
+// What a move of `from` to `to` changes in the other files (refactor/MoveRefactor, as the explorer's drag and drop),
+// worked out before the move on a worker thread; the open buffers' text wins over the disk.
+MoveRefactor::Plan AgentTools::referencePlan(const QString &from, const QString &to)
+{
+    MoveRefactor::Input in;
+    in.root = m_root;
+    in.moves = {{from, to}};
+    if (m_hooks.openFiles && m_hooks.readFile)
+        for (const auto &f : m_hooks.openFiles()) {
+            QString text;
+            if (m_hooks.readFile(f.first, &text))
+                in.texts.insert(f.first, text);
+        }
+    auto result = std::make_shared<MoveRefactor::Plan>();
+    QThread *worker = QThread::create([in, result]() mutable {
+        in.files = ProjectFiles::scan(in.root);
+        *result = MoveRefactor::plan(in);
+    });
+    QEventLoop loop;
+    QObject::connect(worker, &QThread::finished, &loop, &QEventLoop::quit);
+    worker->start();
+    loop.exec(); // the plan reads the project's files; the window stays responsive (Stop waits for it)
+    worker->wait();
+    delete worker;
+    return *result;
+}
+
+// Applies one file's reference edits as a single changed block through the editor (recorded in the journal like any
+// edit). "" = done, else why not.
+QString AgentTools::applyReferenceChange(const MoveRefactor::FileChange &fc)
+{
+    QString text;
+    if (!m_hooks.readFile || !m_hooks.readFile(fc.path, &text))
+        return QStringLiteral("could not read it");
+    QString changed;
+    if (qHash(text) == fc.baseHash) {
+        changed = MoveRefactor::applyEdits(text, fc.edits);
+    } else {
+        // The plan read the disk (offsets into its text); the editor's text may differ only in CRLF line ends.
+        QString disk;
+        bool bom = false;
+        if (!MoveRefactor::readText(fc.path, &disk, &bom) || qHash(disk) != fc.baseHash
+            || QString(disk).replace(QLatin1String("\r\n"), QLatin1String("\n")) != text)
+            return QStringLiteral("it changed while the move was prepared");
+        changed = MoveRefactor::applyEdits(disk, fc.edits).replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    }
+    if (changed == text)
+        return QStringLiteral("nothing to change");
+    // The lines that differ: the common start and end stay.
+    const QStringList a = text.split(QLatin1Char('\n')), b = changed.split(QLatin1Char('\n'));
+    int head = 0;
+    while (head < a.size() && head < b.size() && a.at(head) == b.at(head))
+        ++head;
+    int tail = 0;
+    while (tail < a.size() - head && tail < b.size() - head && a.at(a.size() - 1 - tail) == b.at(b.size() - 1 - tail))
+        ++tail;
+    AiEdits::Edit e;
+    e.path = relative(fc.path);
+    const QStringList code = b.mid(head, b.size() - head - tail);
+    if (a.size() - head - tail == 0) { // only lines added
+        e.op = AiEdits::Edit::Insert;
+        e.startLine = head + 1;
+    } else {
+        e.op = AiEdits::Edit::Replace;
+        e.startLine = head + 1;
+        e.endLine = a.size() - tail;
+    }
+    e.code = code.join(QLatin1Char('\n'));
+    const ToolResult r = applyOne(e, QString());
+    return r.ok ? QString() : r.response.value("error").toString();
 }
 
 ToolResult AgentTools::deletePath(const QJsonObject &a)
@@ -1832,7 +1930,8 @@ void AgentTools::registerAll()
     add({"create_directory", "Create a folder (and its parents).", makeSchema({{"path", "string", "Folder."}}), Risk::Edit,
          [this](const QJsonObject &a) { return createDirectory(a); }, [](const QJsonObject &a) { return QStringLiteral("Create folder %1").arg(str(a, "path")); }, {}});
 
-    add({"move_path", "Move or rename a file or folder. Fails when the target exists. References (imports, includes) are NOT updated: fix them yourself.",
+    add({"move_path", "Move or rename a file or folder. Fails when the target exists. References are updated as the explorer's move does (imports, "
+                      "includes, package lines, build-file entries); the reply lists the files changed and any it could not update: check those.",
          makeSchema({{"from", "string", "Existing path."}, {"to", "string", "New path (the exact new name, not the folder to move into)."}}), Risk::Edit,
          [this](const QJsonObject &a) { return movePath(a, false); },
          [](const QJsonObject &a) { return QStringLiteral("Move %1 → %2").arg(str(a, "from"), str(a, "to")); }, {}});

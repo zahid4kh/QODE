@@ -1,5 +1,6 @@
 #pragma once
 
+#include "refactor/MoveRefactor.h"
 #include "ai/AiChat.h"
 #include "agent/AgentJournal.h"
 #include "ai/AiEdits.h"
@@ -208,6 +209,8 @@ private:
     ToolResult findTextRange(const QJsonObject &a);
     ToolResult openFilesTool(const QJsonObject &a);
     ToolResult gitTool(const QString &what, const QJsonObject &a);
+    MoveRefactor::Plan referencePlan(const QString &from, const QString &to);
+    QString applyReferenceChange(const MoveRefactor::FileChange &fc);
     ToolResult editRange(const QJsonObject &a);
     ToolResult insertLines(const QJsonObject &a);
     ToolResult replaceText(const QJsonObject &a);

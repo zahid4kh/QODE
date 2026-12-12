@@ -1,4 +1,5 @@
 #include "CodeIndex.h"
+#include "platform/Platform.h"
 #include "app/NetworkManager.h"
 
 #include "ai/AiEnv.h"
@@ -192,6 +193,12 @@ void CodeIndex::setProject(const QString &root, const QString &cacheFile)
     m_vectorsDirty = false;
     m_batchChars = kBatchCharsStart;
     m_gapMs = 700;
+    const QJsonObject options = root.isEmpty() ? QJsonObject() : SettingsManager::instance().codeIndexOptions();
+    m_paused = options.value(QStringLiteral("paused")).toBool();
+    m_embedOnly.clear();
+    for (const QJsonValue &v : options.value(QStringLiteral("embedOnly")).toArray())
+        if (!v.toString().isEmpty())
+            m_embedOnly << v.toString();
     loadVectors();
     emit statusChanged();
 }
@@ -537,13 +544,19 @@ CodeIndex::Status CodeIndex::status() const
     for (auto it = m_files.cbegin(); it != m_files.cend(); ++it) {
         if (!it->sections.isEmpty())
             ++s.files;
+        if (!inEmbedScope(it.key()))
+            continue;
+        s.embedTotal += int(it->sections.size());
         for (const Entry &e : it->sections)
             if (m_vectors.contains(e.key))
                 ++s.embedded;
     }
     s.embeddingsOn = embeddingsEnabled();
     s.hasKey = !apiKey().isEmpty();
-    s.embedding = m_reply != nullptr || (s.embeddingsOn && s.hasKey && !m_blocked && s.embedded < s.sections && m_error.isEmpty());
+    s.paused = m_paused;
+    s.embedding = m_reply != nullptr || (s.embeddingsOn && s.hasKey && !m_blocked && !m_paused && s.embedded < s.embedTotal && m_error.isEmpty());
+    if (s.embedding && !m_reply && m_pumpTimer->isActive())
+        s.nextBatchMs = m_pumpTimer->remainingTime();
     s.error = m_error;
     return s;
 }
@@ -564,6 +577,50 @@ void CodeIndex::setEmbeddingsEnabled(bool on)
     m_blocked = false;
     schedulePump(300);
     emit statusChanged();
+}
+
+void CodeIndex::setPaused(bool paused)
+{
+    if (paused == m_paused)
+        return;
+    m_paused = paused;
+    if (paused && m_reply)
+        m_reply->abort(); // its sections are asked for again on resume
+    saveOptions();
+    if (!paused)
+        schedulePump(300);
+    emit statusChanged();
+}
+
+void CodeIndex::setEmbedScope(const QStringList &folders)
+{
+    m_embedOnly = folders;
+    saveOptions();
+    schedulePump(300);
+    emit statusChanged();
+}
+
+void CodeIndex::saveOptions() const
+{
+    if (m_root.isEmpty())
+        return;
+    QJsonObject o;
+    if (m_paused)
+        o.insert(QStringLiteral("paused"), true);
+    if (!m_embedOnly.isEmpty())
+        o.insert(QStringLiteral("embedOnly"), QJsonArray::fromStringList(m_embedOnly));
+    SettingsManager::instance().setCodeIndexOptions(o);
+}
+
+bool CodeIndex::inEmbedScope(const QString &rel) const
+{
+    if (m_embedOnly.isEmpty())
+        return true;
+    const QString abs = m_root + QLatin1Char('/') + rel;
+    for (const QString &f : m_embedOnly)
+        if (Platform::isUnder(abs, m_root + QLatin1Char('/') + f))
+            return true;
+    return false;
 }
 
 void CodeIndex::keyChanged()
@@ -609,7 +666,7 @@ CodeIndex::Vec CodeIndex::quantize(const QJsonArray &values)
 // Sends the next batch of sections that have no vector yet; runs again after every answer until all are embedded.
 void CodeIndex::pump()
 {
-    if (m_reply || m_thread || m_root.isEmpty() || m_blocked || !embeddingsEnabled())
+    if (m_reply || m_thread || m_root.isEmpty() || m_blocked || m_paused || !embeddingsEnabled())
         return;
     const QString key = apiKey();
     if (key.isEmpty())
@@ -626,6 +683,8 @@ void CodeIndex::pump()
     int chars = 0;
     QSet<QByteArray> queued;
     for (auto it = m_files.cbegin(); it != m_files.cend() && requests.size() < kBatch && chars < m_batchChars; ++it) {
+        if (!inEmbedScope(it.key()))
+            continue;
         bool needs = false;
         for (const Entry &e : it->sections)
             needs = needs || (!m_vectors.contains(e.key) && !m_skip.contains(e.key));

@@ -392,7 +392,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 17. Scope and pause for the code index
+### 17. Scope and pause for the code index — ✅ DONE
 **Audit:** Improve, Micro. **Verdict:** Valid.
 
 **Now:** the index covers the whole project, stops at 60k vectors (and at 40k files), adapts its batches to 429s, and the header menu shows state + Rebuild.
@@ -401,9 +401,9 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 1. **Pause / resume embedding** in the header menu (BM25 splitting continues; only the network embedding stops). Remember the state per project.
 2. **Scope:** "Embed only…" picks folders (stored per project). Sections outside the scope stay keyword-searchable.
 3. A progress line in the menu: "Embedding 12,400 / 31,000 sections · paused / waiting 20 s after rate limit".
-4. Exclusions: honour `.gitignore` (check whether it already does) and a per-project exclude list.
+4. ~~Exclusions: honour `.gitignore` and a per-project exclude list.~~ Not done: the index takes the file index's list (`ProjectFiles`), which skips a fixed set of dependency / build / cache folders (node_modules, __pycache__, .cache …) but does not read `.gitignore`; `.gitignore` and an exclude list remain open.
 
-**Test:** a big repo: pause → no requests (watch with a dead-port base URL); resume continues from the cache.
+**Test:** a big repo: pause → no section requests (a search still embeds its query); resume continues from the cache.
 
 **Files:** `agent/CodeIndex.*`, `agent/AgentPanel.cpp`, `settings/SettingsManager`, `dev-docs/agent.md`.
 

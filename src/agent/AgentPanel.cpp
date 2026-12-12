@@ -784,10 +784,17 @@ void AgentPanel::rebuildIndexMenu()
         info(tr("Meaning search needs a Gemini API key"));
     else if (!st.error.isEmpty())
         info(st.error.left(120));
-    else if (st.building || st.embedded < st.sections)
-        info(tr("Meaning: %1 of %2 sections embedded…").arg(QLocale().toString(st.embedded), QLocale().toString(st.sections)));
-    else
+    else if (st.paused && st.embedded < st.embedTotal)
+        info(tr("Meaning: %1 of %2 sections embedded · paused").arg(QLocale().toString(st.embedded), QLocale().toString(st.embedTotal)));
+    else if (st.building || st.embedded < st.embedTotal) {
+        QString line = tr("Meaning: %1 of %2 sections embedded…").arg(QLocale().toString(st.embedded), QLocale().toString(st.embedTotal));
+        if (st.nextBatchMs > 2000)
+            line += tr(" · next batch in %1 s (rate limit)").arg((st.nextBatchMs + 999) / 1000);
+        info(line);
+    } else
         info(tr("Meaning search ready"));
+    if (!m_index->embedScope().isEmpty())
+        info(tr("Embedding only: %1").arg(m_index->embedScope().join(QStringLiteral(", "))).left(160));
     menu->addSeparator();
     QAction *meaning = menu->addAction(tr("Search by meaning with Gemini embeddings"));
     meaning->setCheckable(true);
@@ -797,6 +804,37 @@ void AgentPanel::rebuildIndexMenu()
     connect(meaning, &QAction::toggled, this, [this](bool on) { m_index->setEmbeddingsEnabled(on); });
     if (st.embeddingsOn && !st.hasKey)
         menu->addAction(tr("Gemini API key…"), this, [this] { editApiKeyFor(AiEnv::Provider::Gemini); });
+    if (st.embeddingsOn && st.hasKey) {
+        QAction *pause = menu->addAction(tr("Pause Embedding"));
+        pause->setCheckable(true);
+        pause->setChecked(st.paused);
+        pause->setToolTip(tr("No sections are sent while paused (a search still sends its question). Keyword ranking keeps working."));
+        connect(pause, &QAction::toggled, this, [this](bool on) { m_index->setPaused(on); });
+        QMenu *scope = menu->addMenu(tr("Embed Only"));
+        QAction *all = scope->addAction(tr("The Whole Project"));
+        all->setCheckable(true);
+        all->setChecked(m_index->embedScope().isEmpty());
+        connect(all, &QAction::triggered, this, [this] { m_index->setEmbedScope({}); });
+        if (!m_index->embedScope().isEmpty())
+            scope->addSection(tr("Folders (click to remove)"));
+        for (const QString &f : m_index->embedScope())
+            scope->addAction(f, this, [this, f] {
+                QStringList folders = m_index->embedScope();
+                folders.removeAll(f);
+                m_index->setEmbedScope(folders);
+            });
+        scope->addSeparator();
+        scope->addAction(tr("Add Folder…"), this, [this] {
+            const QString dir = FileDialogs::getExistingDirectory(this, tr("Embed Only This Folder"), m_root);
+            if (dir.isEmpty() || !Platform::isUnder(dir, m_root) || Platform::samePath(dir, m_root))
+                return;
+            QStringList folders = m_index->embedScope();
+            const QString rel = QDir(m_root).relativeFilePath(dir);
+            if (!folders.contains(rel))
+                folders << rel;
+            m_index->setEmbedScope(folders);
+        });
+    }
     menu->addAction(tr("Rebuild index"), this, [this] { m_index->rebuild(); });
 }
 

@@ -827,6 +827,20 @@ void SettingsManager::setWebServer(const QJsonObject &config)
     saveProject();
 }
 
+QJsonObject SettingsManager::codeIndexOptions() const
+{
+    return m_data.value(QStringLiteral("codeIndex")).toObject();
+}
+
+void SettingsManager::setCodeIndexOptions(const QJsonObject &options)
+{
+    if (options.isEmpty())
+        m_data.remove(QStringLiteral("codeIndex"));
+    else
+        m_data.insert(QStringLiteral("codeIndex"), options);
+    saveProject();
+}
+
 QJsonObject SettingsManager::routeValues(const QString &target) const
 {
     return m_data.value(QStringLiteral("routeValues")).toObject().value(target).toObject();

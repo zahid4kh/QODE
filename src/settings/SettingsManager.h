@@ -205,6 +205,9 @@ public:
     void setWebServer(const QJsonObject &config);
     // Values for the preview's dynamic routes, per preview target ("web", "expo:<folder>"): {"params": {name: value},
     // "paths": {"/blog/[slug]": "/blog/hello"}}, from the route form and the chat's preview_check_routes.
+    // The codebase index of this project: {"paused": bool (no embedding requests), "embedOnly": [project-relative folders]}.
+    QJsonObject codeIndexOptions() const;
+    void setCodeIndexOptions(const QJsonObject &options);
     QJsonObject routeValues(const QString &target) const;
     void setRouteValues(const QString &target, const QJsonObject &values);
     // Spring Boot application of the project: {profiles, port, arguments, command}; missing keys mean automatic.

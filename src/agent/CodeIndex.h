@@ -36,7 +36,10 @@ public:
         bool building = false;
         int files = 0, sections = 0;
         bool embeddingsOn = false, hasKey = false;
-        int embedded = 0;       // sections of the project with a vector
+        int embedded = 0;       // sections in the embedding scope with a vector
+        int embedTotal = 0;     // sections in the embedding scope (all of them without a scope)
+        bool paused = false;    // embedding paused by the user
+        int nextBatchMs = -1;   // the next embedding request waits this long (after a rate limit), -1 = none
         bool embedding = false; // requests in flight or queued
         QString error;          // last embedding failure, for the menu
     };
@@ -57,6 +60,12 @@ public:
     void setEmbeddingsEnabled(bool on);
     // The Gemini key may have been added or removed.
     void keyChanged();
+    // Per project (SettingsManager::codeIndexOptions): no embedding requests while paused (searches still embed their
+    // query), and only sections under these project-relative folders are embedded ("" list = the whole project).
+    // Keyword ranking always covers everything.
+    void setPaused(bool paused);
+    void setEmbedScope(const QStringList &folders);
+    QStringList embedScope() const { return m_embedOnly; }
 
     // Runs on the UI thread and blocks (with an event loop) while a build finishes and the query is embedded.
     // `scope` is a project-relative folder or file ("" = everything); `overlay` maps project-relative paths of unsaved
@@ -100,6 +109,8 @@ private:
 
     // embeddings
     QString apiKey() const;
+    bool inEmbedScope(const QString &rel) const;
+    void saveOptions() const;
     void schedulePump(int ms = 1500);
     void pump();
     bool embedQuery(const QString &query, QVector<float> *out, QString *error);
@@ -128,6 +139,8 @@ private:
     QTimer *m_pumpTimer, *m_saveTimer;
     QString m_error;
     bool m_blocked = false;                // the key was rejected: wait for keyChanged()
+    bool m_paused = false;
+    QStringList m_embedOnly;               // project-relative folders; empty = everything
     bool m_vectorsDirty = false;
     int m_batchChars = 60000;              // adapts to the key's per-minute token limit
     int m_gapMs = 700;                     // between batches

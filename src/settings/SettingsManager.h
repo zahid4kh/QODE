@@ -206,6 +206,10 @@ public:
     // Values for the preview's dynamic routes, per preview target ("web", "expo:<folder>"): {"params": {name: value},
     // "paths": {"/blog/[slug]": "/blog/hello"}}, from the route form and the chat's preview_check_routes.
     // The codebase index of this project: {"paused": bool (no embedding requests), "embedOnly": [project-relative folders]}.
+    // The QODE chat's command permissions (agent/CommandRules): prefixes run without asking (`allow`) or always asked
+    // about; `project` = this project's (project JSON "commands"), else every project's (QODE settings).
+    QStringList commandRules(bool project, bool allow) const;
+    void setCommandRules(bool project, bool allow, const QStringList &prefixes);
     QJsonObject codeIndexOptions() const;
     void setCodeIndexOptions(const QJsonObject &options);
     QJsonObject routeValues(const QString &target) const;

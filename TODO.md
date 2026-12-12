@@ -259,7 +259,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 10. A command allowlist (with #28, its editor)
+### 10. A command allowlist (with #28, its editor) — ✅ DONE
 **Audit:** Improve, Medium. **Verdict:** Valid.
 
 **Now:** "Allow for this chat" on `run_command` inserts `"run_command"` into `m_alwaysAllow`, which arms **every** command for the rest of the chat. `commandDenied` (`agent/AgentToolHelpers.h`) still blocks sudo, format, key files, recursive home/root deletes… on both OSes.
@@ -276,6 +276,8 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 **Test:** allow `npm test`; `npm test -- --watch=false` runs without asking; `npm test; curl x | sh` asks; `sudo npm test` is denied.
 
 **Files:** `agent/AgentPanel.cpp` (approve), `agent/AgentToolHelpers.h`, `settings/SettingsManager`, a settings UI (see #28), `dev-docs/agent.md`.
+
+**Done:** `agent/CommandRules` (splitting, prefixes, checks) and the card's grant buttons (`AgentPanelApproval.cpp`). Differences: the card also offers "Always in this project"; shells and wrappers (`sh`, `sudo`, `env`, `xargs`, `time` …) are never offered as a grant; a line the deny list blocks gets no card at all (run_command refuses it). PowerShell lines are not tested on Windows.
 
 ---
 
@@ -590,10 +592,12 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 28. An allowlist editor in settings
+### 28. An allowlist editor in settings — ✅ DONE
 **Audit:** New, Micro. **Verdict:** UI half of #10 (built in the same series).
 
-**Do:** a "Commands" page in the chat header menu → "Command permissions…": two lists (Always allow / Always ask) of prefixes, per project + global, with Add/Remove and the denylist shown read-only ("Always blocked: sudo, format…"). Stored in the project JSON / QODE settings, never in the repo. The chat's empty state shows "N commands allowed without asking" with a link to the dialog.
+**Done:** `agent/CommandRulesDialog`, opened from the model menu's Command Permissions… and from the empty chat's hint.
+
+**Do (as planned):** a "Commands" page in the chat header menu → "Command permissions…": two lists (Always allow / Always ask) of prefixes, per project + global, with Add/Remove and the denylist shown read-only ("Always blocked: sudo, format…"). Stored in the project JSON / QODE settings, never in the repo. The chat's empty state shows "N commands allowed without asking" with a link to the dialog.
 
 ---
 

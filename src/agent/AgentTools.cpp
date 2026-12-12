@@ -308,7 +308,7 @@ ToolResult AgentTools::execute(const QString &name, const QJsonObject &args)
     if (spec->risk == Risk::Dangerous) {
         const QString detail = spec->detail ? spec->detail(args) : QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Indented));
         QString note;
-        if (!m_hooks.approve || !m_hooks.approve(name, call, detail, &note)) {
+        if (!m_hooks.approve || !m_hooks.approve(name, call, detail, args, &note)) {
             ToolResult r = fail(deniedText(note));
             r.call = call;
             r.summary = QStringLiteral("denied");
@@ -342,7 +342,7 @@ ToolResult AgentTools::executeExtra(const ExtraTool &tool, const QJsonObject &ar
         const QString detail = args.isEmpty() ? QStringLiteral("(no arguments)")
                                               : QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Indented));
         QString note;
-        if (!m_hooks.approve || !m_hooks.approve(tool.name, call, detail, &note))
+        if (!m_hooks.approve || !m_hooks.approve(tool.name, call, detail, args, &note))
             return refused(deniedText(note), QStringLiteral("denied"));
     }
     flushEdits(); // a server may read the project's files

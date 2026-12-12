@@ -132,7 +132,8 @@ private:
     void finishRun(const QString &error);
     // The approval card (AgentPanelApproval.cpp): AgentTools asks on the UI thread and waits in a local event loop
     // until the user answers, Stop is pressed or the chat goes away (Deny).
-    bool approve(const QString &tool, const QString &title, const QString &detail, QString *note);
+    bool approve(const QString &tool, const QString &title, const QString &detail, const QJsonObject &args, QString *note);
+    void showCommandRules(); // the Command Permissions dialog (agent/CommandRulesDialog)
     void endApproval(int answer, const QString &note = QString());
     QString focusedFile() const;
     QStringList mentionedFiles(const QString &prompt) const;
@@ -196,8 +197,9 @@ private:
     QSet<QString> m_fileSet;
     QStringList m_allFiles;       // absolute, for the tools
     QSet<QString> m_alwaysAllow;  // tools the user allowed for the rest of this chat
+    QStringList m_commandAllow;   // run_command prefixes allowed for the rest of this chat (agent/CommandRules)
     struct Approval {
-        enum { Deny, Once, Always };
+        enum { Deny, Once, Always, AlwaysProject };
         QEventLoop *loop = nullptr;
         int answer = Deny;
         QString note;             // Deny with a note: what the model is told instead

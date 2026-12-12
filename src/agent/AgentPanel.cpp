@@ -463,7 +463,9 @@ AgentPanel::AgentPanel(QWidget *parent)
             m_editors->pathRenamed(from, to);
     };
     hooks.changed = [this] { scheduleProjectChanged(); };
-    hooks.approve = [this](const QString &tool, const QString &title, const QString &detail, QString *note) { return approve(tool, title, detail, note); };
+    hooks.approve = [this](const QString &tool, const QString &title, const QString &detail, const QJsonObject &args, QString *note) {
+        return approve(tool, title, detail, args, note);
+    };
     hooks.diagnostics = [this](const QString &abs, QVector<Diag> *rows, bool afterEdit, bool settle) {
         return collectDiagnostics(abs, rows, afterEdit, settle, [this] { return m_tools.cancelled(); });
     };
@@ -730,6 +732,9 @@ void AgentPanel::rebuildModelMenu()
     }
 
     m_modelMenu->addSeparator();
+    connect(m_modelMenu->addAction(tr("Command Permissions…")), &QAction::triggered, this, &AgentPanel::showCommandRules);
+
+    m_modelMenu->addSeparator();
     auto *wa = new QWidgetAction(m_modelMenu);
     auto *holder = new QWidget;
     auto *hl = new QHBoxLayout(holder);
@@ -854,6 +859,7 @@ void AgentPanel::setProject(const QString &root)
     m_fileSet.clear();
     m_allFiles.clear();
     m_alwaysAllow.clear();
+    m_commandAllow.clear();
     m_store.setDirectory(root.isEmpty() ? QString() : SettingsManager::instance().projectDataDir());
     if (!root.isEmpty()) {
         m_tools.setRoot(root);
@@ -983,6 +989,7 @@ void AgentPanel::startNewChat()
     saveSession();
     m_session = Session::create(SettingsManager::instance().aiModel());
     m_alwaysAllow.clear();
+    m_commandAllow.clear();
     setQuote(QString());
     loadJournal();
     setBusy(false);
@@ -1003,6 +1010,7 @@ void AgentPanel::loadSession(const QString &id)
     m_session = s;
     followChatProvider();
     m_alwaysAllow.clear();
+    m_commandAllow.clear();
     setQuote(QString());
     loadJournal();
     setBusy(false);
@@ -1721,7 +1729,7 @@ AgentTools::Hooks AgentPanel::ideHooks(std::function<bool()> cancelled)
     h.saveFiles = nullptr;
     h.pathDeleted = nullptr;
     h.pathMoved = nullptr;
-    h.approve = [](const QString &, const QString &, const QString &, QString *) { return true; };
+    h.approve = [](const QString &, const QString &, const QString &, const QJsonObject &, QString *) { return true; };
     h.diagnostics = [this, cancelled](const QString &abs, QVector<Diag> *rows, bool afterEdit, bool settle) {
         return collectDiagnostics(abs, rows, afterEdit, settle, cancelled);
     };
@@ -2026,12 +2034,24 @@ void AgentPanel::wireTurn(AgentTurnView *view)
 
 QWidget *AgentPanel::emptyHint()
 {
+    const SettingsManager &s = SettingsManager::instance();
+    const int allowed = int(s.commandRules(false, true).size() + (m_root.isEmpty() ? 0 : s.commandRules(true, true).size()));
+    const QString link = QStringLiteral("<a href=\"qode:commands\" style=\"color: %1;\">%2</a>")
+                             .arg(Theme::byName(s.theme()).agentView().accent.name(), tr("Command Permissions"));
+    const QString asks = allowed == 0 ? tr("Running a command or deleting a file always asks you first (%1).").arg(link)
+                         : allowed == 1
+                             ? tr("Running a command or deleting a file asks you first, except 1 command you allowed (%1).").arg(link)
+                             : tr("Running a command or deleting a file asks you first, except %1 commands you allowed (%2).").arg(allowed).arg(link);
     auto *l = new QLabel(tr("<p><b>Start talking to QODE.</b></p>"
                             "<p>QODE works on its own: it searches and reads your project, edits files, runs builds and tests, and reports what it did. "
                             "Edits land as unsaved, undoable changes in your editor tabs and can be reviewed with the git gutter.</p>"
-                            "<p>Running a command or deleting a file always asks you first. Type <b>@</b> to point at a file.</p>"));
+                            "<p>%1 Type <b>@</b> to point at a file.</p>").arg(asks));
     l->setWordWrap(true);
     l->setTextFormat(Qt::RichText);
+    connect(l, &QLabel::linkActivated, this, [this](const QString &link) {
+        if (link == QLatin1String("qode:commands"))
+            showCommandRules();
+    });
     l->setObjectName(QStringLiteral("aiHint"));
     l->setContentsMargins(6, 12, 6, 0);
     return l;

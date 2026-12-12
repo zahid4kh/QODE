@@ -827,6 +827,39 @@ void SettingsManager::setWebServer(const QJsonObject &config)
     saveProject();
 }
 
+QStringList SettingsManager::commandRules(bool project, bool allow) const
+{
+    const QString key = allow ? QStringLiteral("allow") : QStringLiteral("ask");
+    if (!project)
+        return m_settings.value(QStringLiteral("ai/commands/") + key).toStringList();
+    QStringList out;
+    for (const QJsonValue &v : m_data.value(QStringLiteral("commands")).toObject().value(key).toArray())
+        out << v.toString();
+    return out;
+}
+
+void SettingsManager::setCommandRules(bool project, bool allow, const QStringList &prefixes)
+{
+    const QString key = allow ? QStringLiteral("allow") : QStringLiteral("ask");
+    if (!project) {
+        if (prefixes.isEmpty())
+            m_settings.remove(QStringLiteral("ai/commands/") + key);
+        else
+            m_settings.setValue(QStringLiteral("ai/commands/") + key, prefixes);
+        return;
+    }
+    QJsonObject o = m_data.value(QStringLiteral("commands")).toObject();
+    if (prefixes.isEmpty())
+        o.remove(key);
+    else
+        o.insert(key, QJsonArray::fromStringList(prefixes));
+    if (o.isEmpty())
+        m_data.remove(QStringLiteral("commands"));
+    else
+        m_data.insert(QStringLiteral("commands"), o);
+    saveProject();
+}
+
 QJsonObject SettingsManager::codeIndexOptions() const
 {
     return m_data.value(QStringLiteral("codeIndex")).toObject();

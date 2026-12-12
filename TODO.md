@@ -299,7 +299,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 12. The header names the current action
+### 12. The header names the current action — ✅ DONE
 **Audit:** Improve, Micro. **Verdict:** Partly there.
 
 **Now:** `AgentRun.cpp:508` emits `"Running %1…"` with `m_tools->label(name)`, which is the MCP label or the **raw tool name** for built-in tools. Other statuses: "Checking a.cpp for errors…", "Checking the dev server…", "Writing…", retries. Check whether `AgentRunClaude` takes the same path for tools.

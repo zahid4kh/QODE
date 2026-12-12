@@ -505,7 +505,7 @@ bool AgentRun::runTools()
         const QString name = call.value("name").toString();
         const QJsonObject args = call.value("args").toObject();
 
-        emit status(tr("Running %1…").arg(m_tools->label(name)));
+        emit status(tr("%1…").arg(m_tools->describe(name, args)));
         emit toolStarted(name, m_tools->describe(name, args));
         m_inTools = true;
         const ToolResult result = m_tools->execute(name, args);

@@ -421,7 +421,7 @@ bool AgentRun::runClaudeTools(const QJsonArray &content, const QVector<bool> &ba
         const QJsonObject args = block.value("input").toObject();
 
         ToolResult result;
-        emit status(tr("Running %1…").arg(m_tools->label(name)));
+        emit status(tr("%1…").arg(m_tools->describe(name, args)));
         emit toolStarted(name, m_tools->describe(name, args));
         if (badInput.value(i)) {
             result.ok = false;

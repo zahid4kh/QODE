@@ -862,8 +862,13 @@ void AgentPanel::updateNotice()
 void AgentPanel::updateContext()
 {
     if (m_busy) {
-        m_context->setText(m_runClock.isValid() ? tr("%1 · %2").arg(m_status, formatElapsed(m_runClock.elapsed())) : m_status);
-        m_context->setToolTip(QString());
+        // The status names the current action ("Read src/MainWindow.cpp…"): elide the action, keep the clock whole.
+        const QString status = m_status.section(QLatin1Char('\n'), 0, 0).simplified();
+        const QString clock = m_runClock.isValid() ? tr(" · %1").arg(formatElapsed(m_runClock.elapsed())) : QString();
+        const QFontMetrics fm(m_context->font());
+        const int room = qMax(120, m_context->width() - 4) - fm.horizontalAdvance(clock);
+        m_context->setText(fm.elidedText(status, Qt::ElideMiddle, qMax(60, room)) + clock);
+        m_context->setToolTip(status);
         return;
     }
     const QString f = focusedFile();
@@ -1789,7 +1794,12 @@ bool AgentPanel::approve(const QString &tool, const QString &title, const QStrin
     QPushButton *always = box.addButton(tr("Allow for this chat"), QMessageBox::AcceptRole);
     box.addButton(tr("Deny"), QMessageBox::RejectRole);
     box.setDefaultButton(once);
+    const QString status = m_status;
+    m_status = tr("Waiting for your approval");
+    updateContext();
     box.exec();
+    m_status = status;
+    updateContext();
     if (box.clickedButton() == always) {
         m_alwaysAllow.insert(tool);
         return true;

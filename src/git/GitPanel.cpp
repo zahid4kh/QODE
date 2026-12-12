@@ -820,6 +820,13 @@ void GitPanel::showTreeMenu(const QPoint &pos)
         if (section == SecStaged) {
             menu.addAction(tr("Unstage All"), this, [this, section] { onAction({}, section, ActUnstage, true); });
         } else {
+            if (section == SecConflicts)
+                menu.addAction(tr("Resolve All with QODE"), this, [this] {
+                    QStringList paths;
+                    for (const GitFileChange &c : m_repo->conflicts())
+                        paths << c.path;
+                    emit resolveRequested(paths);
+                });
             menu.addAction(section == SecConflicts ? tr("Mark All as Resolved (Stage)") : tr("Stage All"), this, [this, section] { onAction({}, section, ActStage, true); });
             if (section == SecChanges)
                 menu.addAction(tr("Discard All…"), this, [this, section] { onAction({}, section, ActDiscard, true); });
@@ -844,6 +851,8 @@ void GitPanel::showTreeMenu(const QPoint &pos)
     if (section == SecStaged) {
         menu.addAction(tr("Unstage Changes"), this, [this, paths] { m_repo->unstage(paths); });
     } else {
+        if (section == SecConflicts)
+            menu.addAction(tr("Resolve with QODE"), this, [this, paths] { emit resolveRequested(paths); });
         menu.addAction(section == SecConflicts ? tr("Mark as Resolved (Stage)") : tr("Stage Changes"), this, [this, paths] { m_repo->stage(paths); });
         if (section == SecChanges)
             menu.addAction(tr("Discard Changes…"), this, [this, paths] { discardPaths(paths); });

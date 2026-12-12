@@ -37,6 +37,7 @@ public:
 signals:
     void openFileRequested(const QString &path);
     void diffRequested(const QString &path, GitDiffMode mode);
+    void resolveRequested(const QStringList &paths); // Resolve with QODE on conflicted files
 
 private:
     enum Section { SecConflicts = 0, SecStaged = 1, SecChanges = 2 };

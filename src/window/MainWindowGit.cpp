@@ -108,6 +108,7 @@ void MainWindow::createGitMenu(QMenu *menu)
 void MainWindow::setupGit()
 {
     connect(m_gitPanel, &GitPanel::openFileRequested, m_editors, &EditorManager::openFile);
+    connect(m_gitPanel, &GitPanel::resolveRequested, this, &MainWindow::resolveConflicts);
     connect(m_gitPanel, &GitPanel::diffRequested, this, &MainWindow::showDiff);
 
     connect(m_explorer, &ProjectExplorer::gitStageRequested, m_git, &GitRepository::stage);

@@ -35,6 +35,7 @@ public:
     bool isRepo() const { return m_isRepo; }
     bool isResolved() const { return m_resolved; } // repository detection finished
     QString root() const { return m_root; }
+    QString gitDir() const { return m_gitDir; } // .git (or the worktree's git folder)
     bool busy() const { return m_busy > 0; }
 
     // --- Cached status ---------------------------------------------------------

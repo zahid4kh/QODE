@@ -222,7 +222,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 8. Fix with QODE on the remaining failure surfaces
+### 8. Fix with QODE on the remaining failure surfaces — ✅ DONE
 **Audit:** Improve, Medium. **Verdict:** Valid. Four new entry points.
 
 **Now:** `window/MainWindowFix.cpp` has `fixFailedCommand`, `fixProblems`, `fixAndroidCrash` and `fixPreviewError`, all through `startFixChat(display, intro, quote, quoteLead, files)` with `fixExcerpt` / `fixLocations`.
@@ -231,7 +231,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 1. **Paused debugger exception** — ✅ DONE (`DebugPanel` shows `m_exception` when `reason == "exception"`): a "Fix with QODE" button on the exception banner. Quote = the exception class/message + the top 15 frames (project frames resolved to files, like `debug_state`), plus the frame's variables (names and short values, masked). Files = the project frames' files, with excerpts around the lines. The request says the session is paused and the `jvm_debug` tools are available to inspect more.
 2. **Failed .http request** — ✅ DONE (`HttpPanel::requestFinished` with 4xx/5xx or a network error): the button in the response view. Quote = method, URL **as written** (variables unexpanded, no environment secrets), status, masked headers, body clipped to 4 KB. Files = the `.http` file + server route files when Spring/Ktor route lookup knows the handler (Ktor's routes panel, Spring mappings).
 3. **Gradle build failure** — ✅ DONE in `gradle/GradleBuildView` (QODE's own build view, not the terminal, so the terminal's button does not cover it): quote = the failed task + the "What went wrong" block + compile errors (`path:line: message`). Files = from those errors via `fixLocations` (Kotlin `e: file:///…:12:5` form included).
-4. **Merge conflict** (`git/GitPanel` conflicted files): "Resolve with QODE": quote = the conflict hunks (ours/theirs/base, at most N), the branch names and the merge/rebase state. The request says to keep both intents and not to run `git` writes without asking. After the edits, the user marks the file resolved (or the model calls `git_add` with approval).
+4. **Merge conflict** — ✅ DONE (`git/GitPanel` conflicted files): "Resolve with QODE": quote = the conflict hunks (ours/theirs/base, at most N), the branch names and the merge/rebase state. The request says to keep both intents and not to run `git` writes without asking. After the edits, the user marks the file resolved (or the model calls `git_add` with approval).
 
 **Watch:** every quote through `maskSecrets`. Secret files never attached. Keep the user bubble's short line style ("Fix this: …").
 

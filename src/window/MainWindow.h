@@ -410,6 +410,7 @@ private:
     void fixDebugException(); // "Fix with QODE" on the debug panel's uncaught exception (MainWindowFix.cpp)
     void fixHttpRequest(const HttpResult &result); // "Fix with QODE" on a failed .http request's response (MainWindowFix.cpp)
     void fixGradleBuild(); // "Fix with QODE" on the Gradle panel's failed build (MainWindowFix.cpp)
+    void resolveConflicts(const QStringList &paths); // "Resolve with QODE" on merge conflicts (MainWindowFix.cpp)
     // The Android build check after a save, the Kotlin server's false errors in Android code, and AGP's Compose Preview
     // task that breaks the server's import (MainWindowAndroidCheck.cpp).
     void setupAndroidCheck();

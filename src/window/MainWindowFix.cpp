@@ -1,6 +1,8 @@
-// "Fix with QODE": a failed terminal command (a test run from a ▶ lens included), errors in Tasks > Problems or an
-// Android app crash in the Logcat panel start a QODE chat with the error quoted, the project files it names pointed at,
-// and the lines around each error spot sent along so the model can start on the fix without reading them first.
+// "Fix with QODE": a failed terminal command (a test run from a ▶ lens included), errors in Tasks > Problems, an
+// Android app crash in the Logcat panel, an error in the web preview, the debugger's uncaught exception, a failed .http
+// request, a failed build in the Gradle panel or merge conflicts ("Resolve with QODE") start a QODE chat with the error
+// quoted, the project files it names pointed at, and the lines around each error spot sent along so the model can start
+// on the fix without reading them first.
 #include "MainWindow.h"
 
 #include "ai/AiEnv.h"
@@ -18,6 +20,7 @@
 #include "webdev/WebPreview.h"
 #include "editor/TextEncoding.h"
 #include "expo/ExpoBar.h"
+#include "git/GitRepository.h"
 #include "gradle/GradleBuildView.h"
 #include "gradle/GradlePanel.h"
 #include "http/HttpFile.h"
@@ -614,4 +617,106 @@ void MainWindow::fixGradleBuild()
                              "(the same task, e.g. ./gradlew %2) to check that it passes.")
                               .arg(tasks, failedTasks.isEmpty() ? QStringLiteral("build") : failedTasks.first());
     startFixChat(display, intro, lines.join(QLatin1Char('\n')), QStringLiteral("The failed build in the Gradle panel:"), spots);
+}
+
+// Merge conflicts from the Version Control panel: the operation (merge, rebase, cherry-pick, revert) with its branches,
+// and each conflict hunk of the files (ours, the merge base when git wrote it, theirs) with line numbers. The model is
+// asked to keep both sides' intent and to leave staging and continuing the operation to the user.
+void MainWindow::resolveConflicts(const QStringList &paths)
+{
+    if (!m_projects->hasProject() || paths.isEmpty() || !m_git->isRepo())
+        return;
+    constexpr int kMaxHunks = 8, kMaxHunkLines = 60;
+    const QDir git(m_git->gitDir());
+    auto firstLine = [&git](const QString &name) {
+        QFile f(git.filePath(name));
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readLine()).trimmed() : QString();
+    };
+    QString operation;
+    QString ours = m_git->isDetached() ? QStringLiteral("HEAD") : m_git->branch();
+    if (git.exists(QStringLiteral("rebase-merge")) || git.exists(QStringLiteral("rebase-apply"))) {
+        const QString dir = git.exists(QStringLiteral("rebase-merge")) ? QStringLiteral("rebase-merge") : QStringLiteral("rebase-apply");
+        QString branch = firstLine(dir + QStringLiteral("/head-name"));
+        branch.remove(QStringLiteral("refs/heads/"));
+        const QString onto = firstLine(dir + QStringLiteral("/onto")).left(10);
+        operation = tr("a rebase of %1 onto %2 (in a rebase, \"ours\" / HEAD is the branch being rebased onto and \"theirs\" is the commit being replayed)")
+                        .arg(branch.isEmpty() ? tr("the branch") : branch, onto.isEmpty() ? tr("another branch") : onto);
+    } else if (QFileInfo::exists(git.filePath(QStringLiteral("MERGE_HEAD")))) {
+        const QString msg = firstLine(QStringLiteral("MERGE_MSG"));
+        operation = tr("a merge into %1%2").arg(ours, msg.isEmpty() ? QString() : QStringLiteral(" (\"%1\")").arg(msg));
+    } else if (QFileInfo::exists(git.filePath(QStringLiteral("CHERRY_PICK_HEAD")))) {
+        operation = tr("a cherry-pick of %1 onto %2").arg(firstLine(QStringLiteral("CHERRY_PICK_HEAD")).left(10), ours);
+    } else if (QFileInfo::exists(git.filePath(QStringLiteral("REVERT_HEAD")))) {
+        operation = tr("a revert of %1 on %2").arg(firstLine(QStringLiteral("REVERT_HEAD")).left(10), ours);
+    } else {
+        operation = tr("a git operation on %1 (a stash pop or an applied patch)").arg(ours);
+    }
+
+    QStringList blocks, files;
+    QList<QPair<QString, int>> spots;
+    int hunks = 0, skipped = 0;
+    for (const QString &path : paths) {
+        if (AiEnv::isSensitive(path) || !Platform::isUnder(path, m_projects->root())) {
+            ++skipped;
+            continue;
+        }
+        QString text;
+        if (Document *d = m_editors->documentForPath(path)) {
+            text = d->text();
+        } else {
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly) || f.size() > 2 * 1024 * 1024)
+                continue;
+            text = TextEncoding::decode(f.readAll()).text;
+        }
+        const QStringList lines = text.split(QLatin1Char('\n'));
+        const QString rel = ideRelative(path);
+        int inFile = 0, firstHunk = 0;
+        for (int i = 0; i < lines.size(); ++i) {
+            if (!lines.at(i).startsWith(QLatin1String("<<<<<<<")))
+                continue;
+            int end = i + 1;
+            while (end < lines.size() && !lines.at(end).startsWith(QLatin1String(">>>>>>>")))
+                ++end;
+            if (end >= lines.size())
+                break;
+            ++inFile;
+            if (firstHunk == 0)
+                firstHunk = i + 1;
+            if (hunks < kMaxHunks) {
+                QString block = tr("%1, lines %2-%3:").arg(rel).arg(i + 1).arg(end + 1) + QStringLiteral("\n");
+                const int width = int(QString::number(end + 1).size());
+                for (int k = i; k <= end; ++k) {
+                    if (k - i == kMaxHunkLines && end - k > 1) {
+                        block += tr("   … %n more lines", nullptr, end - k) + QLatin1Char('\n');
+                        k = end;
+                    }
+                    block += QStringLiteral("%1| %2\n").arg(k + 1, width).arg(lines.at(k));
+                }
+                blocks << block;
+            }
+            ++hunks;
+            i = end;
+        }
+        files << (inFile > 0 ? tr("%1 (%n conflict(s))", nullptr, inFile).arg(rel) : tr("%1 (no conflict markers: deleted on one side, or binary)").arg(rel));
+        spots.append({path, 0}); // the hunks are quoted with their line numbers; no excerpt on top
+    }
+    if (files.isEmpty())
+        return;
+    QString quote = tr("Conflicts from %1.").arg(operation) + QLatin1Char('\n') + tr("Files: %1").arg(files.join(QStringLiteral(", "))) + QStringLiteral("\n\n");
+    quote += blocks.join(QLatin1Char('\n'));
+    if (hunks > blocks.size())
+        quote += QLatin1Char('\n') + tr("… %n more conflict(s) not quoted: read the files.", nullptr, hunks - int(blocks.size()));
+    if (skipped > 0)
+        quote += QLatin1Char('\n') + tr("(%n conflicted file(s) left out: secret or outside the project)", nullptr, skipped);
+
+    const QString display = paths.size() == 1 ? tr("Resolve the merge conflict in %1.").arg(QFileInfo(paths.first()).fileName())
+                                              : tr("Resolve the merge conflicts in %n files.", nullptr, int(files.size()));
+    const QString intro = tr("Git stopped with conflicts during %1 (quoted above). Resolve each conflict in the files: "
+                             "work out what each side meant to do and keep both intents (combine them; pick one side only when they truly exclude each other, and say why), "
+                             "remove every conflict marker (<<<<<<<, |||||||, =======, >>>>>>>), and check that the result still builds or passes its checks. "
+                             "Do not run git commands that write (git_add, git_commit, merge / rebase --continue or --abort) unless the user asks: "
+                             "say when the files are ready, so the user can mark them resolved (Stage) in the Version Control panel and continue.")
+                              .arg(operation);
+    startFixChat(display, intro, quote, QStringLiteral("The merge conflicts:"), spots);
 }

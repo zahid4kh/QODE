@@ -24,6 +24,8 @@ AiHub::AiHub(QWidget *parent)
     connect(m_agent, &agent::AgentPanel::projectChanged, this, &AiHub::projectChanged);
     connect(m_agent, &agent::AgentPanel::openFileRequested, this, &AiHub::openFileRequested);
     connect(m_agent, &agent::AgentPanel::gitInitRequested, this, &AiHub::gitInitRequested);
+    connect(m_agent, &agent::AgentPanel::showRequested, this, &AiHub::qodeRequested);
+    connect(m_agent, &agent::AgentPanel::runFinished, this, &AiHub::qodeRunFinished);
 }
 
 claudecode::ClaudeCodePanel *AiHub::claudeCode()

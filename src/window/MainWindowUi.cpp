@@ -659,6 +659,15 @@ void MainWindow::createToolBar()
     tb->addAction(m_terminalAct);
     tb->addAction(m_aiAct);
     tb->addAction(m_claudeCodeAct);
+    m_qodeChip = new QToolButton(tb);
+    m_qodeChip->setObjectName(QStringLiteral("qodeChip"));
+    m_qodeChip->setText(tr("QODE finished"));
+    m_qodeChip->setCursor(Qt::PointingHandCursor);
+    m_qodeChipAct = tb->addWidget(m_qodeChip);
+    m_qodeChipAct->setVisible(false);
+    connect(m_qodeChip, &QToolButton::clicked, this, &MainWindow::showQodeChat);
+    styleQodeChip();
+    connect(&SettingsManager::instance(), &SettingsManager::themeChanged, this, &MainWindow::styleQodeChip);
     tb->addAction(m_editorPaneAct);
     tb->addAction(m_gameAct);
     tb->addSeparator();

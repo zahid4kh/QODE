@@ -837,6 +837,11 @@ private:
     AiHub *m_ai = nullptr;
     QAction *m_aiAct = nullptr;
     QAction *m_claudeCodeAct = nullptr; // the chat area's Claude Code page
+    // "QODE finished": shown in the top bar when a QODE chat run ends while the chat is hidden; opens the chat.
+    QToolButton *m_qodeChip = nullptr;
+    QAction *m_qodeChipAct = nullptr;
+    void styleQodeChip();
+    void showQodeChat();
     QAction *m_mcpAct = nullptr;        // the QODE chat's MCP servers dialog
     QAction *m_editorPaneAct = nullptr;
     QSplitter *m_workSplit;        // the agent (centre, the main view) | the editor column on its right

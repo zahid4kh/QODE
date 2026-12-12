@@ -55,6 +55,8 @@ signals:
     void projectChanged(); // the agent or Claude Code changed files on disk
     void pageChanged(AiHub::Page page);
     void claudeCodeRequested(); // a Claude Code notification was clicked
+    void qodeRequested();       // a QODE chat notification was clicked
+    void qodeRunFinished(const QString &summary); // AgentPanel::runFinished
 
 private:
     // The Claude Code page is created when first shown (it is not needed to start): until then the hub keeps what it

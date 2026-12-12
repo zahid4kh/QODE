@@ -1,5 +1,6 @@
 #include "AgentPanel.h"
 #include "filesystem/WatchGuard.h"
+#include "app/DesktopNotify.h"
 #include "platform/Platform.h"
 #include "platform/AppPaths.h"
 #include "history/LocalHistory.h"
@@ -46,6 +47,10 @@
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QKeyEvent>
+#include <QApplication>
+#include <QGuiApplication>
+#include <QTextDocument>
+#include <QWindow>
 #include <QEventLoop>
 #include <QFile>
 #include <QDebug>
@@ -506,6 +511,15 @@ AgentPanel::AgentPanel(QWidget *parent)
 
     // --- wiring -------------------------------------------------------------------------------------------------
     connect(m_newBtn, &QToolButton::clicked, this, &AgentPanel::startNewChat);
+    connect(&DesktopNotify::instance(), &DesktopNotify::activated, this, [this](const QString &key) {
+        if (key.startsWith(QStringLiteral("qode-chat-%1-").arg(quintptr(this), 0, 16)))
+            emit showRequested();
+    });
+    // Back in the window: the notice about a finished run said what is on screen now.
+    connect(qGuiApp, &QGuiApplication::focusWindowChanged, this, [this] {
+        if (window()->isActiveWindow())
+            DesktopNotify::instance().close(QStringLiteral("qode-chat-%1-finished").arg(quintptr(this), 0, 16));
+    });
     connect(m_send, &QToolButton::clicked, this, [this] {
         // While a run goes the button stops it, unless something is written: then it queues that.
         if (m_busy && m_input->toPlainText().trimmed().isEmpty() && !m_attach->hasImages())
@@ -564,6 +578,7 @@ AgentPanel::AgentPanel(QWidget *parent)
     AgentTools::Hooks hooks;
     hooks.readFile = [this](const QString &abs, QString *text) { return m_editors && AiWorkspace(m_editors, m_root).readFile(abs, text); };
     hooks.apply = [this](const QVector<AiEdits::Edit> &edits) {
+        waitForTypingPause(edits);
         return m_editors ? AiWorkspace(m_editors, m_root).apply(edits) : QVector<AiEdits::Outcome>();
     };
     hooks.projectFiles = [this] { return m_allFiles; };
@@ -1124,8 +1139,45 @@ void AgentPanel::saveSession()
     m_store.save(m_session);
 }
 
+// Leaving a chat while its run goes (New Chat, another chat from the history, Delete): ask first, then stop the run and
+// keep what it did so far in the chat it belongs to. False = the user stays. Runs keep going only in the shown chat.
+bool AgentPanel::leaveRunningChat()
+{
+    if (!m_run)
+        return true;
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Question);
+    box.setWindowTitle(tr("QODE is still working"));
+    box.setText(tr("QODE is still working in this chat."));
+    box.setInformativeText(tr("Stop it and switch? What it did so far stays in this chat, and its changes can be undone there."));
+    QPushButton *go = box.addButton(tr("Stop and Switch"), QMessageBox::AcceptRole);
+    box.addButton(tr("Keep Working"), QMessageBox::RejectRole);
+    box.setDefaultButton(go);
+    box.exec();
+    if (box.clickedButton() != go || !m_run)
+        return !m_run; // the run may have ended while the box was open
+    if (!m_live.blocks.isEmpty()) {
+        Message partial = m_live;
+        for (Block &b : partial.blocks)
+            b.done = true;
+        partial.time = QDateTime::currentDateTime();
+        partial.ms = m_runClock.elapsed();
+        m_session.messages.append(partial);
+    }
+    Message note;
+    note.role = QStringLiteral("error");
+    note.text = tr("Stopped (switched to another chat).");
+    note.time = QDateTime::currentDateTime();
+    m_session.messages.append(note);
+    abandonRun(); // cancels; the turn is saved above, with the journal, by the caller's saveSession()
+    saveJournal();
+    return true;
+}
+
 void AgentPanel::startNewChat()
 {
+    if (!leaveRunningChat())
+        return;
     abandonRun();
     m_queue.clear();
     m_queueHeld = m_sendNow = false;
@@ -1147,7 +1199,7 @@ void AgentPanel::startNewChat()
 void AgentPanel::loadSession(const QString &id)
 {
     Session s;
-    if (!m_store.load(id, &s))
+    if (!m_store.load(id, &s) || !leaveRunningChat())
         return;
     abandonRun();
     m_queue.clear();
@@ -1169,6 +1221,8 @@ void AgentPanel::loadSession(const QString &id)
 
 void AgentPanel::deleteCurrentChat()
 {
+    if (!leaveRunningChat())
+        return;
     abandonRun();
     m_store.remove(m_session.id);
     const auto sessions = m_store.list();
@@ -2367,6 +2421,8 @@ void AgentPanel::finishRun(const QString &error)
     rebuild();
     m_input->setFocus();
     const bool go = error.isEmpty() || m_sendNow; // after Stop or an error the queue waits
+    if (error != QLatin1String("Stopped.") && !(go && !m_queue.isEmpty())) // queued messages: once, after the last
+        notifyRunEnd(error);
     m_sendNow = false;
     if (m_queue.isEmpty())
         return;
@@ -2374,6 +2430,39 @@ void AgentPanel::finishRun(const QString &error)
     updateQueue();
     if (go)
         QTimer::singleShot(0, this, &AgentPanel::sendNext);
+}
+
+// A run ended by itself: a desktop notice when QODE's window is not in front or the chat is hidden, and runFinished
+// for the window's chip.
+void AgentPanel::notifyRunEnd(const QString &error)
+{
+    QString summary;
+    if (!error.isEmpty()) {
+        summary = tr("Stopped: %1").arg(error.section(QLatin1Char('\n'), 0, 0).left(120));
+    } else {
+        const Message *last = nullptr;
+        for (int i = m_session.messages.size() - 1; i >= 0 && !last; --i)
+            if (m_session.messages.at(i).role == QLatin1String("assistant"))
+                last = &m_session.messages.at(i);
+        QSet<QString> files;
+        if (last && last->turn >= 0)
+            for (const Journal::Entry &e : m_journal.entries(last->turn))
+                files.insert(e.path);
+        QStringList parts;
+        if (!files.isEmpty())
+            parts << tr("%n file(s) changed", nullptr, int(files.size()));
+        QString answer = last ? last->answer().simplified() : QString();
+        if (answer.size() > 100)
+            answer = answer.left(100) + QStringLiteral("…");
+        parts << (answer.isEmpty() ? m_session.title : answer);
+        summary = parts.join(QStringLiteral(" · "));
+    }
+    emit runFinished(summary);
+    if (window()->isActiveWindow() && isVisible())
+        return;
+    QApplication::alert(window());
+    DesktopNotify::instance().notify(error.isEmpty() ? tr("QODE finished") : tr("QODE stopped"), summary,
+                                     QStringLiteral("qode-chat-%1-finished").arg(quintptr(this), 0, 16));
 }
 
 void AgentPanel::setBusy(bool busy)
@@ -2389,6 +2478,14 @@ void AgentPanel::setBusy(bool busy)
         m_clockTimer->start();
     else
         m_clockTimer->stop();
+    if (busy != m_keyWatch) { // only while a run goes: every event of the application passes the filter
+        m_keyWatch = busy;
+        if (busy)
+            qApp->installEventFilter(this);
+        else
+            qApp->removeEventFilter(this);
+        m_lastKeyDoc = nullptr;
+    }
     m_modelBtn->setEnabled(!busy);
     m_send->setToolTip(busy ? tr("Stop (with a message written: queue it for after this run)") : tr("Send (Ctrl+Enter)"));
     applyTheme();
@@ -2767,6 +2864,35 @@ QWidget *AgentPanel::turnFooter(const Message &m, AgentTurnView *review, bool la
     return row;
 }
 
+// The typing guard: an edit to a document the user typed in during the last two seconds waits until they pause (at
+// most ten seconds), so QODE's change does not land in the middle of their line. The journal's "changed since" check
+// keeps a later undo safe either way.
+void AgentPanel::waitForTypingPause(const QVector<AiEdits::Edit> &edits)
+{
+    if (!m_editors || !m_lastKeyDoc || !m_lastKey.isValid())
+        return;
+    QString typedIn;
+    for (const AiEdits::Edit &e : edits)
+        if (Document *d = m_editors->documentForPath(m_root + QLatin1Char('/') + e.path); d && d->textDocument() == m_lastKeyDoc) {
+            typedIn = e.path;
+            break;
+        }
+    if (typedIn.isEmpty() || m_lastKey.elapsed() >= 2000)
+        return;
+    const QString status = m_status;
+    m_status = tr("Waiting for you to pause typing in %1").arg(QFileInfo(typedIn).fileName());
+    updateContext();
+    QElapsedTimer waited;
+    waited.start();
+    while (m_lastKeyDoc && m_lastKey.elapsed() < 2000 && waited.elapsed() < 10000 && !m_tools.cancelled()) {
+        QEventLoop loop;
+        QTimer::singleShot(200, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
+    m_status = status;
+    updateContext();
+}
+
 ToolResult AgentPanel::runExplore(const QString &question, const QStringList &paths)
 {
     if (m_explore || !m_run) {
@@ -2977,6 +3103,11 @@ void AgentPanel::resizeEvent(QResizeEvent *event)
 
 bool AgentPanel::eventFilter(QObject *watched, QEvent *event)
 {
+    if (m_keyWatch && event->type() == QEvent::KeyPress)
+        if (auto *editor = qobject_cast<CodeEditor *>(watched)) {
+            m_lastKeyDoc = editor->document();
+            m_lastKey.restart();
+        }
     if (watched == m_input && event->type() == QEvent::KeyPress && m_editIndex >= 0 && !m_popup->isVisible()
         && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
         cancelEdit();

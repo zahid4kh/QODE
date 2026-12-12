@@ -22,6 +22,7 @@ class ClaudeClient;
 class GeminiClient;
 class LspManager;
 class QTimer;
+class QTextDocument;
 class AiMentionPopup;
 class EditorManager;
 class QFrame;
@@ -83,6 +84,9 @@ public:
 
 signals:
     void openFileRequested(const QString &absolute, int line = 0);
+    // A run ended by itself (not Stop) with nothing queued after it: `summary` says what it did.
+    void runFinished(const QString &summary);
+    void showRequested(); // its desktop notification was clicked
     void gitInitRequested();
     void projectChanged(); // the agent (or an undo) changed files: refresh git status and the file index
 
@@ -93,6 +97,7 @@ protected:
 private:
     // sessions
     void startNewChat();
+    bool leaveRunningChat(); // asks before a running chat is left; false = stay
     void loadSession(const QString &id);
     void deleteCurrentChat();
     void saveSession();
@@ -258,6 +263,13 @@ private:
     QToolButton *m_modeBtn = nullptr;     // Act / Plan / Ask
     QPointer<AgentRun> m_explore;         // an explore sub-task while it runs
     AgentRun::Usage m_subUsage;           // what this turn's explore sub-tasks used (added to the run's own usage)
+    // Typing guard: while a run goes, the last key pressed in a code editor (when, in which document). An edit to that
+    // document waits until the user pauses (waitForTypingPause).
+    QElapsedTimer m_lastKey;
+    QPointer<QTextDocument> m_lastKeyDoc;
+    bool m_keyWatch = false;
+    void waitForTypingPause(const QVector<AiEdits::Edit> &edits);
+    void notifyRunEnd(const QString &error);
     QMenu *m_modelMenu;
     QLabel *m_modelIcon, *m_modelArrow, *m_modelText;
     QLineEdit *m_customModel = nullptr;

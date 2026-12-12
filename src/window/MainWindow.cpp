@@ -51,6 +51,7 @@
 #include "search/ProjectSearch.h"
 #include "search/SearchPanel.h"
 #include "settings/SettingsManager.h"
+#include "settings/Theme.h"
 #include "spring/SpringBar.h"
 #include "spring/SpringLogView.h"
 #include "spring/SpringPanel.h"
@@ -260,6 +261,13 @@ MainWindow::MainWindow(QWidget *parent)
         m_projectFiles->ensureFresh();
     });
     connect(m_ai, &AiHub::gitInitRequested, this, [this] { m_gitInitAct->trigger(); });
+    connect(m_ai, &AiHub::qodeRequested, this, &MainWindow::showQodeChat);
+    connect(m_ai, &AiHub::qodeRunFinished, this, [this](const QString &summary) {
+        if (m_agentIsland->isVisible() && m_ai->page() == AiHub::Page::Qode)
+            return;
+        m_qodeChip->setToolTip(summary + QStringLiteral("\n") + tr("Click to open the QODE chat"));
+        m_qodeChipAct->setVisible(true);
+    });
     connect(m_ai, &AiHub::claudeCodeRequested, this, [this] {
         if (isMinimized())
             showNormal();
@@ -1172,9 +1180,29 @@ void MainWindow::showMcpServers()
 }
 
 // Hiding the agent leaves the classic editor layout; at least one of agent and editor column is always shown.
+void MainWindow::showQodeChat()
+{
+    if (isMinimized())
+        showNormal();
+    m_ai->setPage(AiHub::Page::Qode);
+    setAgentVisible(true);
+    raise();
+    activateWindow();
+}
+
+void MainWindow::styleQodeChip()
+{
+    const Theme t = Theme::byName(SettingsManager::instance().theme());
+    m_qodeChip->setStyleSheet(QStringLiteral("QToolButton#qodeChip { color: %1; border: 1px solid %1; border-radius: 9px; padding: 1px 8px; margin: 0px 4px; }"
+                                             "QToolButton#qodeChip:hover { background: %2; }")
+                                  .arg(t.accent.name(), t.panel.name()));
+}
+
 void MainWindow::setAgentVisible(bool show)
 {
     m_aiAct->setChecked(show && m_ai->page() == AiHub::Page::Qode);
+    if (show && m_ai->page() == AiHub::Page::Qode && m_qodeChipAct)
+        m_qodeChipAct->setVisible(false);
     m_claudeCodeAct->setChecked(show && m_ai->page() == AiHub::Page::ClaudeCode);
     if (show == m_agentIsland->isVisible()) {
         if (show)

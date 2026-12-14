@@ -599,6 +599,7 @@ void MainWindow::createMenus()
     run->addAction(m_runConfigAct);
     run->addSeparator();
     run->addAction(m_debugAct);
+    run->addAction(m_debugProgramAct);
     run->addAction(m_resumeAct);
     run->addAction(m_pauseAct);
     run->addAction(m_stepOverAct);

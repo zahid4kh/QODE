@@ -1,9 +1,10 @@
-// MainWindow's side of the chat's debugger tools (group "jvm_debug"): breakpoints, starting a debug run the way Debug
-// (Shift+F9) does, the stop's frames and variables, stepping and evaluating, all through the same DebugSession as the
-// debug panel. Calls return at once; AgentTools waits for a stop by polling debug_state.
+// MainWindow's side of the chat's debugger tools (group "debug"; JDWP for the JVM, a debug adapter for native code):
+// breakpoints, starting a debug run the way Debug (Shift+F9) does, the stop's frames and variables, stepping and
+// evaluating, all through the same DebugSession as the debug panel. Calls return at once; AgentTools waits for a stop by polling debug_state.
 #include "MainWindow.h"
 #include "platform/Platform.h"
 
+#include "debug/DebugAdapters.h"
 #include "debug/DebugSession.h"
 #include "editor/Document.h"
 #include "editor/EditorManager.h"
@@ -15,6 +16,7 @@
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QProcess>
 #include <QTimer>
 
 namespace {
@@ -35,7 +37,8 @@ QString stateName(DebugSession::State s)
 
 bool debuggable(const QString &path)
 {
-    return path.endsWith(QLatin1String(".java")) || path.endsWith(QLatin1String(".kt")) || path.endsWith(QLatin1String(".kts"));
+    const QString language = DebugAdapters::languageOf(path);
+    return language == QLatin1String("jvm") || language == QLatin1String("native");
 }
 
 QJsonObject variableJson(const DebugVariable &v)
@@ -69,7 +72,7 @@ QJsonObject MainWindow::ideBreakpoints(const QString &action, const QString &pat
 {
     if (action == QLatin1String("add") || action == QLatin1String("remove")) {
         if (!debuggable(path))
-            return error(QStringLiteral("breakpoints work in .java, .kt and .kts files"));
+            return error(QStringLiteral("breakpoints work in Java, Kotlin, C, C++ and Rust files"));
         if (line < 1)
             return error(QStringLiteral("pass line (1-based)"));
         QList<int> lines = m_breakpoints.value(path);
@@ -96,7 +99,7 @@ QJsonObject MainWindow::ideBreakpoints(const QString &action, const QString &pat
     return QJsonObject{{"breakpoints", list}, {"summary", count == 1 ? QStringLiteral("1 breakpoint") : QStringLiteral("%1 breakpoints").arg(count)}};
 }
 
-QJsonObject MainWindow::ideDebugStart(const QString &path)
+QJsonObject MainWindow::ideDebugStart(const QString &path, const QString &program, const QString &args)
 {
     if (m_debug->isActive()) { // a new run replaces the old one, without the question Debug asks
         m_debug->stop(true, tr("replaced by a new debug run"));
@@ -116,16 +119,36 @@ QJsonObject MainWindow::ideDebugStart(const QString &path)
     }
     m_debugEndReason.clear();
     const int stops = m_debugStops;
+    const QString file = path.isEmpty() ? currentFilePath() : path;
+    const QString language = DebugAdapters::languageOf(file);
+    if (!program.isEmpty() || language == QLatin1String("native") || (language != QLatin1String("jvm") && nativeDebugContext(file))) {
+        NativeDebugRequest req;
+        req.interactive = false;
+        req.program = program;
+        req.args = QProcess::splitCommand(args);
+        debugNative(file, req);
+        if (!req.error.isEmpty())
+            return error(req.error);
+        if (!m_debug->isActive() && !m_debugBuild)
+            return error(m_debugEndReason.isEmpty() ? QStringLiteral("the program did not start") : m_debugEndReason);
+        return QJsonObject{{"stops", stops}, {"summary", m_debugBuild ? QStringLiteral("building with cargo") : QStringLiteral("starting")}};
+    }
     startDebug();
     if (!m_debug->isActive())
-        return error(QStringLiteral("nothing to debug there: pass a Kotlin / Java file with a main function, a Kotlin script, or leave path out in a Gradle / Maven project"));
+        return error(QStringLiteral("nothing to debug there: pass a Kotlin / Java file with a main function, a Kotlin script, a C / C++ / Rust "
+                                    "file with program, or leave path out in a Gradle / Maven / Cargo project"));
     return QJsonObject{{"stops", stops}, {"summary", QStringLiteral("starting")}};
 }
 
 QJsonObject MainWindow::ideDebugState(int frame, quint64 expand, bool brief)
 {
     const DebugSession::State state = m_debug->state();
+    if (state == DebugSession::State::Idle && m_debugBuild)
+        return QJsonObject{{"state", "building"}, {"stops", m_debugStops}, {"summary", QStringLiteral("building with cargo")}};
     QJsonObject out{{"state", stateName(state)}, {"stops", m_debugStops}};
+    // A program a debug adapter started prints here, not in the terminal.
+    if (!brief && m_debugLanguage != QLatin1String("jvm") && !m_debugOutput.isEmpty())
+        out.insert("output", m_debugOutput.right(3000));
     if (state == DebugSession::State::Idle) {
         if (!m_debugEndReason.isEmpty())
             out.insert("ended", m_debugEndReason);
@@ -144,8 +167,8 @@ QJsonObject MainWindow::ideDebugState(int frame, quint64 expand, bool brief)
     QJsonArray frames;
     for (int i = 0; i < stop.frames.size() && i < 15; ++i) {
         const DebugFrame &f = stop.frames.at(i);
-        const QString file = resolveSource(f.pkgPath, f.sourceName);
-        QJsonObject o{{"index", i}, {"method", QStringLiteral("%1.%2").arg(f.className.section(QLatin1Char('.'), -1), f.method)}};
+        const QString file = !f.path.isEmpty() ? f.path : m_debugLanguage == QLatin1String("jvm") ? resolveSource(f.pkgPath, f.sourceName) : QString();
+        QJsonObject o{{"index", i}, {"method", f.className.isEmpty() ? f.method : QStringLiteral("%1.%2").arg(f.className.section(QLatin1Char('.'), -1), f.method)}};
         o.insert("at", file.isEmpty() ? QStringLiteral("%1:%2 (not a project file)").arg(f.sourceName.isEmpty() ? f.className : f.sourceName).arg(f.line)
                                       : QStringLiteral("%1:%2").arg(ideRelative(file)).arg(f.line));
         frames.append(o);
@@ -153,7 +176,18 @@ QJsonObject MainWindow::ideDebugState(int frame, quint64 expand, bool brief)
     if (stop.frames.size() > 15)
         out.insert("more_frames", int(stop.frames.size()) - 15);
     out.insert("frames", frames);
-    if (frame < 0 || frame >= stop.frames.size())
+    if (frame < 0) { // not given: the first frame in a project file (a Rust panic stops in std, a JVM exception may be thrown in a library)
+        frame = 0;
+        for (int i = 0; i < stop.frames.size(); ++i) {
+            const DebugFrame &f = stop.frames.at(i);
+            const QString file = !f.path.isEmpty() ? f.path : m_debugLanguage == QLatin1String("jvm") ? resolveSource(f.pkgPath, f.sourceName) : QString();
+            if (!file.isEmpty()) {
+                frame = i;
+                break;
+            }
+        }
+    }
+    if (frame >= stop.frames.size())
         frame = 0;
 
     // The variables of the frame (or the fields of one object), as the debug panel gets them.
@@ -181,7 +215,7 @@ QJsonObject MainWindow::ideDebugState(int frame, quint64 expand, bool brief)
         out.insert("frame", frame);
     if (!stop.frames.isEmpty()) {
         const DebugFrame &f = stop.frames.at(frame);
-        const QString file = resolveSource(f.pkgPath, f.sourceName);
+        const QString file = !f.path.isEmpty() ? f.path : m_debugLanguage == QLatin1String("jvm") ? resolveSource(f.pkgPath, f.sourceName) : QString();
         out.insert("summary", QStringLiteral("paused (%1) at %2:%3").arg(stop.reason, file.isEmpty() ? f.sourceName : QFileInfo(file).fileName()).arg(f.line));
     }
     return out;

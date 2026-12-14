@@ -246,7 +246,7 @@ void AgentTools::setGroups(const QStringList &groups)
 
 const QStringList &AgentTools::allGroups()
 {
-    static const QStringList groups{"preview", "servers", "http", "jvm_debug", "android"};
+    static const QStringList groups{"preview", "servers", "http", "debug", "android"};
     return groups;
 }
 
@@ -258,7 +258,7 @@ QString skillGroup(const QString &name)
     if (name == QLatin1String("android"))
         return QStringLiteral("android");
     if (name == QLatin1String("debug"))
-        return QStringLiteral("jvm_debug");
+        return QStringLiteral("debug");
     if (name == QLatin1String("dev-server"))
         return QStringLiteral("servers");
     if (name == QLatin1String("check-ui") || name == QLatin1String("expo-web") || name == QLatin1String("web-app"))

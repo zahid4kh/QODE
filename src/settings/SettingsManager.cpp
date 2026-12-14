@@ -357,6 +357,20 @@ void SettingsManager::setAndroidVariant(const QString &variant)
     saveProject();
 }
 
+QJsonObject SettingsManager::debugProgram() const
+{
+    return m_data.value(QStringLiteral("debugProgram")).toObject();
+}
+
+void SettingsManager::setDebugProgram(const QJsonObject &program)
+{
+    if (program.isEmpty())
+        m_data.remove(QStringLiteral("debugProgram"));
+    else
+        m_data.insert(QStringLiteral("debugProgram"), program);
+    saveProject();
+}
+
 QJsonObject SettingsManager::androidSigning() const
 {
     return m_data.value(QStringLiteral("androidSigning")).toObject();

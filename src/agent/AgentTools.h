@@ -112,7 +112,7 @@ public:
     const Hooks &hooks() const { return m_hooks; }
     // Set before each run (the declarations stay the same within it).
     void setExtraTools(const QVector<ExtraTool> &tools) { m_extra = tools; }
-    // Tool groups beyond the core ones that every project gets ("preview", "servers", "http", "jvm_debug", "android"): only the
+    // Tool groups beyond the core ones that every project gets ("preview", "servers", "http", "debug", "android"): only the
     // groups set here are declared and callable. Set before each run; a chat's groups only grow (see AgentPanel).
     void setGroups(const QStringList &groups);
     // Plan / Ask mode (and, later, read-only sub-tasks): every tool is still declared, so the cached prefix stays the same,

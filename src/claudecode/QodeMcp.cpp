@@ -34,7 +34,7 @@ const QStringList &QodeMcp::exposed()
         // group "preview"
         "preview_status", "preview_screenshot", "preview_snapshot", "preview_console", "preview_network", "preview_check_routes", "preview_set_viewport", "preview_navigate", "preview_click",
         "preview_type", "preview_eval",
-        // group "jvm_debug"
+        // group "debug"
         "debug_breakpoints", "debug_start", "debug_state", "debug_step", "debug_evaluate", "debug_stop",
         // group "android"
         "android_status", "android_run", "android_check", "logcat", "android_screenshot", "android_resources"};
@@ -247,13 +247,14 @@ QString QodeMcp::instructions() const
             "preview_check_routes loads every page of the app and answers with one table (status, error overlay, hydration, "
             "console errors, failed requests): run it after a refactor or a change to shared code before saying it works; "
             "dynamic routes need params / paths with real values.");
-    if (m_groups.contains(QLatin1String("jvm_debug")))
+    if (m_groups.contains(QLatin1String("debug")))
         text += QStringLiteral(
-            "\n- QODE has a debugger for Java and Kotlin. To find out why code misbehaves at run time, debug it instead of adding "
-            "print statements: debug_breakpoints add at the lines to look at (the user sees them in the editor), debug_start (a "
-            "file with a main function, a Kotlin script, or the Gradle / Maven project; it builds, runs in QODE's terminal and "
-            "answers at the first stop with the frames and variables), then debug_state, debug_step and debug_evaluate. "
-            "debug_stop when done and remove the breakpoints you added. terminal_output shows what the program printed.");
+            "\n- QODE has a debugger for Java and Kotlin, and for C, C++ and Rust (GDB or lldb-dap). To find out why code "
+            "misbehaves at run time, debug it instead of adding print statements: debug_breakpoints add at the lines to look at "
+            "(the user sees them in the editor), debug_start (a file with a main function, a Kotlin script, the Gradle / Maven / "
+            "Cargo project, or with program a C / C++ executable you built with -g; it answers at the first stop with the frames "
+            "and variables), then debug_state, debug_step and debug_evaluate. debug_stop when done and remove the breakpoints "
+            "you added. A JVM program prints in the terminal (terminal_output), a native one in debug_state's output field.");
     if (m_groups.contains(QLatin1String("android")))
         text += QStringLiteral(
             "\n- Android app: QODE builds, installs and runs it. After editing, call android_check (compiles it as the build does; "

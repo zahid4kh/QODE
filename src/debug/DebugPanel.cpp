@@ -19,8 +19,11 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSplitter>
+#include <QTextCursor>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -115,7 +118,7 @@ DebugPanel::DebugPanel(DebugSession *session, QWidget *parent)
     vl->setContentsMargins(0, 0, 0, 0);
     vl->setSpacing(0);
     m_eval = new QLineEdit(varsBox);
-    m_eval->setPlaceholderText(tr("Evaluate: name, a.b, list[0], user.getName()"));
+    m_eval->setPlaceholderText(tr("Evaluate in the selected frame: name, a.b, list[0] …"));
     m_eval->setClearButtonEnabled(true);
     connect(m_eval, &QLineEdit::returnPressed, this, &DebugPanel::evaluate);
     m_vars = new QTreeWidget(varsBox);
@@ -179,13 +182,29 @@ DebugPanel::DebugPanel(DebugSession *session, QWidget *parent)
     bpl->addWidget(m_breakpoints, 1);
     bpl->addLayout(uncaughtRow);
 
+    // Program output (debug adapters)
+    m_outputBox = new QWidget(this);
+    auto *ol = new QVBoxLayout(m_outputBox);
+    ol->setContentsMargins(0, 0, 0, 0);
+    ol->setSpacing(0);
+    m_output = new QPlainTextEdit(m_outputBox);
+    m_output->setReadOnly(true);
+    m_output->setMaximumBlockCount(2000);
+    m_output->setLineWrapMode(QPlainTextEdit::NoWrap);
+    m_output->setFont(SettingsManager::instance().editorFont());
+    ol->addWidget(sectionTitle(tr("OUTPUT"), m_outputBox));
+    ol->addWidget(m_output, 1);
+    m_outputBox->hide();
+
     auto *split = new QSplitter(Qt::Vertical, this);
     split->addWidget(framesBox);
     split->addWidget(varsBox);
     split->addWidget(bpBox);
+    split->addWidget(m_outputBox);
     split->setStretchFactor(0, 2);
     split->setStretchFactor(1, 4);
     split->setStretchFactor(2, 1);
+    split->setStretchFactor(3, 2);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -214,6 +233,20 @@ DebugPanel::DebugPanel(DebugSession *session, QWidget *parent)
         it->setIcon(0, Icons::tinted(QStringLiteral(":/new-icons/search.svg"), t.accent));
         m_vars->insertTopLevelItem(0, it);
         m_vars->setCurrentItem(it);
+    });
+    connect(session, &DebugSession::output, this, [this](const QString &category, const QString &text) {
+        m_outputBox->show();
+        QTextCursor c(m_output->document());
+        c.movePosition(QTextCursor::End);
+        if (category == QLatin1String("stderr") || category == QLatin1String("console")) { // console: the debugger's own messages
+            const Theme t = Theme::byName(SettingsManager::instance().theme());
+            QTextCharFormat f;
+            f.setForeground(category == QLatin1String("stderr") ? t.danger : t.textMuted);
+            c.insertText(text, f);
+        } else {
+            c.insertText(text, QTextCharFormat());
+        }
+        m_output->verticalScrollBar()->setValue(m_output->verticalScrollBar()->maximum());
     });
     connect(session, &DebugSession::finished, this, [this](const QString &reason) {
         m_status->setText(reason);
@@ -277,9 +310,21 @@ void DebugPanel::setBreakpoints(const QHash<QString, QList<int>> &all)
             it->setIcon(dotIcon);
         }
     if (m_breakpoints->count() == 0) {
-        auto *hint = new QListWidgetItem(tr("Click a line number in a .kt / .java / .kts file to add one (Ctrl+F8)."), m_breakpoints);
+        auto *hint = new QListWidgetItem(tr("Click a line number in a source file to add one (Ctrl+F8)."), m_breakpoints);
         hint->setFlags(Qt::NoItemFlags);
     }
+}
+
+void DebugPanel::setExceptionOptionVisible(bool visible)
+{
+    m_uncaught->setVisible(visible);
+}
+
+void DebugPanel::setStatus(const QString &text)
+{
+    const Theme t = Theme::byName(SettingsManager::instance().theme());
+    m_status->setStyleSheet(QStringLiteral("color: %1;").arg(t.textMuted.name()));
+    m_status->setText(text);
 }
 
 void DebugPanel::onStateChanged()
@@ -295,7 +340,10 @@ void DebugPanel::onStateChanged()
             return; // keep the reason the last session ended with
         break;
     case DebugSession::State::Connecting:
-        text = tr("Waiting for %1 to start (it builds first)…").arg(m_target.isEmpty() ? tr("the program") : m_target);
+        m_output->clear();
+        m_outputBox->hide();
+        text = m_session->isDap() ? tr("Starting %1…").arg(m_target.isEmpty() ? tr("the program") : m_target)
+                                  : tr("Waiting for %1 to start (it builds first)…").arg(m_target.isEmpty() ? tr("the program") : m_target);
         break;
     case DebugSession::State::Running:
         text = tr("● Running %1").arg(m_target);
@@ -355,8 +403,11 @@ void DebugPanel::onStopped(const DebugStop &stop)
         }
     }
     m_frames->blockSignals(false);
-    // The first frame in the project's own code (library frames above it are where it was paused, not what to show).
-    const int pick = stop.reason == QLatin1String("pause") || stop.reason == QLatin1String("thread") ? qMax(0, first) : 0;
+    // The first frame in the project's own code (library frames above it are where it was paused or the exception was
+    // thrown, not what to show: a Rust panic stops in std's rust_panic).
+    const int pick = stop.reason == QLatin1String("pause") || stop.reason == QLatin1String("thread") || stop.reason == QLatin1String("exception")
+                         ? qMax(0, first)
+                         : 0;
     if (m_frames->count() > 0)
         m_frames->setCurrentRow(pick);
     else

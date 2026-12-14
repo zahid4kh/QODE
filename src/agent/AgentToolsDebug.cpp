@@ -1,5 +1,5 @@
-// The "jvm_debug" tool group: the JDWP debugger as the model's tool - breakpoints, a debug run started like Debug
-// (Shift+F9), the stop's frames and variables, stepping and evaluating. Window side: MainWindowIdeDebug.cpp. A start or
+// The "debug" tool group: the debugger (JDWP for Java / Kotlin, a debug adapter for C / C++ / Rust) as the model's
+// tool - breakpoints, a debug run started like Debug (Shift+F9), the stop's frames and variables, stepping and evaluating. Window side: MainWindowIdeDebug.cpp. A start or
 // a step waits here, polling the session, until the program stops again or ends.
 #include "AgentToolHelpers.h"
 
@@ -25,11 +25,12 @@ ToolResult AgentTools::debugWait(int stopsBefore, int seconds, const QString &wh
     if (!settled) {
         full.insert("note", m_cancelled ? QStringLiteral("stopped waiting (the user pressed Stop); the program keeps going")
                                         : QStringLiteral("%1 did not stop within %2 s: it may be building, waiting for input, in a long loop or never reaching a "
-                                                         "breakpoint. terminal_output shows its output; debug_step continue / debug_stop, or check again "
-                                                         "with debug_state.").arg(what).arg(seconds));
+                                                         "breakpoint. Its output: terminal_output (Java / Kotlin) or the output field (native); "
+                                                         "debug_step continue / debug_stop, or check again with debug_state.").arg(what).arg(seconds));
         summary = m_cancelled ? QStringLiteral("stopped waiting") : QStringLiteral("still %1").arg(full.value("state").toString());
     } else if (full.value("state").toString() == QLatin1String("not running")) {
-        full.insert("note", QStringLiteral("the program ended without stopping again; terminal_output shows what it printed"));
+        full.insert("note", full.contains("output") ? QStringLiteral("the program ended without stopping again; output is what it printed")
+                                                    : QStringLiteral("the program ended without stopping again; terminal_output shows what it printed"));
     }
     return success(full, summary);
 }
@@ -85,20 +86,21 @@ ToolResult AgentTools::debugTool(const QString &action, const QJsonObject &a)
 
 void AgentTools::registerDebugTools()
 {
-    m_groupText.insert(QStringLiteral("jvm_debug"),
-                       QStringLiteral("Debugger (Java / Kotlin)\n"
+    m_groupText.insert(QStringLiteral("debug"),
+                       QStringLiteral("Debugger (Java / Kotlin; C / C++ / Rust)\n"
                                       "- To find out why code misbehaves at run time, debug it instead of adding print statements: debug_breakpoints "
-                                      "add at the lines to look at, debug_start (a file with a main function, a Kotlin script, or the Gradle / Maven "
-                                      "project), then read the stop's variables, debug_step and debug_evaluate expressions. debug_stop when done; "
-                                      "remove the breakpoints you added. The program runs in the terminal: terminal_output shows what it printed."));
+                                      "add at the lines to look at, debug_start (a file with a main function, a Kotlin script, the Gradle / Maven / "
+                                      "Cargo project, or a native program built with -g), then read the stop's variables, debug_step and "
+                                      "debug_evaluate expressions. debug_stop when done; remove the breakpoints you added. A JVM program runs in the "
+                                      "terminal (terminal_output); a native program's output comes in debug_state's output field."));
     auto add2 = [this](Spec s) {
-        s.group = QStringLiteral("jvm_debug");
+        s.group = QStringLiteral("debug");
         add(std::move(s));
     };
     add2({"debug_breakpoints", "Add, remove or clear breakpoints (the user sees them in the editor) and list them all. Lines are 1-based and "
                                "must hold code.",
           withEnum(makeSchema({{"action", "string", "add, remove, clear (path's or all) or list."},
-                               {"path", "string", "A .java / .kt / .kts file.", false},
+                               {"path", "string", "A .java / .kt / .kts / C / C++ / .rs file.", false},
                                {"line", "integer", "For add / remove.", false}}),
                    "action", kBreakpointActions),
           Risk::Edit, [this](const QJsonObject &a) { return debugTool(QStringLiteral("debug_breakpoints"), a); },
@@ -109,18 +111,26 @@ void AgentTools::registerDebugTools()
               return action == QLatin1String("clear") ? QStringLiteral("Clear breakpoints") : QStringLiteral("List breakpoints");
           }, {}});
     add2({"debug_start", "Build and run a program under the debugger, like Debug (Shift+F9): the main function in path (the one nearest the top), "
-                         "a Kotlin script, or without path the Gradle / Maven project's run configuration. Waits until it stops at a "
-                         "breakpoint (answering with frames and variables) or ends. Replaces a running debug session. The user approves it.",
+                         "a Kotlin script, or without path the Gradle / Maven project's run configuration. C / C++: pass program, the "
+                         "executable built with -g (build it first; the project remembers it); Rust: cargo builds the binary. Waits until it "
+                         "stops at a breakpoint (answering with frames and variables) or ends. Replaces a running debug session. The user "
+                         "approves it.",
           makeSchema({{"path", "string", "File with a main function, or a .kts script. Omit for the project.", false},
+                      {"program", "string", "Native code: the executable to debug (relative to the project).", false},
+                      {"args", "string", "Native code: the program's arguments, as on a command line.", false},
                       {"wait_seconds", "integer", "How long to wait for the first stop (builds count). Default 120, max 600.", false}}),
           Risk::Dangerous, [this](const QJsonObject &a) { return debugTool(QStringLiteral("debug_start"), a); },
-          [](const QJsonObject &a) { return str(a, "path").isEmpty() ? QStringLiteral("Debug the project") : QStringLiteral("Debug %1").arg(str(a, "path")); },
           [](const QJsonObject &a) {
-              return QStringLiteral("Build and run %1 under the debugger (in the terminal).").arg(str(a, "path").isEmpty() ? QStringLiteral("the project") : str(a, "path"));
+              const QString what = !str(a, "program").isEmpty() ? str(a, "program") : str(a, "path");
+              return what.isEmpty() ? QStringLiteral("Debug the project") : QStringLiteral("Debug %1").arg(what);
+          },
+          [](const QJsonObject &a) {
+              const QString what = !str(a, "program").isEmpty() ? str(a, "program") : str(a, "path");
+              return QStringLiteral("Build and run %1 under the debugger.").arg(what.isEmpty() ? QStringLiteral("the project") : what);
           }});
     add2({"debug_state", "Where the paused program is: reason (breakpoint, step, exception), the stack (top 15 frames with file:line) and the "
                          "variables of a frame (values; object_id marks objects whose fields can be listed).",
-          makeSchema({{"frame", "integer", "Frame index from the stack. Default 0 (the top).", false},
+          makeSchema({{"frame", "integer", "Frame index from the stack. Default: the first frame in a project file.", false},
                       {"object_id", "string", "List this object's fields instead of the frame's variables.", false}}),
           Risk::ReadOnly, [this](const QJsonObject &a) { return debugTool(QStringLiteral("debug_state"), a); },
           [](const QJsonObject &a) { return str(a, "object_id").isEmpty() ? QStringLiteral("Look at the paused program") : QStringLiteral("Look inside an object"); }, {}});
@@ -134,8 +144,9 @@ void AgentTools::registerDebugTools()
               const QString w = str(a, "action").isEmpty() ? QStringLiteral("over") : str(a, "action");
               return w == QLatin1String("continue") ? QStringLiteral("Continue") : QStringLiteral("Step %1").arg(w);
           }, {}});
-    add2({"debug_evaluate", "Evaluate an expression in a frame of the paused program (variables, fields, method calls such as list.size()).",
-          makeSchema({{"expression", "string", "Java / Kotlin expression."}, {"frame", "integer", "Frame index. Default 0.", false}}),
+    add2({"debug_evaluate", "Evaluate an expression in a frame of the paused program (variables, fields, method calls such as list.size(), "
+                            "a[i] + n in C).",
+          makeSchema({{"expression", "string", "An expression in the program's language."}, {"frame", "integer", "Frame index. Default 0.", false}}),
           Risk::ReadOnly, [this](const QJsonObject &a) { return debugTool(QStringLiteral("debug_evaluate"), a); },
           [](const QJsonObject &a) { return QStringLiteral("Evaluate %1").arg(shorten(str(a, "expression"), 50)); }, {}});
     add2({"debug_stop", "End the debug session and the program.", makeSchema({}), Risk::Edit,

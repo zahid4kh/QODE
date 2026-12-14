@@ -194,11 +194,10 @@ void DebugSession::pause()
 void DebugSession::stop(bool terminate, const QString &reason)
 {
     if (m_dap) {
-        if (!reason.isEmpty())
-            m_dapExit = reason;
         if (m_dapEnding)
             return;
         m_dapEnding = true;
+        m_dapExit = !reason.isEmpty() ? reason : tr("Stopped."); // not the exit code of the program the stop kills
         DapClient *client = m_dap;
         client->request(QStringLiteral("disconnect"), QJsonObject{{"terminateDebuggee", terminate}},
                         [client](bool, const QJsonObject &, const QString &) { QTimer::singleShot(1000, client, [client] { client->kill(); }); });

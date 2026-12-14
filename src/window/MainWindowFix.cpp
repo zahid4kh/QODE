@@ -401,7 +401,7 @@ void MainWindow::fixPreviewError(const QString &title, const QString &message, c
 }
 
 // The uncaught exception the debugger is paused at: the exception, the top frames (project frames as file:line), the
-// variables of the first project frame; the session stays paused so the model can look further with the jvm_debug tools.
+// variables of the first project frame; the session stays paused so the model can look further with the debug tools.
 void MainWindow::fixDebugException()
 {
     if (!m_projects->hasProject() || m_debug->state() != DebugSession::State::Suspended)
@@ -414,7 +414,7 @@ void MainWindow::fixDebugException()
     int projectFrame = -1;
     for (int i = 0; i < stop.frames.size() && i < 15; ++i) {
         const DebugFrame &f = stop.frames.at(i);
-        const QString file = f.sourceName.isEmpty() ? QString() : resolveSource(f.pkgPath, f.sourceName);
+        const QString file = !f.path.isEmpty() ? f.path : f.sourceName.isEmpty() ? QString() : resolveSource(f.pkgPath, f.sourceName);
         const QString method = QStringLiteral("%1.%2").arg(f.className.section(QLatin1Char('.'), -1), f.method);
         if (file.isEmpty()) {
             stack << QStringLiteral("  #%1 %2 (%3:%4)").arg(i).arg(method, f.sourceName.isEmpty() ? f.className : f.sourceName).arg(f.line);
@@ -456,7 +456,7 @@ void MainWindow::fixDebugException()
     const QString where = spots.isEmpty() ? QString() : QStringLiteral(" (%1:%2)").arg(QFileInfo(spots.first().first).fileName()).arg(spots.first().second);
     const QString display = tr("Fix this exception: %1%2").arg(first, where);
     const QString intro = tr("The program (%1) is paused in QODE's debugger at the uncaught exception quoted above, with its stack and the variables of frame #%2. "
-                             "The session is still paused: the jvm_debug tools (debug_state with another frame or an object_id, debug_evaluate) can inspect more. "
+                             "The session is still paused: the debug tools (debug_state with another frame or an object_id, debug_evaluate) can inspect more. "
                              "Find the cause and fix it in the project's code; then stop the session (debug_control stop) and run the program or its test again to check.")
                               .arg(m_debugPanel && !m_debugPanel->target().isEmpty() ? m_debugPanel->target() : tr("the program"))
                               .arg(frame);

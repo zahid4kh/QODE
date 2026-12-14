@@ -5,6 +5,7 @@
 
 #include "app/StartupProfile.h"
 #include "android/AndroidAppDebug.h"
+#include "debug/DebugAdapters.h"
 #include "debug/DebugPanel.h"
 #include "debug/DebugSession.h"
 #include "editor/CodeEditor.h"
@@ -56,6 +57,7 @@ void MainWindow::setupDebugger()
     };
     m_debugAct = make(tr("Debug"), QKeySequence(Qt::SHIFT | Qt::Key_F9), QStringLiteral(":/new-icons/bug.svg"),
                       tr("Debug this program: the main function here, the Kotlin script, or the project (Shift+F9)"));
+    m_debugProgramAct = make(tr("Debug Program…"), {}, {}, tr("Choose the native program to debug, its arguments and working folder"));
     m_resumeAct = make(tr("Resume"), QKeySequence(Qt::Key_F9), QStringLiteral(":/new-icons/play.svg"), tr("Resume (F9)"));
     m_pauseAct = make(tr("Pause"), {}, QStringLiteral(":/new-icons/pause.svg"), tr("Pause the program"));
     m_stepOverAct = make(tr("Step Over"), QKeySequence(Qt::Key_F8), QStringLiteral(":/new-icons/step-over.svg"), tr("Step over (F8)"));
@@ -66,6 +68,16 @@ void MainWindow::setupDebugger()
     m_breakpointAct = make(tr("Toggle Breakpoint"), QKeySequence(Qt::CTRL | Qt::Key_F8), {}, tr("Add or remove a breakpoint on the caret line (Ctrl+F8)"));
     m_debugPanelAct = make(tr("Debug Panel"), {}, QStringLiteral(":/new-icons/bug.svg"), tr("Frames, variables and breakpoints"));
     connect(m_debugAct, &QAction::triggered, this, &MainWindow::startDebug);
+    connect(m_debugProgramAct, &QAction::triggered, this, [this] {
+        NativeDebugRequest req;
+        req.choose = true;
+        debugNative(currentFilePath(), req);
+    });
+    connect(m_debug, &DebugSession::output, this, [this](const QString &, const QString &text) {
+        m_debugOutput += text;
+        if (m_debugOutput.size() > 16000)
+            m_debugOutput.remove(0, m_debugOutput.size() - 12000);
+    });
     connect(m_resumeAct, &QAction::triggered, m_debug, &DebugSession::resume);
     connect(m_pauseAct, &QAction::triggered, m_debug, &DebugSession::pause);
     connect(m_stepOverAct, &QAction::triggered, m_debug, &DebugSession::stepOver);
@@ -77,7 +89,7 @@ void MainWindow::setupDebugger()
         if (ed && ed->breakpointsEnabled())
             ed->toggleBreakpoint();
         else
-            statusBar()->showMessage(tr("Breakpoints work in Kotlin, Java and Kotlin script files"), 4000);
+            statusBar()->showMessage(tr("Breakpoints work in Kotlin, Java, C, C++ and Rust files"), 4000);
     });
     connect(m_debugPanelAct, &QAction::triggered, this, [this] {
         if (rightPanelShows(m_debugPanel))
@@ -228,7 +240,7 @@ QList<DebugSourceBreakpoints> MainWindow::breakpointSpecs() const
 {
     QList<DebugSourceBreakpoints> out;
     for (auto it = m_breakpoints.constBegin(); it != m_breakpoints.constEnd(); ++it) {
-        if (it.value().isEmpty())
+        if (it.value().isEmpty() || DebugAdapters::languageOf(it.key()) != m_debugLanguage)
             continue;
         Document *d = m_editors->documentForPath(it.key());
         const QString text = d ? d->text() : readFile(it.key());
@@ -329,6 +341,11 @@ void MainWindow::startDebug()
 {
     Document *doc = m_editors->currentDocument();
     const QString path = doc ? doc->filePath() : QString();
+    if (DebugAdapters::languageOf(path) == QLatin1String("native")) {
+        NativeDebugRequest req;
+        debugNative(path, req);
+        return;
+    }
     if (doc && JvmTools::isKotlinScript(path)) {
         runKotlinScript(doc, true);
         return;
@@ -369,7 +386,13 @@ void MainWindow::startDebug()
             return;
         }
     }
-    statusBar()->showMessage(tr("Nothing to debug here: open a Kotlin or Java file with a main function, a Kotlin script, or a Gradle / Maven project"),
+    if (nativeDebugContext(path)) {
+        NativeDebugRequest req;
+        debugNative(path, req);
+        return;
+    }
+    statusBar()->showMessage(tr("Nothing to debug here: open a Kotlin or Java file with a main function, a Kotlin script, a C, C++ or Rust "
+                                "file, or a Gradle / Maven / Cargo / CMake / qmake project"),
                              6000);
 }
 
@@ -386,7 +409,9 @@ void MainWindow::launchDebug(const QString &command, const QString &target, cons
     if (std::exchange(m_androidSession, false))
         m_androidDebug->cancel(); // a desktop session replaces one on a device: its forward goes
     debugPanel()->setTarget(target);
+    m_debugPanel->setExceptionOptionVisible(true);
     breakpointsEdited(nullptr, nullptr); // the panel's list is current
+    m_debugLanguage = QStringLiteral("jvm");
     m_debug->start(port, breakpointSpecs(), m_debugPanel->breakOnUncaught());
     showDebugPanel();
     runInTerminal(command, workDir);

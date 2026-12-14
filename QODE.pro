@@ -205,6 +205,7 @@ SOURCES += \
     src/window/MainWindowGit.cpp \
     src/window/MainWindowPanels.cpp \
     src/window/MainWindowDebug.cpp \
+    src/window/MainWindowDebugNative.cpp \
     src/window/MainWindowInline.cpp \
     src/ai/InlineClient.cpp \
     src/ai/InlineEdit.cpp \

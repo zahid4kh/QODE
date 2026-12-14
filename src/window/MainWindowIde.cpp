@@ -3,6 +3,7 @@
 // goes through the same QActions and functions as the menus, so the menus stay in sync. Paths arrive absolute and confined to
 // the project; an "error" key in the answer goes back to the model as a failure.
 #include "MainWindow.h"
+#include "debug/DebugAdapters.h"
 #include "android/AndroidBar.h"
 #include "android/AndroidCheck.h"
 #include "android/AndroidRunner.h"
@@ -163,9 +164,9 @@ QJsonObject MainWindow::ideAction(const QString &action, const QJsonObject &args
     if (action == QLatin1String("debug_breakpoints"))
         return ideBreakpoints(args.value("action").toString(), args.value("path").toString(), args.value("line").toInt());
     if (action == QLatin1String("debug_start"))
-        return ideDebugStart(args.value("path").toString());
+        return ideDebugStart(args.value("path").toString(), args.value("program").toString(), args.value("args").toString());
     if (action == QLatin1String("debug_state"))
-        return ideDebugState(args.value("frame").toInt(), args.value("expand").toString().toULongLong(), args.value("brief").toBool());
+        return ideDebugState(args.contains("frame") ? args.value("frame").toInt() : -1, args.value("expand").toString().toULongLong(), args.value("brief").toBool());
     if (action == QLatin1String("debug_control"))
         return ideDebugControl(args.value("what").toString());
     if (action == QLatin1String("debug_evaluate"))
@@ -377,11 +378,14 @@ QJsonObject MainWindow::ideToolGroups() const
     const bool expo = m_expoBar && m_expoBar->isAvailable();
     const bool spring = m_springBar && m_springBar->isAvailable();
     const bool ktor = m_ktorBar && m_ktorBar->isAvailable();
-    bool httpFiles = false, jvmFiles = false;
+    bool httpFiles = false, debugFiles = false;
     for (const QString &f : m_projectFiles->files()) {
         httpFiles = httpFiles || f.endsWith(QLatin1String(".http")) || f.endsWith(QLatin1String(".rest"));
-        jvmFiles = jvmFiles || f.endsWith(QLatin1String(".java")) || f.endsWith(QLatin1String(".kt"));
-        if (httpFiles && jvmFiles)
+        if (!debugFiles) {
+            const QString language = DebugAdapters::languageOf(f);
+            debugFiles = language == QLatin1String("jvm") || language == QLatin1String("native");
+        }
+        if (httpFiles && debugFiles)
             break;
     }
     QJsonArray groups;
@@ -393,8 +397,8 @@ QJsonObject MainWindow::ideToolGroups() const
         groups.append(QStringLiteral("servers"));
     if (httpFiles || spring || ktor)
         groups.append(QStringLiteral("http"));
-    if (jvmFiles || (m_projects->hasProject() && JvmTools::isJvmBuild(m_projects->root())))
-        groups.append(QStringLiteral("jvm_debug"));
+    if (debugFiles || (m_projects->hasProject() && (JvmTools::isJvmBuild(m_projects->root()) || DebugAdapters::isNativeProject(m_projects->root()))))
+        groups.append(QStringLiteral("debug"));
     if (androidAvailable())
         groups.append(QStringLiteral("android"));
     return QJsonObject{{"groups", groups}};

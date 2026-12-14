@@ -1093,11 +1093,14 @@ void MainWindow::updateActions()
         m_runConfigAct->setEnabled(project || !currentFilePath().isEmpty());
     }
 
-    // Debugging is for the JVM: a Kotlin / Java / Kotlin script file, or a Gradle / Maven project.
+    // Debugging: a Kotlin / Java / Kotlin script file or a Gradle / Maven project (JDWP), a C / C++ / Rust file or a
+    // native project (a debug adapter).
     {
         const QString file = currentFilePath();
         const bool jvmFile = file.endsWith(QLatin1String(".kt")) || file.endsWith(QLatin1String(".java")) || JvmTools::isKotlinScript(file);
-        m_debugAct->setVisible(jvmFile || (m_projects->hasProject() && JvmTools::isJvmBuild(m_projects->root())) || m_debug->isActive());
+        const bool native = nativeDebugContext(file);
+        m_debugAct->setVisible(jvmFile || native || (m_projects->hasProject() && JvmTools::isJvmBuild(m_projects->root())) || m_debug->isActive());
+        m_debugProgramAct->setVisible(native);
     }
 
     const bool repo = m_git->isRepo();

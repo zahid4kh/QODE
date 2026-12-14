@@ -518,7 +518,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### D0. Debug adapter foundation (prerequisite for #23, #24) — ✅ DONE (steps 1, 3, 4: DapClient, the DAP backend of DebugSession, DebugAdapters with install hints; step 2's tool group rename and launching from the UI come with #23 / #24)
+### D0. Debug adapter foundation (prerequisite for #23, #24) — ✅ DONE (steps 1, 3, 4: DapClient, the DAP backend of DebugSession, DebugAdapters with install hints; step 2's tool group rename and launching from the UI came with #23)
 **New, Big. Not in the audit; needed to do #23 / #24 without two separate debuggers.**
 
 1. `debug/DapClient`: Debug Adapter Protocol over stdio (`Content-Length` framing, like LSP; reuse the LSP framing code). Requests: initialize, launch/attach, setBreakpoints, configurationDone, threads, stackTrace, scopes, variables, evaluate, next/stepIn/stepOut/continue, disconnect. Events: stopped, output, terminated, exited.
@@ -526,7 +526,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 3. Adapter registry like `LspServers`: lldb-dap (LLVM), `gdb -i dap` (gdb ≥ 14), debugpy (`python -m debugpy.adapter` in the venv), later js-debug.
 4. Install help like the LSP installers (debugpy via pip into the project venv only with consent; lldb/gdb via the distro, shown as a command).
 
-### 23. A native debugger behind the same tools
+### 23. A native debugger behind the same tools — ✅ DONE (gdb 14+ / lldb-dap: Debug on C / C++ / Rust files and native projects, Cargo builds the binary, other programs from the Debug Program dialog (remembered per project); output box in the panel; Rust panics stop as uncaught exceptions; the chat's group renamed `debug` with `program` / `args`. QODE builds nothing for C / C++: the user builds with -g, QODE asks when the program is older than the sources)
 **Audit:** New, Big. **Verdict:** Valid. Neither the user nor the chat can debug C/C++/Rust today.
 
 **Do (after D0):**

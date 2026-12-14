@@ -100,6 +100,10 @@ public:
     // Per project.
     QJsonObject androidSigning() const;
     void setAndroidSigning(const QJsonObject &choices);
+    // What Debug starts in a native project: {"program", "args", "cwd"} (program and cwd relative to the project when
+    // inside it). Per project.
+    QJsonObject debugProgram() const;
+    void setDebugProgram(const QJsonObject &program);
     // The Explorer's view of an Android project: the Android view (true, the default) or the folders as they are. Per project.
     bool explorerAndroidView() const;
     void setExplorerAndroidView(bool on);

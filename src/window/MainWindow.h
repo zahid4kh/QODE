@@ -27,6 +27,7 @@ class ExpoSchema;
 class DiffDialog;
 class Document;
 class QTimer;
+class QProcess;
 class GitPanel;
 class MediaPanel;
 class PackagesDialog;
@@ -632,7 +633,7 @@ private:
     QString debugCommandFor(const QString &runCommand, int port) const; // a run command made to wait for the debugger
     // A Gradle init script that makes the program's JVMs (JavaExec), or with `tests` the test JVMs, wait for the debugger.
     QString debugInitScript(int port, bool tests = false) const;
-    QList<DebugSourceBreakpoints> breakpointSpecs() const;
+    QList<DebugSourceBreakpoints> breakpointSpecs() const; // the files of m_debugLanguage
     void breakpointsEdited(Document *doc, CodeEditor *editor);
     void showDebugPanel();
     void clearExecutionLine();
@@ -646,11 +647,28 @@ private:
     int m_debugStops = 0;                     // how often the program stopped (the chat's debug tools wait for it to move)
     QString m_lastTestClass, m_lastTestFile;  // the last ▶ test run (Fix with QODE knows a failed test by it)
     QString m_debugEndReason;                 // why the last session ended
+    QString m_debugLanguage = QStringLiteral("jvm"); // whose breakpoints the session gets (DebugAdapters::languageOf)
+    QString m_debugOutput;                    // the tail of what a debug adapter's program printed (the chat's debug_state)
+    // Native programs through a debug adapter (MainWindowDebugNative.cpp).
+    struct NativeDebugRequest {
+        QString program;          // the executable ("" = the remembered one, Cargo's binary or ask)
+        QStringList args;
+        bool interactive = true;  // may show the Debug Program dialog and questions
+        bool choose = false;      // always show the dialog (Debug Program…)
+        QString error;            // set when nothing was started (non-interactive)
+    };
+    bool nativeDebugContext(const QString &path) const; // a C / C++ / Rust file, or a native project with no JVM build
+    void debugNative(const QString &file, NativeDebugRequest &req);
+    bool askDebugProgram(const QString &file, bool cargo, QJsonObject *choice);
+    void buildCargoForDebug(const QString &root, const QStringList &args, const QString &workDir, bool interactive);
+    void startNativeDap(const QString &program, const QStringList &args, const QString &workDir);
+    QProcess *m_debugBuild = nullptr;         // cargo build before a native debug run
+    QAction *m_debugProgramAct = nullptr;
     // The chat's debugger tools (MainWindowIdeDebug.cpp).
     QString ideRelative(const QString &path) const;
     void setBreakpointLines(const QString &path, const QList<int> &zeroBased);
     QJsonObject ideBreakpoints(const QString &action, const QString &path, int line);
-    QJsonObject ideDebugStart(const QString &path);
+    QJsonObject ideDebugStart(const QString &path, const QString &program = QString(), const QString &args = QString());
     QJsonObject ideDebugState(int frame, quint64 expand, bool brief = false); // brief: no frames / variables (polling)
     QJsonObject ideDebugControl(const QString &what);
     QJsonObject ideDebugEvaluate(const QString &expression, int frame);

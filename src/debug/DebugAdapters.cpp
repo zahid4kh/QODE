@@ -2,7 +2,9 @@
 
 #include "platform/Platform.h"
 
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
@@ -100,7 +102,9 @@ Found native()
             f.id = QStringLiteral("gdb");
             f.name = QStringLiteral("GDB %1").arg(version);
             f.program = gdb;
-            f.args = {QStringLiteral("--quiet"), QStringLiteral("-i"), QStringLiteral("dap")};
+            // No debuginfod: a debug run never downloads (gdb would ask, and the answer is always no without a terminal).
+            f.args = {QStringLiteral("--quiet"), QStringLiteral("-iex"), QStringLiteral("set debuginfod enabled off"), QStringLiteral("-i"),
+                      QStringLiteral("dap")};
             cached = f;
             return f;
         }
@@ -153,10 +157,14 @@ DapLaunch nativeLaunch(const Found &adapter, const QString &program, const QStri
     l.adapterId = adapter.id;
     l.workDir = workDir;
     l.launch = QJsonObject{{"program", program}, {"args", QJsonArray::fromStringList(args)}, {"cwd", workDir}};
-    if (adapter.id == QLatin1String("gdb"))
+    if (adapter.id == QLatin1String("gdb")) {
+        // The program's symbols loaded from the start, so breakpoints (set before launch, see DebugSession::startDap)
+        // resolve at once instead of staying pending.
+        l.adapterArgs << program;
         l.launch.insert("stopAtBeginningOfMainSubprogram", false);
-    else
+    } else {
         l.launch.insert("stopOnEntry", false);
+    }
     return l;
 }
 
@@ -172,6 +180,85 @@ DapLaunch pythonLaunch(const Found &adapter, const QString &interpreter, const Q
                            {"args", QJsonArray::fromStringList(args)}, {"cwd", workDir}, {"python", QJsonArray{interpreter}},
                            {"justMyCode", true}, {"console", "internalConsole"}, {"redirectOutput", true}};
     return l;
+}
+
+QString languageOf(const QString &path)
+{
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    static const QStringList jvm{"kt", "java", "kts"};
+    static const QStringList native{"c", "cc", "cpp", "cxx", "c++", "h", "hh", "hpp", "hxx", "inl", "rs"};
+    if (jvm.contains(suffix))
+        return QStringLiteral("jvm");
+    if (native.contains(suffix))
+        return QStringLiteral("native");
+    if (suffix == QLatin1String("py"))
+        return QStringLiteral("python");
+    return {};
+}
+
+bool isNativeProject(const QString &root)
+{
+    if (root.isEmpty())
+        return false;
+    const QDir dir(root);
+    for (const char *name : {"Cargo.toml", "CMakeLists.txt", "Makefile", "makefile", "GNUmakefile", "meson.build"})
+        if (dir.exists(QLatin1String(name)))
+            return true;
+    return !dir.entryList({QStringLiteral("*.pro")}, QDir::Files).isEmpty();
+}
+
+namespace {
+bool isProgram(const QFileInfo &fi)
+{
+    if (!fi.isFile())
+        return false;
+    const QString suffix = Platform::exeSuffix();
+    if (!suffix.isEmpty())
+        return fi.fileName().endsWith(suffix, Qt::CaseInsensitive);
+    if (!fi.isExecutable() || fi.fileName().contains(QLatin1String(".so")))
+        return false;
+    QFile f(fi.filePath());
+    return f.open(QIODevice::ReadOnly) && f.read(4) == QByteArray("\x7f" "ELF", 4);
+}
+
+void collectPrograms(const QString &dir, int depth, QList<QFileInfo> *out)
+{
+    const QFileInfoList entries = QDir(dir).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QFileInfo &fi : entries) {
+        if (fi.isDir()) {
+            static const QStringList skip{"CMakeFiles", "deps", "incremental", "build", ".fingerprint", ".git", "node_modules"};
+            if (depth > 0 && !fi.isSymLink() && !skip.contains(fi.fileName()) && !fi.fileName().endsWith(QLatin1String(".dSYM")))
+                collectPrograms(fi.filePath(), depth - 1, out);
+        } else if (out->size() < 200 && isProgram(fi)) {
+            out->append(fi);
+        }
+    }
+}
+} // namespace
+
+QStringList programCandidates(const QString &root, const QString &sourceFile)
+{
+    QList<QFileInfo> found;
+    if (!root.isEmpty()) {
+        const QFileInfoList top = QDir(root).entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot);
+        for (const QFileInfo &fi : top) {
+            const QString name = fi.fileName();
+            if (fi.isDir() && (name.startsWith(QLatin1String("build")) || name.startsWith(QLatin1String("cmake-build-")) || name == QLatin1String("out")
+                               || name == QLatin1String("bin")))
+                collectPrograms(fi.filePath(), 3, &found);
+            else if (fi.isFile() && isProgram(fi))
+                found.append(fi);
+        }
+        collectPrograms(root + QStringLiteral("/target/debug"), 0, &found);
+    }
+    if (!sourceFile.isEmpty() && (root.isEmpty() || QFileInfo(sourceFile).absolutePath() != QFileInfo(root).absoluteFilePath()))
+        collectPrograms(QFileInfo(sourceFile).absolutePath(), 0, &found);
+    std::sort(found.begin(), found.end(), [](const QFileInfo &a, const QFileInfo &b) { return a.lastModified() > b.lastModified(); });
+    QStringList out;
+    for (const QFileInfo &fi : std::as_const(found))
+        if (!out.contains(fi.absoluteFilePath()))
+            out << fi.absoluteFilePath();
+    return out.mid(0, 12);
 }
 
 } // namespace DebugAdapters

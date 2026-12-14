@@ -16,6 +16,7 @@ class QLineEdit;
 class QListWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
+class QPlainTextEdit;
 
 // The debugger's panel (right-hand island): what the session is doing, the step buttons, the stopped thread's frames,
 // the variables of the selected frame (objects open on demand: fields, collection elements, map entries), an
@@ -35,6 +36,8 @@ public:
     bool breakOnUncaught() const;
     void setTarget(const QString &text); // what is being debugged ("MainKt", "script.main.kts" …)
     QString target() const { return m_target; }
+    void setExceptionOptionVisible(bool visible); // "Stop on uncaught exceptions": not for native programs
+    void setStatus(const QString &text); // a note while no session runs ("Building with cargo…")
 
 signals:
     void frameShown(const QString &path, int line); // the selected frame: show the line in the editor ("" path = not a project file)
@@ -65,6 +68,8 @@ private:
     QLineEdit *m_eval;
     QListWidget *m_breakpoints;
     QCheckBox *m_uncaught;
+    QWidget *m_outputBox; // what a program started by a debug adapter prints (JVM programs print in the terminal)
+    QPlainTextEdit *m_output;
     QString m_target;
     QList<DebugFrame> m_frameData;
     quint64 m_thread = 0;

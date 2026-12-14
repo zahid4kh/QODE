@@ -2,6 +2,7 @@
 // functions, the package-vs-folder fix, the dependency manager, the project JDK, the version buttons in the status bar
 // and the task timings of the Gradle builds QODE starts.
 #include "MainWindow.h"
+#include "debug/DebugAdapters.h"
 #include "platform/AppPaths.h"
 
 #include "debug/DebugSession.h"
@@ -212,8 +213,9 @@ void MainWindow::wireJvm(Document *doc, CodeEditor *ed)
 {
     const QString path = doc->filePath();
     const bool jvm = (isJvmSource(path) || JvmTools::isKotlinScript(path)) && !JarSource::isLibraryPath(path);
-    ed->setBreakpointsEnabled(jvm);
-    if (jvm)
+    const bool breakpoints = jvm || DebugAdapters::languageOf(path) == QLatin1String("native"); // gdb / lldb-dap
+    ed->setBreakpointsEnabled(breakpoints);
+    if (breakpoints)
         ed->setBreakpoints(m_breakpoints.value(path));
     connect(ed, &CodeEditor::breakpointsChanged, this, [this, doc, ed] { breakpointsEdited(doc, ed); });
     connect(ed, &CodeEditor::runRequested, this, [this, doc](int line) { showMainMenu(doc, line); });

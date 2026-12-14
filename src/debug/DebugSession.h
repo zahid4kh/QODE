@@ -19,6 +19,7 @@ struct DapLaunch {
     QString adapterId;       // initialize's adapterID: "gdb", "lldb-dap", "debugpy"
     QString workDir;
     QJsonObject launch;      // the launch request's arguments (program, args, cwd …; adapter specific)
+    QStringList panicFunctions; // functions that count as an uncaught exception (Rust's rust_panic)
 };
 
 // One debug session at a time, with one of two backends behind the same calls and signals (the panel, the gutter and
@@ -97,6 +98,12 @@ private:
     bool m_dapEnding = false;
     QString m_dapExit;           // "exited with code 3" from the exited event
     QList<QPair<quint64, QString>> m_dapThreads;
+    QStringList m_dapPanic;      // DapLaunch::panicFunctions
+    QString m_dapStderr;         // the tail of the program's output (a Rust panic's message)
+    bool m_dapStarted = false;   // the adapter's "process" event came: stdout is the program's
+    QJsonObject m_dapLaunch;     // gdb: the launch arguments, sent once the breakpoints are (see startDap)
+    void dapLaunch(const QJsonObject &args);
+    QString panicMessage() const;
 
     State m_state = State::Idle;
     QThread *m_thread = nullptr;

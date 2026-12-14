@@ -9,6 +9,8 @@
 #include <QJsonArray>
 #include <QTimer>
 
+#include <utility>
+
 void DebugSession::startDap(const DapLaunch &launch, const QList<DebugSourceBreakpoints> &breakpoints, bool breakOnUncaught)
 {
     if (m_dap) { // still ending: drop it without its last signals
@@ -32,6 +34,10 @@ void DebugSession::startDap(const DapLaunch &launch, const QList<DebugSourceBrea
     m_dapEnding = false;
     m_dapExit.clear();
     m_dapThreads.clear();
+    m_dapPanic = launch.panicFunctions;
+    m_dapLaunch = launch.adapterId == QLatin1String("gdb") ? launch.launch : QJsonObject();
+    m_dapStderr.clear();
+    m_dapStarted = false;
     ++m_generation; // a JDWP session's queued signals no longer count
 
     auto *client = new DapClient(this);
@@ -69,12 +75,21 @@ void DebugSession::startDap(const DapLaunch &launch, const QList<DebugSourceBrea
         }
         m_dapCaps = caps;
         // Some adapters answer launch only after configurationDone (debugpy): the breakpoints go when "initialized" comes.
-        client->request(QStringLiteral("launch"), launch.launch, [this, client](bool ok, const QJsonObject &, const QString &msg) {
-            if (client != m_dap || ok)
-                return;
-            dapEnd(tr("the program could not be started: %1").arg(msg.isEmpty() ? tr("the debug adapter gave no reason") : msg));
-            client->kill();
-        });
+        // gdb sends "initialized" right after initialize, and gdb 14 / 15 run the program as soon as launch arrives:
+        // there launch waits for the breakpoints (dapLaunch from the initialized event).
+        if (m_dapLaunch.isEmpty())
+            dapLaunch(launch.launch);
+    });
+}
+
+void DebugSession::dapLaunch(const QJsonObject &args)
+{
+    DapClient *client = m_dap;
+    client->request(QStringLiteral("launch"), args, [this, client](bool ok, const QJsonObject &, const QString &msg) {
+        if (client != m_dap || ok)
+            return;
+        dapEnd(tr("the program could not be started: %1").arg(msg.isEmpty() ? tr("the debug adapter gave no reason") : msg));
+        client->kill();
     });
 }
 
@@ -92,6 +107,15 @@ void DebugSession::dapEvent(const QString &name, const QJsonObject &body)
             }
         if (!m_dapCaps.value("exceptionBreakpointFilters").toArray().isEmpty())
             client->request(QStringLiteral("setExceptionBreakpoints"), QJsonObject{{"filters", filters}});
+        // Rust has no exception filter: a panic stops at the function every panic goes through.
+        if (m_dapUncaught && !m_dapPanic.isEmpty() && m_dapCaps.value("supportsFunctionBreakpoints").toBool()) {
+            QJsonArray functions;
+            for (const QString &f : std::as_const(m_dapPanic))
+                functions.append(QJsonObject{{"name", f}});
+            client->request(QStringLiteral("setFunctionBreakpoints"), QJsonObject{{"breakpoints", functions}});
+        }
+        if (!m_dapLaunch.isEmpty())
+            dapLaunch(std::exchange(m_dapLaunch, QJsonObject()));
         client->request(QStringLiteral("configurationDone"), {}, [this, client](bool, const QJsonObject &, const QString &) {
             if (client != m_dap)
                 return;
@@ -107,12 +131,22 @@ void DebugSession::dapEvent(const QString &name, const QJsonObject &body)
     } else if (name == QLatin1String("continued")) {
         if (m_state == State::Suspended)
             setState(State::Running);
+    } else if (name == QLatin1String("process")) {
+        m_dapStarted = true;
     } else if (name == QLatin1String("output")) {
-        const QString category = body.value("category").toString(QStringLiteral("console"));
+        QString category = body.value("category").toString(QStringLiteral("console"));
+        if (!m_dapStarted && category == QLatin1String("stdout"))
+            category = QStringLiteral("console"); // gdb's own messages before the program runs ("Reading symbols …")
+        if (category == QLatin1String("stderr") || category == QLatin1String("stdout")) { // gdb sends both as stdout
+            m_dapStderr += body.value("output").toString();
+            if (m_dapStderr.size() > 8000)
+                m_dapStderr.remove(0, m_dapStderr.size() - 4000);
+        }
         if (category != QLatin1String("telemetry"))
             emit output(category, body.value("output").toString());
     } else if (name == QLatin1String("exited")) {
-        m_dapExit = tr("the program exited with code %1").arg(body.value("exitCode").toInt());
+        if (!m_dapEnding) // a stop already said why
+            m_dapExit = tr("the program exited with code %1").arg(body.value("exitCode").toInt());
     } else if (name == QLatin1String("terminated")) {
         if (!m_dapEnding) {
             m_dapEnding = true;
@@ -198,6 +232,12 @@ void DebugSession::dapFetchStack(quint64 thread, const QString &reason, const QS
                 fr.line = f.value("line").toInt();
                 s.frames << fr;
             }
+        // A stop in a panic function (gdb calls it "breakpoint", lldb-dap "function breakpoint"): a Rust panic, shown as an
+        // uncaught exception with the message the panic hook printed just before.
+        if (!m_dapPanic.isEmpty() && !s.frames.isEmpty() && s.frames.first().method.endsWith(QLatin1String("rust_panic"))) {
+            s.reason = QStringLiteral("exception");
+            s.exception = panicMessage();
+        }
         m_stop = s;
         setState(State::Suspended);
         emit stopped(s);
@@ -267,4 +307,16 @@ void DebugSession::dapEnd(const QString &reason)
     m_dapConfigured = false;
     setState(State::Idle);
     emit finished(reason);
+}
+
+// "panicked at src/main.rs:6:5: attempt to divide by zero" from the panic hook's lines on stderr.
+QString DebugSession::panicMessage() const
+{
+    const int at = m_dapStderr.lastIndexOf(QLatin1String("panicked at"));
+    if (at < 0)
+        return tr("panic");
+    QStringList lines = m_dapStderr.mid(at).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    while (!lines.isEmpty() && lines.last().startsWith(QLatin1String("note:")))
+        lines.removeLast();
+    return lines.join(QLatin1Char(' ')).simplified().left(400);
 }

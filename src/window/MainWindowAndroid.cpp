@@ -864,6 +864,8 @@ void MainWindow::beginAndroidDebug(const AndroidTarget &t, const QString &compos
     m_androidDebug->begin(t.adb, t.serial, t.appId, port, [this, t, port, composable, provider] {
         debugPanel()->setTarget(composable.isEmpty() ? t.appId : composable.section(QLatin1Char('.'), -1));
         breakpointsEdited(nullptr, nullptr);
+        m_debugLanguage = QStringLiteral("jvm");
+        m_debugPanel->setExceptionOptionVisible(true);
         m_debug->start(port, breakpointSpecs(), m_debugPanel->breakOnUncaught());
         m_androidSession = true;
         m_androidBar->setDebugging(true);
@@ -1364,6 +1366,8 @@ bool MainWindow::runAndroidTest(Document *doc, const QString &testClass, const Q
         m_androidDebug->begin(t.adb, t.serial, appId, port, [this, cmd, port, root, target] {
             debugPanel()->setTarget(target);
             breakpointsEdited(nullptr, nullptr);
+            m_debugLanguage = QStringLiteral("jvm");
+            m_debugPanel->setExceptionOptionVisible(true);
             m_debug->start(port, breakpointSpecs(), m_debugPanel->breakOnUncaught());
             m_androidSession = true;
             m_androidBar->setDebugging(true);

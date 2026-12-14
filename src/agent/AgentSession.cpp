@@ -339,8 +339,8 @@ Session Session::fromJson(const QJsonObject &o)
     s.updated = QDateTime::fromString(o.value(QStringLiteral("updated")).toString(), Qt::ISODate);
     for (const QJsonValue &v : o.value(QStringLiteral("messages")).toArray())
         s.messages.append(Message::fromJson(v.toObject()));
-    for (const QJsonValue &v : o.value(QStringLiteral("toolGroups")).toArray())
-        s.toolGroups.append(v.toString());
+    for (const QJsonValue &v : o.value(QStringLiteral("toolGroups")).toArray()) // "jvm_debug" was the debugger's group before it debugged native code
+        s.toolGroups.append(v.toString() == QLatin1String("jvm_debug") ? QStringLiteral("debug") : v.toString());
     s.mode = o.value(QStringLiteral("mode")).toString();
     return s;
 }

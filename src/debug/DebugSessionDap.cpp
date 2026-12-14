@@ -36,6 +36,7 @@ void DebugSession::startDap(const DapLaunch &launch, const QList<DebugSourceBrea
     m_dapThreads.clear();
     m_dapPanic = launch.panicFunctions;
     m_dapLaunch = launch.adapterId == QLatin1String("gdb") ? launch.launch : QJsonObject();
+    m_dapAttach = launch.attach;
     m_dapStderr.clear();
     m_dapStarted = false;
     ++m_generation; // a JDWP session's queued signals no longer count
@@ -58,7 +59,10 @@ void DebugSession::startDap(const DapLaunch &launch, const QList<DebugSourceBrea
         dapEnd(reason);
     });
     setState(State::Connecting);
-    if (!client->start(launch.adapter, launch.adapterArgs, launch.workDir)) {
+    if (launch.connectPort > 0) {
+        if (!client->connectTo(QStringLiteral("127.0.0.1"), launch.connectPort))
+            return; // finished → dapEnd
+    } else if (!client->start(launch.adapter, launch.adapterArgs, launch.workDir)) {
         dapEnd(tr("could not start %1").arg(QFileInfo(launch.adapter).fileName()));
         return;
     }
@@ -85,10 +89,12 @@ void DebugSession::startDap(const DapLaunch &launch, const QList<DebugSourceBrea
 void DebugSession::dapLaunch(const QJsonObject &args)
 {
     DapClient *client = m_dap;
-    client->request(QStringLiteral("launch"), args, [this, client](bool ok, const QJsonObject &, const QString &msg) {
+    const bool attach = m_dapAttach;
+    client->request(attach ? QStringLiteral("attach") : QStringLiteral("launch"), args, [this, client, attach](bool ok, const QJsonObject &, const QString &msg) {
         if (client != m_dap || ok)
             return;
-        dapEnd(tr("the program could not be started: %1").arg(msg.isEmpty() ? tr("the debug adapter gave no reason") : msg));
+        const QString why = msg.isEmpty() ? tr("the debug adapter gave no reason") : msg;
+        dapEnd(attach ? tr("the debugger could not attach: %1").arg(why) : tr("the program could not be started: %1").arg(why));
         client->kill();
     });
 }

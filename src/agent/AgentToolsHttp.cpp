@@ -39,11 +39,29 @@ ToolResult AgentTools::httpRequestTool(const QJsonObject &a)
                                                         {"environment", str(a, "environment")}});
     if (started.contains("error"))
         return fail(started.value("error").toString());
+    // A server QODE debugs may stop at a breakpoint on this request: then the response waits for the debugger, and this
+    // call (the model's only one at a time) must not wait for it.
+    const QJsonObject debugBefore = m_hooks.ide(QStringLiteral("debug_state"), QJsonObject{{"brief", true}});
+    const bool debugging = debugBefore.value("state").toString() == QLatin1String("running");
+    const int stopsBefore = debugBefore.value("stops").toInt();
+    bool paused = false;
     QJsonObject r;
     const bool done = waitUntil([&] {
         r = m_hooks.ide(QStringLiteral("http_poll"), {});
-        return !r.value("busy").toBool();
+        if (!r.value("busy").toBool())
+            return true;
+        if (debugging) {
+            const QJsonObject s = m_hooks.ide(QStringLiteral("debug_state"), QJsonObject{{"brief", true}});
+            paused = s.value("state").toString() == QLatin1String("paused") && s.value("stops").toInt() > stopsBefore;
+        }
+        return paused;
     }, kHttpWaitMs, m_cancelled);
+    if (paused)
+        return success(QJsonObject{{"paused", true},
+                                   {"note", QStringLiteral("the request reached a breakpoint: the server is paused and the request waits. debug_state shows "
+                                                           "where and the variables; after debug_step continue the response arrives in the "
+                                                           "HTTP Client panel (send the request again to read it here).")}},
+                       QStringLiteral("paused at a breakpoint"));
     if (!done) {
         m_hooks.ide(QStringLiteral("http_stop"), {});
         return fail(m_cancelled ? QStringLiteral("cancelled by the user") : QStringLiteral("no response within %1 s").arg(kHttpWaitMs / 1000));

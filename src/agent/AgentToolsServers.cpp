@@ -1,4 +1,4 @@
-// The "servers" tool group: the servers QODE runs for the project (web dev server, Expo web Metro, Spring Boot, Ktor),
+// The "servers" tool group: the servers QODE runs for the project (web dev server, Expo web Metro, Spring Boot, Ktor, Python web apps),
 // listed, started, restarted, stopped and their logs read through Hooks::ide (MainWindowIdeServers.cpp). A start waits
 // here, polling the server's state, until it runs or fails, so the model gets the outcome (and the log on a failure)
 // in one call.
@@ -133,7 +133,7 @@ void AgentTools::registerServerTools()
 {
     m_groupText.insert(QStringLiteral("servers"),
                        QStringLiteral("Servers\n"
-                                      "- QODE runs this project's servers (web dev server, an Expo app's web version, Spring Boot, Ktor). Use "
+                                      "- QODE runs this project's servers (web dev server, an Expo app's web version, Spring Boot, Ktor, a Django / Flask / FastAPI app). Use "
                                       "server_status / server_start / server_restart / server_stop / server_log for them, never run_command: "
                                       "run_command waits for the command to end, and a server never ends.\n"
                                       "- When the user reports an error from the running app, or after a change the server does not reload by "

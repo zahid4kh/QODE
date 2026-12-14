@@ -43,6 +43,7 @@
 #include "project/ProjectTemplates.h"
 #include "project/CargoProject.h"
 #include "project/PythonEnv.h"
+#include "python/PythonBar.h"
 #include "project/PythonProject.h"
 #include "python/PackageManager.h"
 #include "project/QmakeProject.h"
@@ -959,6 +960,7 @@ void MainWindow::onProjectOpened(const Project &p)
     m_serverBar->setProjectRoot(p.root);
     m_springBar->setProjectRoot(p.root);
     m_ktorBar->setProjectRoot(p.root);
+    m_pythonBar->setProjectRoot(p.root);
     onExpoChanged();
     m_bookmarks = SettingsManager::instance().bookmarks();
     m_tasks->setBookmarks(m_bookmarks);
@@ -1009,6 +1011,7 @@ void MainWindow::onProjectClosed()
     m_serverBar->setProjectRoot({});
     m_springBar->setProjectRoot({});
     m_ktorBar->setProjectRoot({});
+    m_pythonBar->setProjectRoot({});
     m_metroStarted = false;
     onExpoChanged();
     m_bookmarks.clear();
@@ -1923,6 +1926,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     m_expoBar->shutdown();
     m_springBar->shutdown();
     m_ktorBar->shutdown();
+    m_pythonBar->shutdown();
     m_lsp->shutdown();
     event->accept();
 }

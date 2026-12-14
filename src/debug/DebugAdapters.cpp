@@ -182,6 +182,20 @@ DapLaunch pythonLaunch(const Found &adapter, const QString &interpreter, const Q
     return l;
 }
 
+DapLaunch pythonAttach(const Found &adapter, int port, const QString &workDir)
+{
+    DapLaunch l;
+    l.adapter = adapter.program;
+    l.adapterArgs = adapter.args;
+    l.adapterId = adapter.id;
+    l.workDir = workDir;
+    l.attach = true;
+    l.connectPort = port; // `debugpy --listen` started its own adapter there: talk to it directly
+    l.launch = QJsonObject{{"name", "QODE"}, {"type", "python"}, {"request", "attach"},
+                           {"connect", QJsonObject{{"host", "127.0.0.1"}, {"port", port}}}, {"justMyCode", true}};
+    return l;
+}
+
 QString languageOf(const QString &path)
 {
     const QString suffix = QFileInfo(path).suffix().toLower();

@@ -11,6 +11,7 @@
 #include "editor/EditorManager.h"
 #include "editor/CodeEditor.h"
 #include "project/ProjectManager.h"
+#include "python/PythonBar.h"
 #include "settings/SettingsManager.h"
 
 #include <QElapsedTimer>
@@ -123,7 +124,9 @@ QJsonObject MainWindow::ideDebugStart(const QString &path, const QString &progra
     const QString file = path.isEmpty() ? currentFilePath() : path;
     const QString language = DebugAdapters::languageOf(file);
     // Python: a .py path, a .py / "-m module" program, or a Python project with nothing else to debug.
-    const bool pythonProgram = program.endsWith(QLatin1String(".py")) || program.startsWith(QLatin1String("-m "));
+    // "server": the project's Django / Flask / FastAPI server, run under debugpy and attached to.
+    const bool pythonServer = program == QLatin1String("server") && m_pythonBar && m_pythonBar->isAvailable();
+    const bool pythonProgram = pythonServer || program.endsWith(QLatin1String(".py")) || program.startsWith(QLatin1String("-m "));
     if (language == QLatin1String("python") || pythonProgram
         || (program.isEmpty() && language.isEmpty() && !nativeDebugContext(file) && pythonDebugContext(file)
             && !(m_projects->hasProject() && JvmTools::isJvmBuild(m_projects->root())))) {
@@ -134,6 +137,8 @@ QJsonObject MainWindow::ideDebugStart(const QString &path, const QString &progra
         debugPython(file, req);
         if (!req.error.isEmpty())
             return error(req.error);
+        if (m_pythonAttachPending)
+            return QJsonObject{{"stops", stops}, {"server", true}, {"summary", QStringLiteral("starting the %1 server under the debugger").arg(m_pythonBar->app().framework)}};
         if (!m_debug->isActive())
             return error(m_debugEndReason.isEmpty() ? QStringLiteral("the program did not start") : m_debugEndReason);
         return QJsonObject{{"stops", stops}, {"summary", QStringLiteral("starting")}};
@@ -162,6 +167,8 @@ QJsonObject MainWindow::ideDebugState(int frame, quint64 expand, bool brief)
     const DebugSession::State state = m_debug->state();
     if (state == DebugSession::State::Idle && m_debugBuild)
         return QJsonObject{{"state", "building"}, {"stops", m_debugStops}, {"summary", QStringLiteral("building with cargo")}};
+    if (state == DebugSession::State::Idle && m_pythonAttachPending)
+        return QJsonObject{{"state", "starting"}, {"stops", m_debugStops}, {"summary", QStringLiteral("the server is starting under the debugger")}};
     QJsonObject out{{"state", stateName(state)}, {"stops", m_debugStops}};
     // A program a debug adapter started prints here, not in the terminal.
     if (!brief && m_debugLanguage != QLatin1String("jvm") && !m_debugOutput.isEmpty())

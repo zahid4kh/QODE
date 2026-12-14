@@ -5,6 +5,7 @@
 
 #include <QJsonDocument>
 #include <QProcess>
+#include <QTcpSocket>
 
 #include <utility>
 
@@ -68,15 +69,55 @@ bool DapClient::start(const QString &program, const QStringList &arguments, cons
     return m_proc->waitForStarted(5000);
 }
 
+bool DapClient::connectTo(const QString &host, int port, int timeoutMs)
+{
+    m_socket = new QTcpSocket(this);
+    connect(m_socket, &QTcpSocket::readyRead, this, &DapClient::onReadyRead);
+    connect(m_socket, &QTcpSocket::disconnected, this, [this] {
+        if (m_done)
+            return;
+        m_done = true;
+        failAll(tr("the debug adapter closed the connection"));
+        emit finished(QString());
+    });
+    m_socket->connectToHost(host, quint16(port));
+    if (m_socket->waitForConnected(timeoutMs))
+        return true;
+    const QString why = m_socket->errorString();
+    m_socket->abort();
+    if (!m_done) {
+        m_done = true;
+        failAll(tr("the debug adapter did not answer"));
+        emit finished(tr("could not connect to %1:%2: %3").arg(host).arg(port).arg(why));
+    }
+    return false;
+}
+
 void DapClient::kill()
 {
     if (m_proc && m_proc->state() != QProcess::NotRunning)
         ProcessTree::kill(m_proc->processId());
+    if (m_socket && m_socket->state() != QAbstractSocket::UnconnectedState)
+        m_socket->abort(); // no disconnected() after abort: finish here
+    if (m_socket && !m_done) {
+        m_done = true;
+        failAll(tr("the debug adapter stopped"));
+        emit finished(QString());
+    }
 }
 
 bool DapClient::isRunning() const
 {
+    if (m_socket)
+        return m_socket->state() == QAbstractSocket::ConnectedState && !m_done;
     return m_proc && m_proc->state() == QProcess::Running && !m_done;
+}
+
+void DapClient::write(const QByteArray &body)
+{
+    QIODevice *io = m_socket ? static_cast<QIODevice *>(m_socket) : static_cast<QIODevice *>(m_proc);
+    io->write("Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n");
+    io->write(body);
 }
 
 int DapClient::request(const QString &command, const QJsonObject &arguments, Callback callback)
@@ -92,9 +133,7 @@ int DapClient::request(const QString &command, const QJsonObject &arguments, Cal
         msg.insert("arguments", arguments);
     if (callback)
         m_pending.insert(seq, std::move(callback));
-    const QByteArray body = QJsonDocument(msg).toJson(QJsonDocument::Compact);
-    m_proc->write("Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n");
-    m_proc->write(body);
+    write(QJsonDocument(msg).toJson(QJsonDocument::Compact));
     return seq;
 }
 
@@ -107,14 +146,12 @@ void DapClient::respond(int requestSeq, const QString &command, bool success, co
         msg.insert("body", body);
     if (!message.isEmpty())
         msg.insert("message", message);
-    const QByteArray bytes = QJsonDocument(msg).toJson(QJsonDocument::Compact);
-    m_proc->write("Content-Length: " + QByteArray::number(bytes.size()) + "\r\n\r\n");
-    m_proc->write(bytes);
+    write(QJsonDocument(msg).toJson(QJsonDocument::Compact));
 }
 
 void DapClient::onReadyRead()
 {
-    m_buffer += m_proc->readAllStandardOutput();
+    m_buffer += m_socket ? m_socket->readAll() : m_proc->readAllStandardOutput();
     for (;;) {
         const int headerEnd = m_buffer.indexOf("\r\n\r\n");
         if (headerEnd < 0)

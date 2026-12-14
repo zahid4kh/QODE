@@ -28,6 +28,7 @@ class DiffDialog;
 class Document;
 class QTimer;
 class QProcess;
+class PythonBar;
 class GitPanel;
 class MediaPanel;
 class PackagesDialog;
@@ -192,6 +193,7 @@ private:
     void openTextInEditor(const QString &text);
     QString springBaseUrl() const;
     void toggleWebPreview();
+    bool previewAvailable() const; // a web dev server, an Expo app or a Python web app to show
     void updatePreviewTargets();     // the web app and the Expo apps the preview can show
     void showPreviewTarget(const QString &id, bool start); // brings up the preview on this target (starting it if asked)
     void startPreviewTarget(const QString &id);
@@ -204,6 +206,7 @@ private:
     void setupKtorPanel();
     KtorPanel *ktorPanel();
     void setupKtorBar(QToolBar *tb);
+    void setupPythonBar(QToolBar *tb); // MainWindowPythonServer.cpp
     bool ktorAvailable() const; // a Ktor server, and no Spring Boot application, in the project
     void updateKtorUi();
     void toggleKtorPanel();
@@ -667,6 +670,13 @@ private:
     bool pythonDebugContext(const QString &path) const; // a .py file, or a Python project
     QString debugPythonInterpreter() const;             // the active venv's python, else the system one
     void debugPython(const QString &file, NativeDebugRequest &req);
+    bool offerDebugpy(const QString &problem, const QString &install, NativeDebugRequest &req); // false: no debugpy (req.error set)
+    // The Django / Flask / FastAPI server under debugpy; the debugger attaches when it prints its address.
+    void debugPythonServer(NativeDebugRequest &req);
+    void attachPythonServer();
+    PythonBar *m_pythonBar = nullptr;
+    QAction *m_pythonBarAct = nullptr;
+    bool m_pythonAttachPending = false; // the server runs under debugpy, the debugger attaches once it is up
     QAction *m_debugProgramAct = nullptr;
     // The chat's debugger tools (MainWindowIdeDebug.cpp).
     QString ideRelative(const QString &path) const;

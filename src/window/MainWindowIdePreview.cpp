@@ -135,8 +135,8 @@ WebPreview *MainWindow::idePreview(const QString &server, QString *err)
     *err = QStringLiteral("this QODE was built without the web preview (Qt WebEngine)");
     return nullptr;
 #else
-    if (!(m_serverBar && m_serverBar->isAvailable()) && !(m_expoBar && m_expoBar->isAvailable())) {
-        *err = QStringLiteral("this project has nothing to preview (no web dev server or Expo app)");
+    if (!previewAvailable()) {
+        *err = QStringLiteral("this project has nothing to preview (no web dev server, Expo app or Python web app)");
         return nullptr;
     }
     WebPreview *p = webPreview();
@@ -222,8 +222,8 @@ QJsonObject MainWindow::idePreviewStatus() const
 #ifndef QODE_HAS_WEBENGINE
     return error(QStringLiteral("this QODE was built without the web preview (Qt WebEngine)"));
 #else
-    if (!(m_serverBar && m_serverBar->isAvailable()) && !(m_expoBar && m_expoBar->isAvailable()))
-        return error(QStringLiteral("this project has nothing to preview (no web dev server or Expo app)"));
+    if (!previewAvailable())
+        return error(QStringLiteral("this project has nothing to preview (no web dev server, Expo app or Python web app)"));
     const bool shown = m_webPreview && rightPanelShows(m_webPreview);
     QJsonObject o{{"visible", shown}};
     if (!m_webPreview) {

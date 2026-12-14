@@ -1018,7 +1018,7 @@ void WebPreview::onServerState()
     const bool mobile = t && t->mobile;
     m_startBtn->setText(mobile ? tr("Start Expo for Web") : tr("Start Dev Server"));
     if (!t) {
-        showPlaceholder(tr("Open a web project with a dev script (dev, start, serve, …) or an Expo app to preview it here."), false, false);
+        showPlaceholder(tr("Open a web project with a dev script (dev, start, serve, …) an Expo app or a Django / Flask / FastAPI app to preview it here."), false, false);
         return;
     }
     if (!t->problem.isEmpty()) {

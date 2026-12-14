@@ -30,6 +30,7 @@
 #include "webdev/DevServerBar.h"
 #include "webdev/WebPreview.h"
 #include "project/ProjectManager.h"
+#include "python/PythonBar.h"
 #include "settings/SettingsManager.h"
 #include "settings/ThemeManager.h"
 #include "http/HttpPanel.h"
@@ -291,7 +292,7 @@ QJsonObject MainWindow::ideSummary()
         lines << line + QStringLiteral("; web_project_info has the details");
     }
 #ifdef QODE_HAS_WEBENGINE
-    if ((m_serverBar && m_serverBar->isAvailable()) || (m_expoBar && m_expoBar->isAvailable())) {
+    if (previewAvailable()) {
         const QJsonObject p = idePreviewStatus();
         QString line = p.value("visible").toBool() ? QStringLiteral("Web preview: shown") : QStringLiteral("Web preview: hidden");
         if (p.value("visible").toBool() && p.contains("url")) {
@@ -378,6 +379,7 @@ QJsonObject MainWindow::ideToolGroups() const
     const bool expo = m_expoBar && m_expoBar->isAvailable();
     const bool spring = m_springBar && m_springBar->isAvailable();
     const bool ktor = m_ktorBar && m_ktorBar->isAvailable();
+    const bool python = m_pythonBar && m_pythonBar->isAvailable();
     bool httpFiles = false, debugFiles = false;
     for (const QString &f : m_projectFiles->files()) {
         httpFiles = httpFiles || f.endsWith(QLatin1String(".http")) || f.endsWith(QLatin1String(".rest"));
@@ -390,12 +392,12 @@ QJsonObject MainWindow::ideToolGroups() const
     }
     QJsonArray groups;
 #ifdef QODE_HAS_WEBENGINE
-    if (web || expo)
+    if (web || expo || python)
         groups.append(QStringLiteral("preview"));
 #endif
-    if (web || expo || spring || ktor)
+    if (web || expo || spring || ktor || python)
         groups.append(QStringLiteral("servers"));
-    if (httpFiles || spring || ktor)
+    if (httpFiles || spring || ktor || python)
         groups.append(QStringLiteral("http"));
     if (debugFiles || (m_projects->hasProject() && (JvmTools::isJvmBuild(m_projects->root()) || DebugAdapters::isNativeProject(m_projects->root()))))
         groups.append(QStringLiteral("debug"));
@@ -473,8 +475,8 @@ QJsonObject MainWindow::ideState() const
     panels.insert("spring_boot_available", m_springAct->isVisible());
     panels.insert("ktor_available", m_ktorAct->isVisible());
 #ifdef QODE_HAS_WEBENGINE
-    panels.insert("web_preview_available", m_serverBar->isAvailable());
-    if (m_serverBar->isAvailable() || (m_expoBar && m_expoBar->isAvailable()))
+    panels.insert("web_preview_available", previewAvailable());
+    if (previewAvailable())
         out.insert("web_preview", idePreviewStatus());
 #else
     panels.insert("web_preview_available", false);
@@ -549,8 +551,8 @@ QJsonObject MainWindow::ideShowPanel(const QString &panel, bool visible)
 #ifndef QODE_HAS_WEBENGINE
         return error(QStringLiteral("this QODE was built without the web preview (Qt WebEngine)"));
 #endif
-        if (!m_serverBar->isAvailable())
-            return error(QStringLiteral("this is not a web project with a dev server script"));
+        if (!previewAvailable())
+            return error(QStringLiteral("this project has nothing to preview (no web dev server, Expo app or Python web app)"));
         const bool shown = rightPanelShows(m_webPreview);
         if (shown != visible)
             toggleWebPreview();

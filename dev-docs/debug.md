@@ -121,6 +121,14 @@ debug tools work with either.
   cached); without a venv, a note says to make one in Python Packages and opens it. Nothing is installed into the
   system Python. The chat gets the problem and the pip command as its error.
 - debugpy gives a frame's source as a path only: the name is taken from it.
+- **A Django / Flask / FastAPI server** (see [python.md](python.md)): `debugPythonServer` restarts it under
+  `debugpy --listen` and `attachPythonServer` attaches once it is up (`DebugAdapters::pythonAttach`: `connectPort`, so
+  `DapClient::connectTo` talks TCP to debugpy's own adapter instead of starting one; `DapLaunch::attach` sends
+  `attach`). `m_pythonAttachPending` covers the wait (debug_state says "starting"). A stop brings the Debug panel
+  forward even when another right-hand panel came up meanwhile (the HTTP Client whose request reached the breakpoint).
+- **Chat**: `debug_start` with program "server" waits only until the server runs (not for a stop) and answers with its
+  url; `http_request` returns "paused at a breakpoint" when the debugged server stops during the request instead of
+  waiting for a response that comes only after a continue.
 
 ## Chat tools (group `debug`)
 
@@ -164,7 +172,14 @@ In QODE (Xephyr, Ubuntu 24.04, GDB 15.1, Rust 1.99):
   `i = 3` and Fix with QODE. From the chat ("app.py crashes, find why with the debugger") the model read the debug
   skill, continued through the breakpoint to the exception and explained the `range(len(values) + 1)`.
 
-Not tried: lldb-dap (not installed here), attach requests, several threads, `runInTerminal`, CMake / qmake build
+- A Flask app (Flask 3, debugpy 1.8.22): Debug on the bar restarted it under debugpy, a request (curl) stopped at
+  the route's breakpoint on its request thread, Continue answered it, Stop stopped the server ("Flask stopped"). The
+  chat ("debug the Flask server, send the request in api.http, tell me s and i") started it with program "server",
+  `http_request` came back paused, then debug_state / steps gave `s = 0, i = 1`; server_start from the chat and the
+  preview showed the page, and an edit reloaded it. A FastAPI app without uvicorn showed "uvicorn is not installed".
+  Django was not tried.
+
+Not tried: lldb-dap (not installed here), attach to anything but debugpy, several threads, `runInTerminal`, CMake / qmake build
 folders in the dialog (only the Make project's build/), a program that reads stdin.
 
 ## Linux and Windows

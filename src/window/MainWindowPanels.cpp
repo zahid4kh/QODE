@@ -20,6 +20,8 @@
 #include "project/ProjectFiles.h"
 #include "project/ProjectManager.h"
 #include "project/PythonEnv.h"
+#include "python/PythonBar.h"
+#include "python/PythonServer.h"
 #include "settings/SettingsManager.h"
 #include "spring/AddStarterDialog.h"
 #include "spring/SpringBar.h"
@@ -104,6 +106,8 @@ void MainWindow::updateRunToolbar()
         m_springBarAct->setVisible(spring);
     if (m_ktorBarAct)
         m_ktorBarAct->setVisible(ktor);
+    if (m_pythonBarAct)
+        m_pythonBarAct->setVisible(m_pythonBar->isAvailable());
     if (!web && !expo && !spring && !ktor && !android) {
         m_mainToolBar->insertAction(m_serverBarAct, m_runAct);
         m_mainToolBar->insertAction(m_serverBarAct, m_debugAct);
@@ -495,6 +499,11 @@ SpringPanel *MainWindow::springPanel()
     return m_spring;
 }
 
+bool MainWindow::previewAvailable() const
+{
+    return (m_serverBar && m_serverBar->isAvailable()) || (m_expoBar && m_expoBar->isAvailable()) || (m_pythonBar && m_pythonBar->isAvailable());
+}
+
 void MainWindow::toggleWebPreview()
 {
 #ifndef QODE_HAS_WEBENGINE
@@ -565,6 +574,20 @@ void MainWindow::updatePreviewTargets()
         web.routes = [dir] { return WebRoutes::scan(dir); };
         targets.append(web);
     }
+    if (m_pythonBar && m_pythonBar->isAvailable()) {
+        WebPreview::Target py;
+        py.id = QStringLiteral("python");
+        const PythonWebApp &app = m_pythonBar->app();
+        py.name = app.framework;
+        if (m_projects->hasProject()) {
+            py.where = QDir(m_projects->project().root).relativeFilePath(app.workDir);
+            if (py.where == QLatin1String("."))
+                py.where.clear();
+        }
+        py.server = m_pythonBar->server();
+        py.dir = app.workDir;
+        targets.append(py);
+    }
     ExpoWebServer *metro = m_expoBar->webServer();
     for (const ExpoApp &a : m_expoBar->apps()) {
         WebPreview::Target t;
@@ -625,6 +648,11 @@ void MainWindow::startPreviewTarget(const QString &id)
     if (id == QLatin1String("web")) {
         if (!m_serverBar->isActive())
             m_serverBar->start();
+        return;
+    }
+    if (id == QLatin1String("python")) {
+        if (m_pythonBar && !m_pythonBar->isActive())
+            m_pythonBar->start();
         return;
     }
     for (const ExpoApp &a : m_expoBar->apps()) {

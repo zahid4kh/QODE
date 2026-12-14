@@ -31,6 +31,9 @@ DapLaunch nativeLaunch(const Found &adapter, const QString &program, const QStri
 DapLaunch pythonLaunch(const Found &adapter, const QString &interpreter, const QString &script, bool module, const QStringList &args,
                        const QString &workDir);
 
+// A program already running under `python -m debugpy --listen 127.0.0.1:<port>` (a web server): the adapter attaches.
+DapLaunch pythonAttach(const Found &adapter, int port, const QString &workDir);
+
 // Which debugger a source file's breakpoints are for: "jvm" (.kt / .java / .kts), "native" (C, C++, Rust), "python"
 // (.py), "" for others.
 QString languageOf(const QString &path);

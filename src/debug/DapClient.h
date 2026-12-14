@@ -9,10 +9,12 @@
 
 #include <functional>
 
+class QIODevice;
 class QProcess;
+class QTcpSocket;
 
 // A Debug Adapter Protocol client over a child process's stdin / stdout (gdb -i dap, lldb-dap, python -m
-// debugpy.adapter). Messages are JSON with a `Content-Length` header, as in LSP, but not JSON-RPC: requests carry
+// debugpy.adapter), or over a TCP connection to an adapter that already runs (`python -m debugpy --listen`). Messages are JSON with a `Content-Length` header, as in LSP, but not JSON-RPC: requests carry
 // `seq` and `command`, responses `request_seq` and `success`, events `event`. Lives on the UI thread (all I/O is
 // asynchronous).
 class DapClient : public QObject
@@ -27,7 +29,9 @@ public:
 
     bool start(const QString &program, const QStringList &arguments, const QString &workDir,
                const QProcessEnvironment &env = QProcessEnvironment::systemEnvironment());
-    // Kills the adapter (and what it started) right away; `finished` follows.
+    // To an adapter listening on host:port. Returns false when it cannot connect within `timeoutMs` (`finished` follows).
+    bool connectTo(const QString &host, int port, int timeoutMs = 5000);
+    // Kills the adapter (and what it started) right away, or closes the connection; `finished` follows.
     void kill();
     bool isRunning() const;
     int request(const QString &command, const QJsonObject &arguments = {}, Callback callback = {});
@@ -44,8 +48,10 @@ private:
     void onReadyRead();
     void handle(const QJsonObject &msg);
     void failAll(const QString &why);
+    void write(const QByteArray &body);
 
     QProcess *m_proc = nullptr;
+    QTcpSocket *m_socket = nullptr;
     QByteArray m_buffer;
     int m_seq = 0;
     QHash<int, Callback> m_pending;

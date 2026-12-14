@@ -199,7 +199,8 @@ void DebugSession::stop(bool terminate, const QString &reason)
         m_dapEnding = true;
         m_dapExit = !reason.isEmpty() ? reason : tr("Stopped."); // not the exit code of the program the stop kills
         DapClient *client = m_dap;
-        client->request(QStringLiteral("disconnect"), QJsonObject{{"terminateDebuggee", terminate}},
+        // Attached (a server under debugpy --listen): detach; its owner stops it.
+        client->request(QStringLiteral("disconnect"), QJsonObject{{"terminateDebuggee", terminate && !m_dapAttach}},
                         [client](bool, const QJsonObject &, const QString &) { QTimer::singleShot(1000, client, [client] { client->kill(); }); });
         QTimer::singleShot(4000, client, [client] { client->kill(); }); // an adapter that does not answer
         return;

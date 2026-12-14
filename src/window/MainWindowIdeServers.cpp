@@ -1,5 +1,5 @@
 // MainWindow's side of the chat's server tools (group "servers"): the servers QODE runs for the project - the web dev
-// server, the Expo app's web Metro, Spring Boot and Ktor - listed, started, stopped and their logs read through the
+// server, the Expo app's web Metro, Spring Boot, Ktor and the Python web app (Django / Flask / FastAPI) - listed, started, stopped and their logs read through the
 // same bars as the toolbar buttons. The calls return at once; AgentTools waits for a start by polling server_status.
 #include "MainWindow.h"
 
@@ -9,6 +9,8 @@
 #include "ktor/KtorServer.h"
 #include "platform/Platform.h"
 #include "project/ProjectManager.h"
+#include "python/PythonBar.h"
+#include "python/PythonServer.h"
 #include "spring/SpringBar.h"
 #include "spring/SpringServer.h"
 #include "webdev/DevServer.h"
@@ -113,6 +115,19 @@ QVector<MainWindow::IdeServer> MainWindow::ideServers()
         s.start = [this] { m_ktorBar->start(); };
         s.stop = [this] { m_ktorBar->stop(); };
         s.restart = [this] { m_ktorBar->restart(); };
+        out.append(s);
+    }
+    if (m_pythonBar && m_pythonBar->isAvailable()) {
+        IdeServer s;
+        s.id = QStringLiteral("python");
+        s.name = QStringLiteral("%1 server").arg(m_pythonBar->app().framework);
+        s.folder = rel(m_pythonBar->app().workDir);
+        s.command = m_pythonBar->command();
+        s.problem = m_pythonBar->app().problem;
+        s.server = m_pythonBar->server();
+        s.start = [this] { m_pythonBar->start(); };
+        s.stop = [this] { m_pythonBar->stop(); };
+        s.restart = [this] { m_pythonBar->restart(); };
         out.append(s);
     }
     return out;

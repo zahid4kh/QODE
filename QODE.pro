@@ -207,6 +207,7 @@ SOURCES += \
     src/window/MainWindowDebug.cpp \
     src/window/MainWindowDebugNative.cpp \
     src/window/MainWindowDebugPython.cpp \
+    src/window/MainWindowPythonServer.cpp \
     src/window/MainWindowInline.cpp \
     src/ai/InlineClient.cpp \
     src/ai/InlineEdit.cpp \
@@ -385,6 +386,9 @@ SOURCES += \
     src/lsp/PipInstaller.cpp \
     src/python/PythonTools.cpp \
     src/python/PackageManager.cpp \
+    src/python/PythonBar.cpp \
+    src/python/PythonServer.cpp \
+    src/python/PythonWebApp.cpp \
     src/window/Island.cpp \
     src/window/ElidedLabel.cpp \
     src/window/WrapLabel.cpp \
@@ -705,6 +709,9 @@ HEADERS += \
     src/lsp/PipInstaller.h \
     src/python/PythonTools.h \
     src/python/PackageManager.h \
+    src/python/PythonBar.h \
+    src/python/PythonServer.h \
+    src/python/PythonWebApp.h \
     src/lsp/LspTypes.h \
     src/window/Island.h \
     src/window/ElidedLabel.h \

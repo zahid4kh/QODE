@@ -18,6 +18,8 @@
 #include "project/JvmProject.h"
 #include "project/ProjectFiles.h"
 #include "project/ProjectManager.h"
+#include "python/PythonBar.h"
+#include "python/PythonServer.h"
 #include "settings/Icons.h"
 #include "settings/SettingsManager.h"
 
@@ -109,6 +111,9 @@ void MainWindow::setupDebugger()
     connect(m_debug, &DebugSession::finished, this, [this](const QString &reason) {
         m_debugEndReason = reason;
         statusBar()->showMessage(tr("Debug session ended: %1").arg(reason), 6000);
+        // A Python web server started for the debugger goes with its session (not while a new one is on its way).
+        if (m_pythonBar && !m_pythonAttachPending && m_pythonBar->isActive() && m_pythonBar->server()->debugPort() > 0)
+            m_pythonBar->stop();
     });
     // A failed build never starts the program: stop waiting for it.
     connect(m_gradle->buildView(), &GradleBuildView::buildFinished, this, [this](bool failed) {
@@ -120,6 +125,9 @@ void MainWindow::setupDebugger()
     });
     connect(m_debug, &DebugSession::stopped, this, [this](const DebugStop &) {
         ++m_debugStops;
+        // Another right-hand panel may have come up since the start (the HTTP Client whose request reached a breakpoint).
+        if (!rightPanelShows(m_debugPanel))
+            showDebugPanel();
         // Paused: bring QODE forward, the program may have been in another window.
         if (!isActiveWindow())
             activateWindow();

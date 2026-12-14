@@ -745,6 +745,7 @@ void MainWindow::createToolBar()
             toggleSpringPanel(); // show what the application prints, but never replace another open panel
     });
     setupKtorBar(tb);
+    setupPythonBar(tb); // a Django / Flask / FastAPI application
     setupAndroidBar(tb); // an Android app: module / variant / device, Run, Debug, Stop on a device
     connect(m_serverBar, &DevServerBar::openFileRequested, this, [this](const QString &path) { m_editors->openFile(path); });
     connect(m_serverBar, &DevServerBar::nestedProjectsFound, this, [this](const QStringList &dirs) {

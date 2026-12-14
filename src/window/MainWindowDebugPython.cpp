@@ -13,8 +13,10 @@
 #include "project/ProjectManager.h"
 #include "project/PythonEnv.h"
 #include "project/PythonProject.h"
+#include "python/PythonBar.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QProcess>
@@ -44,36 +46,57 @@ QString MainWindow::debugPythonInterpreter() const
     return !inVenv.isEmpty() ? inVenv : Platform::pythonInterpreter();
 }
 
+bool MainWindow::offerDebugpy(const QString &problem, const QString &install, NativeDebugRequest &req)
+{
+    const QString root = m_projects->hasProject() ? m_projects->root() : QString();
+    const bool venv = !root.isEmpty() && !PythonEnv::activeVenv(root).isEmpty();
+    req.error = QStringLiteral("%1. To get it: %2").arg(problem, install);
+    if (!req.interactive)
+        return false;
+    if (!venv) {
+        QMessageBox::information(this, tr("Debug"),
+                                 tr("%1.\n\nPython debugging uses debugpy in the project's virtual environment. Create one in "
+                                    "Python Packages (it offers to make .venv), then Debug again.")
+                                     .arg(problem));
+        showPythonPackages();
+        return false;
+    }
+    QMessageBox box(QMessageBox::Question, tr("Debug"), tr("%1. Python debugging needs it in the virtual environment.").arg(problem),
+                    QMessageBox::NoButton, this);
+    QPushButton *installBtn = box.addButton(tr("Install debugpy"), QMessageBox::AcceptRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(installBtn);
+    box.exec();
+    if (box.clickedButton() != installBtn)
+        return false;
+    showPythonPackages();
+    if (m_pkgDialog)
+        m_pkgDialog->installNow({QStringLiteral("debugpy")});
+    statusBar()->showMessage(tr("Debug again when debugpy is installed"), 8000);
+    return false;
+}
+
 void MainWindow::debugPython(const QString &file, NativeDebugRequest &req)
 {
     const QString root = m_projects->hasProject() ? m_projects->root() : QString();
+    // A web application: Debug on its files (or with program "server") debugs the running server, unless the file is a
+    // script of its own (an `if __name__ == "__main__"` guard).
+    if (m_pythonBar && m_pythonBar->isAvailable() && (req.program == QLatin1String("server") || req.program.isEmpty())) {
+        bool script = false;
+        if (req.program.isEmpty() && DebugAdapters::languageOf(file) == QLatin1String("python") && !Platform::samePath(file, m_pythonBar->app().file)) {
+            QFile f(file);
+            const QString text = f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.read(256 * 1024)) : QString();
+            script = text.contains(QLatin1String("__name__")) && text.contains(QLatin1String("__main__"));
+        }
+        if (!script) {
+            debugPythonServer(req);
+            return;
+        }
+    }
     const QString interpreter = debugPythonInterpreter();
     const DebugAdapters::Found adapter = DebugAdapters::python(interpreter);
     if (!adapter.ok()) {
-        const bool venv = !root.isEmpty() && !PythonEnv::activeVenv(root).isEmpty();
-        req.error = QStringLiteral("%1. To get it: %2").arg(adapter.problem, adapter.install);
-        if (!req.interactive)
-            return;
-        if (!venv) {
-            QMessageBox::information(this, tr("Debug"),
-                                     tr("%1.\n\nPython debugging uses debugpy in the project's virtual environment. Create one in "
-                                        "Python Packages (it offers to make .venv), then Debug again.")
-                                         .arg(adapter.problem));
-            showPythonPackages();
-            return;
-        }
-        QMessageBox box(QMessageBox::Question, tr("Debug"),
-                        tr("%1. Python debugging needs it in the virtual environment.").arg(adapter.problem), QMessageBox::NoButton, this);
-        QPushButton *install = box.addButton(tr("Install debugpy"), QMessageBox::AcceptRole);
-        box.addButton(QMessageBox::Cancel);
-        box.setDefaultButton(install);
-        box.exec();
-        if (box.clickedButton() != install)
-            return;
-        showPythonPackages();
-        if (m_pkgDialog)
-            m_pkgDialog->installNow({QStringLiteral("debugpy")});
-        statusBar()->showMessage(tr("Debug again when debugpy is installed"), 8000);
+        offerDebugpy(adapter.problem, adapter.install, req);
         return;
     }
     if (m_debug->isActive() || m_debugBuild) {

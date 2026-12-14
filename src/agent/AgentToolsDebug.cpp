@@ -51,6 +51,35 @@ ToolResult AgentTools::debugTool(const QString &action, const QJsonObject &a)
         const QJsonObject r = m_hooks.ide(QStringLiteral("debug_start"), args);
         if (r.contains("error"))
             return fail(r.value("error").toString());
+        if (r.value("server").toBool()) {
+            // A web server stops only when a request reaches a breakpoint: wait until it is up and attached, not for a stop.
+            const int stops = r.value("stops").toInt();
+            QJsonObject s;
+            const bool settled = waitUntil([&] {
+                s = m_hooks.ide(QStringLiteral("debug_state"), QJsonObject{{"brief", true}});
+                const QString state = s.value("state").toString();
+                return state == QLatin1String("running") || state == QLatin1String("not running")
+                    || (state == QLatin1String("paused") && s.value("stops").toInt() > stops);
+            }, qBound(5, a.value("wait_seconds").toInt(60), 600) * 1000, m_cancelled);
+            if (s.value("state").toString() == QLatin1String("paused"))
+                return debugWait(stops, 1, QStringLiteral("the server"));
+            QJsonObject out = m_hooks.ide(QStringLiteral("debug_state"), {});
+            out.remove("stops");
+            out.take("summary");
+            const QString state = out.value("state").toString();
+            if (state == QLatin1String("running")) {
+                const QJsonObject srv = m_hooks.ide(QStringLiteral("server_status"), QJsonObject{{"server", "python"}});
+                const QString url = srv.value("url").toString();
+                if (!url.isEmpty())
+                    out.insert("url", url);
+                out.insert("note", QStringLiteral("the server runs under the debugger (no auto-reload). Send a request that reaches a breakpoint "
+                                                  "(http_request, or the preview), then debug_state; debug_stop stops the server."));
+                return success(out, QStringLiteral("server running under the debugger"));
+            }
+            if (!settled)
+                out.insert("note", QStringLiteral("the server did not start within the wait; server_log shows its output"));
+            return success(out, settled ? QStringLiteral("the server did not start") : QStringLiteral("still starting"));
+        }
         return debugWait(r.value("stops").toInt(), qBound(5, a.value("wait_seconds").toInt(120), 600), QStringLiteral("the program"));
     }
     if (action == QLatin1String("debug_step")) {
@@ -90,7 +119,8 @@ void AgentTools::registerDebugTools()
                        QStringLiteral("Debugger (Java / Kotlin; C / C++ / Rust; Python)\n"
                                       "- To find out why code misbehaves at run time, debug it instead of adding print statements: debug_breakpoints "
                                       "add at the lines to look at, debug_start (a file with a main function, a Kotlin script, a .py file, the Gradle / "
-                                      "Maven / Cargo / Python project, or a native program built with -g), then read the stop's variables, debug_step and "
+                                      "Maven / Cargo / Python project, a native program built with -g, or program \"server\" for a Django / Flask / "
+                                      "FastAPI server, then a request that reaches the breakpoint), then read the stop's variables, debug_step and "
                                       "debug_evaluate expressions. debug_stop when done; remove the breakpoints you added. A JVM program runs in the "
                                       "terminal (terminal_output); a native or Python program's output comes in debug_state's output field."));
     auto add2 = [this](Spec s) {
@@ -113,19 +143,24 @@ void AgentTools::registerDebugTools()
     add2({"debug_start", "Build and run a program under the debugger, like Debug (Shift+F9): the main function in path (the one nearest the top), "
                          "a Kotlin script, a .py file, or without path the Gradle / Maven / Python project's run configuration. C / C++: "
                          "pass program, the executable built with -g (build it first; the project remembers it); Rust: cargo builds the "
-                         "binary; Python: program may be \"-m module\" (debugpy in the project's venv). Waits until it "
+                         "binary; Python: program may be \"-m module\" (debugpy in the project's venv), or \"server\" for the project's "
+                         "Django / Flask / FastAPI server (it then waits only until the server runs: send a request). Waits until it "
                          "stops at a breakpoint (answering with frames and variables) or ends. Replaces a running debug session. The user "
                          "approves it.",
           makeSchema({{"path", "string", "File with a main function, a .kts script or a .py file. Omit for the project.", false},
-                      {"program", "string", "Native code: the executable to debug (relative to the project). Python: \"-m module\".", false},
+                      {"program", "string", "Native code: the executable to debug (relative to the project). Python: \"-m module\" or \"server\".", false},
                       {"args", "string", "The program's arguments, as on a command line (native code, Python).", false},
                       {"wait_seconds", "integer", "How long to wait for the first stop (builds count). Default 120, max 600.", false}}),
           Risk::Dangerous, [this](const QJsonObject &a) { return debugTool(QStringLiteral("debug_start"), a); },
           [](const QJsonObject &a) {
+              if (str(a, "program") == QLatin1String("server"))
+                  return QStringLiteral("Debug the web server");
               const QString what = !str(a, "program").isEmpty() ? str(a, "program") : str(a, "path");
               return what.isEmpty() ? QStringLiteral("Debug the project") : QStringLiteral("Debug %1").arg(what);
           },
           [](const QJsonObject &a) {
+              if (str(a, "program") == QLatin1String("server"))
+                  return QStringLiteral("Run the project's web server under the debugger (it restarts without auto-reload).");
               const QString what = !str(a, "program").isEmpty() ? str(a, "program") : str(a, "path");
               return QStringLiteral("Build and run %1 under the debugger.").arg(what.isEmpty() ? QStringLiteral("the project") : what);
           }});

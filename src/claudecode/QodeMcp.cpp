@@ -224,7 +224,7 @@ QString QodeMcp::instructions() const
         "- Where a tool's text says run_command, use your Bash tool.");
     if (m_groups.contains(QLatin1String("servers")))
         text += QStringLiteral(
-            "\n- QODE runs this project's servers (web dev server, an Expo app's web version, Spring Boot, Ktor). Before starting "
+            "\n- QODE runs this project's servers (web dev server, an Expo app's web version, Spring Boot, Ktor, a Django / Flask / FastAPI app). Before starting "
             "a server or asking the user to, call server_status: one that is running is already up at its url. Start, restart "
             "and stop them with server_start / server_restart / server_stop, never with Bash: a second dev server takes another "
             "port and QODE's preview does not show it, and Bash waits for a command that never ends. server_log has their "

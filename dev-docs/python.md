@@ -18,9 +18,29 @@ language server and packages.
 JVM debugger's panel, gutter and chat tools; a missing debugpy is offered for install through the Packages dialog. See
 [debug.md](debug.md).
 
+**Web server** (`python/PythonWebApp`, `PythonServer`, `PythonBar`, `window/MainWindowPythonServer.cpp`):
+`PythonWebApp::detect(root)` finds a Django app (manage.py mentioning django → `manage.py runserver [port] [--noreload]`),
+a Flask app (`x = Flask(` in app.py, main.py, … or a top-level package → `-m flask --app mod:var run --debug`, or
+`--no-reload --no-debugger` under the debugger) or a FastAPI app (`x = FastAPI(` → `-m uvicorn mod:var [--reload]`),
+run with the active venv's interpreter. `problem` is set when the venv lacks django-admin, flask or uvicorn and shows in
+the bar. `PythonServer` is a `DevServer` (PYTHONUNBUFFERED=1, TERM=dumb, no PORT from the environment; "already in use"
+and "No module named" become the failure); its address comes from the server's own "Running on" / "Uvicorn running on" /
+"Starting development server at" line. `PythonBar` (toolbar, visible only for such an app; re-detects when the root's
+files change) has start / stop, restart, Debug, the live preview (globe, target id `python`) and the log. The chat sees
+it as server `python` (group `servers`; `preview` and `http` are offered too).
+
+**Debugging the server**: Debug on the bar, Debug on a file of the app (not a script with its own `__main__` guard), or
+the chat's `debug_start` with program "server": the server is stopped, started again as
+`python -m debugpy --listen 127.0.0.1:<port> <args without reload>` (one process: a reloader would start a second one
+the debugger does not see), and once it printed its address the session connects to that port over TCP (debugpy
+`--listen` runs its own adapter there; a second stdio adapter told to "connect" to it never answers) and sends
+`attach`. Ending the session detaches (`terminateDebuggee` false) and the window stops the server; stopping the server
+ends the session. A restart of a debug run debugs again.
+
 ## Linux and Windows
 
 - **venvs:** `bin/python` on Linux, `Scripts\python.exe` on Windows. Use `Platform::venvBinDir` / `venvProgram`.
 - **Interpreter:** `Platform::pythonInterpreter` gives `python3` on Linux. On Windows it asks `py -3` first and never uses the `WindowsApps\python.exe` Store stub, which opens the Store instead of running.
 - **pip:** always `python -m pip`. Read output with `Platform::decodeOutput`.
+- **Web server:** detection and the command lines are the same; the server runs through `Platform::setShellCommand`. Not tried on Windows.
 - **Run commands and the template:** the venv interpreter is `.venv/Scripts/python.exe` on Windows (`venvPython`, `PythonProject`); cmd gets it with backslashes through `ShellSyntax`. The template and the run detection were tried on Linux only.

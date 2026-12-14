@@ -1,0 +1,177 @@
+#include "debug/DebugAdapters.h"
+
+#include "platform/Platform.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QHash>
+#include <QJsonArray>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QStandardPaths>
+
+#include <algorithm>
+
+namespace DebugAdapters {
+namespace {
+
+// What `program args` printed (stdout and stderr), "" when it did not run within 5 s.
+QString runQuick(const QString &program, const QStringList &args)
+{
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    Platform::setCommand(&p, program, args);
+    p.start();
+    if (!p.waitForFinished(5000)) {
+        Platform::killTree(&p);
+        return {};
+    }
+    return Platform::decodeOutput(p.readAll());
+}
+
+QString findTool(const QStringList &names)
+{
+    QStringList dirs = Platform::languageServerDirs();
+    for (const QString &name : names) {
+        QString path = QStandardPaths::findExecutable(name);
+        if (path.isEmpty() && !dirs.isEmpty())
+            path = QStandardPaths::findExecutable(name, dirs);
+        if (!path.isEmpty())
+            return path;
+    }
+    return {};
+}
+
+// lldb-dap as the LLVM packages install it: lldb-dap, lldb-dap-19 …, /usr/lib/llvm-19/bin/lldb-dap (newest first).
+QString findLldbDap()
+{
+    QStringList names{QStringLiteral("lldb-dap")};
+    for (int v = 30; v >= 14; --v)
+        names << QStringLiteral("lldb-dap-%1").arg(v);
+    names << QStringLiteral("lldb-vscode");
+    for (int v = 17; v >= 10; --v)
+        names << QStringLiteral("lldb-vscode-%1").arg(v);
+    if (QString found = findTool(names); !found.isEmpty())
+        return found;
+    const QDir llvm(QStringLiteral("/usr/lib"));
+    QStringList folders = llvm.entryList({QStringLiteral("llvm-*")}, QDir::Dirs, QDir::Name);
+    std::sort(folders.begin(), folders.end(), [](const QString &a, const QString &b) { return a.mid(5).toInt() > b.mid(5).toInt(); });
+    for (const QString &f : std::as_const(folders))
+        for (const QString &n : {QStringLiteral("lldb-dap"), QStringLiteral("lldb-vscode")})
+            if (QFileInfo(llvm.filePath(f + QStringLiteral("/bin/") + n)).isExecutable())
+                return llvm.filePath(f + QStringLiteral("/bin/") + n);
+    return {};
+}
+
+QString nativeInstallHint()
+{
+#ifdef Q_OS_WIN
+    return QObject::tr("Install LLVM (it brings lldb-dap) from https://github.com/llvm/llvm-project/releases, or GDB 14+ with MSYS2: "
+                       "pacman -S mingw-w64-ucrt-x86_64-gdb");
+#else
+    return QObject::tr("Install GDB 14 or newer from your distribution (Debian / Ubuntu: sudo apt install gdb), or LLVM's lldb-dap "
+                       "(sudo apt install lldb)");
+#endif
+}
+
+} // namespace
+
+Found native()
+{
+    static bool done = false;
+    static Found cached;
+    if (done)
+        return cached;
+    done = true;
+    Found f;
+    f.install = nativeInstallHint();
+    QString tooOld;
+    if (const QString gdb = findTool({QStringLiteral("gdb")}); !gdb.isEmpty()) {
+        const QString first = runQuick(gdb, {QStringLiteral("--version")}).section(QLatin1Char('\n'), 0, 0);
+        static const QRegularExpression ver(QStringLiteral("(\\d+)\\.(\\d+)"));
+        int major = 0;
+        QString version;
+        for (auto it = ver.globalMatch(first); it.hasNext();) { // the last number on the line: "GNU gdb (Ubuntu 15.1-1…) 15.1"
+            const QRegularExpressionMatch m = it.next();
+            major = m.captured(1).toInt();
+            version = m.captured(0);
+        }
+        if (major >= 14) {
+            f.id = QStringLiteral("gdb");
+            f.name = QStringLiteral("GDB %1").arg(version);
+            f.program = gdb;
+            f.args = {QStringLiteral("--quiet"), QStringLiteral("-i"), QStringLiteral("dap")};
+            cached = f;
+            return f;
+        }
+        if (major > 0)
+            tooOld = QObject::tr("GDB %1 is too old: debugging needs GDB 14 or newer").arg(version);
+    }
+    if (const QString dap = findLldbDap(); !dap.isEmpty()) {
+        f.id = QStringLiteral("lldb-dap");
+        f.name = QFileInfo(dap).completeBaseName();
+        f.program = dap;
+        cached = f;
+        return f;
+    }
+    f.problem = tooOld.isEmpty() ? QObject::tr("No debugger found: neither GDB 14+ nor lldb-dap is installed") : tooOld;
+    cached = f;
+    return f;
+}
+
+Found python(const QString &interpreter)
+{
+    static QHash<QString, Found> cache;
+    const QString key = interpreter + QLatin1Char('|') + QString::number(QFileInfo(interpreter).lastModified().toMSecsSinceEpoch());
+    if (auto it = cache.constFind(key); it != cache.cend() && it->ok())
+        return *it; // a missing debugpy is looked for again: the user may have installed it meanwhile
+    Found f;
+    f.install = QStringLiteral("%1 -m pip install debugpy").arg(interpreter);
+    if (interpreter.isEmpty() || !QFileInfo(interpreter).exists()) {
+        f.problem = QObject::tr("No Python interpreter found");
+        return f;
+    }
+    const QString out = runQuick(interpreter, {QStringLiteral("-c"), QStringLiteral("import debugpy; print(debugpy.__version__)")}).trimmed();
+    static const QRegularExpression ver(QStringLiteral("^\\d+\\.\\d+"));
+    if (!ver.match(out).hasMatch()) {
+        f.problem = QObject::tr("debugpy is not installed in %1").arg(QDir::toNativeSeparators(interpreter));
+        return f;
+    }
+    f.id = QStringLiteral("debugpy");
+    f.name = QStringLiteral("debugpy %1").arg(out);
+    f.program = interpreter;
+    f.args = {QStringLiteral("-m"), QStringLiteral("debugpy.adapter")};
+    cache.insert(key, f);
+    return f;
+}
+
+DapLaunch nativeLaunch(const Found &adapter, const QString &program, const QStringList &args, const QString &workDir)
+{
+    DapLaunch l;
+    l.adapter = adapter.program;
+    l.adapterArgs = adapter.args;
+    l.adapterId = adapter.id;
+    l.workDir = workDir;
+    l.launch = QJsonObject{{"program", program}, {"args", QJsonArray::fromStringList(args)}, {"cwd", workDir}};
+    if (adapter.id == QLatin1String("gdb"))
+        l.launch.insert("stopAtBeginningOfMainSubprogram", false);
+    else
+        l.launch.insert("stopOnEntry", false);
+    return l;
+}
+
+DapLaunch pythonLaunch(const Found &adapter, const QString &interpreter, const QString &script, bool module, const QStringList &args,
+                       const QString &workDir)
+{
+    DapLaunch l;
+    l.adapter = adapter.program;
+    l.adapterArgs = adapter.args;
+    l.adapterId = adapter.id;
+    l.workDir = workDir;
+    l.launch = QJsonObject{{"name", "QODE"}, {"type", "python"}, {"request", "launch"}, {module ? "module" : "program", script},
+                           {"args", QJsonArray::fromStringList(args)}, {"cwd", workDir}, {"python", QJsonArray{interpreter}},
+                           {"justMyCode", true}, {"console", "internalConsole"}, {"redirectOutput", true}};
+    return l;
+}
+
+} // namespace DebugAdapters

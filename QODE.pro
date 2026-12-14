@@ -277,7 +277,10 @@ SOURCES += \
     src/jvm/DependencyDialog.cpp \
     src/jvm/ScriptCheck.cpp \
     src/debug/DebugWorker.cpp \
+    src/debug/DapClient.cpp \
+    src/debug/DebugAdapters.cpp \
     src/debug/DebugSession.cpp \
+    src/debug/DebugSessionDap.cpp \
     src/debug/DebugPanel.cpp \
     src/media/GifExportDialog.cpp \
     src/media/GifWriter.cpp \
@@ -605,6 +608,8 @@ HEADERS += \
     src/debug/JdwpWire.h \
     src/debug/DebugTypes.h \
     src/debug/DebugWorker.h \
+    src/debug/DapClient.h \
+    src/debug/DebugAdapters.h \
     src/debug/DebugSession.h \
     src/debug/DebugPanel.h \
     src/media/GifExportDialog.h \

@@ -518,7 +518,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### D0. Debug adapter foundation (prerequisite for #23, #24)
+### D0. Debug adapter foundation (prerequisite for #23, #24) — ✅ DONE (steps 1, 3, 4: DapClient, the DAP backend of DebugSession, DebugAdapters with install hints; step 2's tool group rename and launching from the UI come with #23 / #24)
 **New, Big. Not in the audit; needed to do #23 / #24 without two separate debuggers.**
 
 1. `debug/DapClient`: Debug Adapter Protocol over stdio (`Content-Length` framing, like LSP; reuse the LSP framing code). Requests: initialize, launch/attach, setBreakpoints, configurationDone, threads, stackTrace, scopes, variables, evaluate, next/stepIn/stepOut/continue, disconnect. Events: stopped, output, terminated, exited.

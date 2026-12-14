@@ -336,12 +336,14 @@ void DebugPanel::onStopped(const DebugStop &stop)
     int first = -1;
     for (int i = 0; i < m_frameData.size(); ++i) {
         DebugFrame &f = m_frameData[i];
-        if (m_resolve && !f.sourceName.isEmpty())
+        if (m_resolve && !f.sourceName.isEmpty() && f.path.isEmpty() && !m_session->isDap()) // a debug adapter gives the file itself
             f.path = m_resolve(f.pkgPath, f.sourceName);
         const QString cls = f.className.section(QLatin1Char('.'), -1);
+        const QString name = cls.isEmpty() ? f.method : cls + QLatin1Char('.') + f.method;
         const QString where = f.sourceName.isEmpty() ? tr("no source") : QStringLiteral("%1:%2").arg(f.sourceName).arg(f.line);
-        auto *it = new QListWidgetItem(QStringLiteral("%1.%2  —  %3").arg(cls, f.method, where), m_frames);
-        it->setToolTip(f.className + QLatin1Char('.') + f.method + (f.path.isEmpty() ? QString() : QLatin1Char('\n') + f.path));
+        auto *it = new QListWidgetItem(QStringLiteral("%1  —  %2").arg(name, where), m_frames);
+        it->setToolTip((f.className.isEmpty() ? f.method : f.className + QLatin1Char('.') + f.method)
+                       + (f.path.isEmpty() ? QString() : QLatin1Char('\n') + f.path));
         if (f.path.isEmpty()) {
             it->setForeground(t.textMuted);
         } else {

@@ -1,16 +1,33 @@
 #pragma once
 
+#include "debug/DapClient.h" // the full type behind QPointer (Qt 6.4)
 #include "debug/DebugTypes.h"
 
+#include <QJsonObject>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
+#include <QStringList>
 
 class DebugWorker;
 class QThread;
 
-// One debug session at a time: the JVM runs in the terminal with a JDWP agent listening on a port QODE picked
-// (suspend=y, so nothing runs before the breakpoints are in place), and the session attaches to it. The JDWP client
-// (DebugWorker) runs on its own thread; this object is the window's side of it.
+// A program started under a debug adapter (the Debug Adapter Protocol half of a session; debug/DebugAdapters finds one).
+struct DapLaunch {
+    QString adapter;         // the adapter's program: gdb, lldb-dap, the venv's python
+    QStringList adapterArgs; // -i dap, -m debugpy.adapter …
+    QString adapterId;       // initialize's adapterID: "gdb", "lldb-dap", "debugpy"
+    QString workDir;
+    QJsonObject launch;      // the launch request's arguments (program, args, cwd …; adapter specific)
+};
+
+// One debug session at a time, with one of two backends behind the same calls and signals (the panel, the gutter and
+// the chat's debug tools use either):
+// - JVM (start): the JVM runs in the terminal with a JDWP agent listening on a port QODE picked (suspend=y, so nothing
+//   runs before the breakpoints are in place), and the session attaches to it. The JDWP client (DebugWorker) runs on its
+//   own thread.
+// - Debug adapter (startDap, DebugSessionDap.cpp): native programs through gdb / lldb-dap, Python through debugpy. The
+//   adapter starts the program; its output arrives as output().
 class DebugSession : public QObject
 {
     Q_OBJECT
@@ -26,6 +43,10 @@ public:
 
     // Attaches to the JVM that is about to listen on `port` (it may still be building: waits up to `waitMs`).
     void start(int port, const QList<DebugSourceBreakpoints> &breakpoints, bool breakOnUncaught, int waitMs = 10 * 60 * 1000);
+    // Starts `launch.adapter`, initializes it, launches the program and, once the adapter is ready, sends the breakpoints
+    // (by file path) and the uncaught-exception filter when it offers one.
+    void startDap(const DapLaunch &launch, const QList<DebugSourceBreakpoints> &breakpoints, bool breakOnUncaught);
+    bool isDap() const { return m_dap != nullptr; }
     State state() const { return m_state; }
     bool isActive() const { return m_state != State::Idle; }
     const DebugStop &lastStop() const { return m_stop; }
@@ -51,12 +72,31 @@ signals:
     void evaluated(int token, const DebugVariable &result, const QString &error);
     void breakpointVerified(const QString &path, int line);
     void message(const QString &text);
+    void output(const QString &category, const QString &text); // a debug adapter's program output (stdout, stderr, console)
     void finished(const QString &reason);
 
 private:
     void step(int depth);
     void setState(State s);
     void cleanup();
+
+    // Debug adapter (DebugSessionDap.cpp)
+    void dapEvent(const QString &name, const QJsonObject &body);
+    void dapStopped(quint64 thread, const QString &reason, const QString &text);
+    void dapFetchStack(quint64 thread, const QString &reason, const QString &exception);
+    void dapSendBreakpoints();
+    void dapEnd(const QString &reason);
+    void dapStep(const QString &command);
+    QPointer<DapClient> m_dap;
+    QJsonObject m_dapCaps;
+    QString m_dapAdapter;
+    QList<DebugSourceBreakpoints> m_dapBreakpoints;
+    QSet<QString> m_dapSent;     // files whose breakpoints the adapter has (an emptied file is sent again, empty)
+    bool m_dapUncaught = false;
+    bool m_dapConfigured = false;
+    bool m_dapEnding = false;
+    QString m_dapExit;           // "exited with code 3" from the exited event
+    QList<QPair<quint64, QString>> m_dapThreads;
 
     State m_state = State::Idle;
     QThread *m_thread = nullptr;

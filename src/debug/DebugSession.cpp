@@ -1,9 +1,28 @@
 #include "debug/DebugSession.h"
 
+#include "debug/DapClient.h"
 #include "debug/DebugWorker.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
 
 #include <QTcpServer>
 #include <QThread>
+#include <QTimer>
+
+#include <memory>
+
+namespace {
+DebugVariable dapVariable(const QJsonObject &v)
+{
+    DebugVariable out;
+    out.name = v.value("name").toString();
+    out.type = v.value("type").toString();
+    out.value = v.value("value").toString();
+    out.objectId = quint64(v.value("variablesReference").toDouble());
+    return out;
+}
+} // namespace
 
 DebugSession::DebugSession(QObject *parent)
     : QObject(parent)
@@ -22,6 +41,10 @@ DebugSession::~DebugSession()
         QMetaObject::invokeMethod(w, [w] { w->stop(false); }, Qt::BlockingQueuedConnection);
     }
     cleanup();
+    if (m_dap) {
+        m_dap->disconnect(this);
+        m_dap->kill();
+    }
 }
 
 int DebugSession::freePort()
@@ -43,6 +66,12 @@ void DebugSession::start(int port, const QList<DebugSourceBreakpoints> &breakpoi
         DebugWorker *w = m_worker;
         QMetaObject::invokeMethod(w, [w] { w->stop(true); }, Qt::BlockingQueuedConnection);
         cleanup();
+    }
+    if (m_dap) { // a debug adapter's session (perhaps still ending): dropped without its last signals
+        m_dap->disconnect(this);
+        m_dap->kill();
+        m_dap->deleteLater();
+        m_dap = nullptr;
     }
     m_stop = {};
     m_thread = new QThread(this);
@@ -121,36 +150,72 @@ void DebugSession::setState(State s)
 
 void DebugSession::setBreakpoints(const QList<DebugSourceBreakpoints> &breakpoints)
 {
+    if (m_dap) {
+        m_dapBreakpoints = breakpoints;
+        if (m_dapConfigured)
+            dapSendBreakpoints();
+        return;
+    }
     if (DebugWorker *w = m_worker)
         QMetaObject::invokeMethod(w, [w, breakpoints] { w->setBreakpoints(breakpoints); });
 }
 
 void DebugSession::resume()
 {
+    if (m_dap) {
+        dapStep(QStringLiteral("continue"));
+        return;
+    }
     if (DebugWorker *w = m_worker; w && m_state == State::Suspended)
         QMetaObject::invokeMethod(w, [w] { w->resume(); });
 }
 
 void DebugSession::step(int depth)
 {
+    if (m_dap) {
+        dapStep(depth == 1 ? QStringLiteral("next") : depth == 0 ? QStringLiteral("stepIn") : QStringLiteral("stepOut"));
+        return;
+    }
     if (DebugWorker *w = m_worker; w && m_state == State::Suspended)
         QMetaObject::invokeMethod(w, [w, depth] { w->step(depth); });
 }
 
 void DebugSession::pause()
 {
+    if (m_dap) {
+        if (m_state == State::Running)
+            m_dap->request(QStringLiteral("pause"), QJsonObject{{"threadId", qint64(m_dapThreads.isEmpty() ? 1 : m_dapThreads.first().first)}});
+        return;
+    }
     if (DebugWorker *w = m_worker; w && m_state == State::Running)
         QMetaObject::invokeMethod(w, [w] { w->pause(); });
 }
 
 void DebugSession::stop(bool terminate, const QString &reason)
 {
+    if (m_dap) {
+        if (!reason.isEmpty())
+            m_dapExit = reason;
+        if (m_dapEnding)
+            return;
+        m_dapEnding = true;
+        DapClient *client = m_dap;
+        client->request(QStringLiteral("disconnect"), QJsonObject{{"terminateDebuggee", terminate}},
+                        [client](bool, const QJsonObject &, const QString &) { QTimer::singleShot(1000, client, [client] { client->kill(); }); });
+        QTimer::singleShot(4000, client, [client] { client->kill(); }); // an adapter that does not answer
+        return;
+    }
     if (DebugWorker *w = m_worker)
         QMetaObject::invokeMethod(w, [w, terminate, reason] { w->stop(terminate, reason); });
 }
 
 void DebugSession::selectThread(quint64 thread)
 {
+    if (m_dap) {
+        if (m_state == State::Suspended)
+            dapFetchStack(thread, m_stop.reason, m_stop.thread == thread ? m_stop.exception : QString());
+        return;
+    }
     if (DebugWorker *w = m_worker)
         QMetaObject::invokeMethod(w, [w, thread] { w->selectThread(thread); });
 }
@@ -158,6 +223,63 @@ void DebugSession::selectThread(quint64 thread)
 int DebugSession::selectFrame(quint64 thread, int frameIndex)
 {
     const int token = ++m_token;
+    if (m_dap) {
+        // The frame's scopes: the cheap ones (arguments, locals) opened in order, the expensive ones (registers,
+        // globals) as entries that open on demand.
+        if (thread != m_stop.thread || frameIndex < 0 || frameIndex >= m_stop.frames.size())
+            return token;
+        DapClient *client = m_dap;
+        client->request(QStringLiteral("scopes"), QJsonObject{{"frameId", qint64(m_stop.frames.at(frameIndex).frameId)}},
+                        [this, client, token](bool ok, const QJsonObject &body, const QString &) {
+                            if (client != m_dap)
+                                return;
+                            struct Gather {
+                                QList<QList<DebugVariable>> parts;
+                                QList<DebugVariable> more;
+                                int waiting = 0;
+                            };
+                            auto g = std::make_shared<Gather>();
+                            QList<quint64> open;
+                            for (const QJsonValue &v : ok ? body.value("scopes").toArray() : QJsonArray()) {
+                                const QJsonObject sc = v.toObject();
+                                DebugVariable entry;
+                                entry.name = sc.value("name").toString();
+                                entry.objectId = quint64(sc.value("variablesReference").toDouble());
+                                if (!entry.objectId)
+                                    continue;
+                                const QString hint = sc.value("presentationHint").toString();
+                                const bool folded = sc.value("expensive").toBool() || hint == QLatin1String("registers")
+                                                    || entry.name.contains(QLatin1String("register"), Qt::CaseInsensitive)
+                                                    || entry.name.startsWith(QLatin1String("Global"), Qt::CaseInsensitive); // gdb marks neither as expensive
+                                if (folded || open.size() >= 3)
+                                    g->more << entry;
+                                else
+                                    open << entry.objectId;
+                            }
+                            if (open.isEmpty()) {
+                                emit variables(token, g->more);
+                                return;
+                            }
+                            g->parts.resize(open.size());
+                            g->waiting = int(open.size());
+                            for (int i = 0; i < open.size(); ++i)
+                                client->request(QStringLiteral("variables"), QJsonObject{{"variablesReference", qint64(open.at(i))}},
+                                                [this, client, token, g, i](bool ok, const QJsonObject &body, const QString &) {
+                                                    if (client != m_dap)
+                                                        return;
+                                                    if (ok)
+                                                        for (const QJsonValue &v : body.value("variables").toArray())
+                                                            g->parts[i] << dapVariable(v.toObject());
+                                                    if (--g->waiting > 0)
+                                                        return;
+                                                    QList<DebugVariable> all;
+                                                    for (const auto &p : std::as_const(g->parts))
+                                                        all << p;
+                                                    emit variables(token, all + g->more);
+                                                });
+                        });
+        return token;
+    }
     if (DebugWorker *w = m_worker)
         QMetaObject::invokeMethod(w, [w, token, thread, frameIndex] { w->selectFrame(token, thread, frameIndex); });
     return token;
@@ -166,6 +288,20 @@ int DebugSession::selectFrame(quint64 thread, int frameIndex)
 int DebugSession::expand(quint64 objectId)
 {
     const int token = ++m_token;
+    if (m_dap) {
+        DapClient *client = m_dap;
+        client->request(QStringLiteral("variables"), QJsonObject{{"variablesReference", qint64(objectId)}},
+                        [this, client, token](bool ok, const QJsonObject &body, const QString &) {
+                            if (client != m_dap)
+                                return;
+                            QList<DebugVariable> vars;
+                            if (ok)
+                                for (const QJsonValue &v : body.value("variables").toArray())
+                                    vars << dapVariable(v.toObject());
+                            emit variables(token, vars);
+                        });
+        return token;
+    }
     if (DebugWorker *w = m_worker)
         QMetaObject::invokeMethod(w, [w, token, objectId] { w->expand(token, objectId); });
     return token;
@@ -174,6 +310,27 @@ int DebugSession::expand(quint64 objectId)
 int DebugSession::evaluate(quint64 thread, int frameIndex, const QString &expression)
 {
     const int token = ++m_token;
+    if (m_dap) {
+        QJsonObject args{{"expression", expression}, {"context", "watch"}}; // "repl" is a gdb / lldb command line
+        if (thread == m_stop.thread && frameIndex >= 0 && frameIndex < m_stop.frames.size())
+            args.insert("frameId", qint64(m_stop.frames.at(frameIndex).frameId));
+        DapClient *client = m_dap;
+        client->request(QStringLiteral("evaluate"), args, [this, client, token, expression](bool ok, const QJsonObject &body, const QString &msg) {
+            if (client != m_dap)
+                return;
+            DebugVariable v;
+            v.name = expression;
+            if (!ok) {
+                emit evaluated(token, v, msg.isEmpty() ? tr("could not evaluate it") : msg);
+                return;
+            }
+            v.value = body.value("result").toString();
+            v.type = body.value("type").toString();
+            v.objectId = quint64(body.value("variablesReference").toDouble());
+            emit evaluated(token, v, QString());
+        });
+        return token;
+    }
     if (DebugWorker *w = m_worker)
         QMetaObject::invokeMethod(w, [w, token, thread, frameIndex, expression] { w->evaluate(token, thread, frameIndex, expression); });
     return token;

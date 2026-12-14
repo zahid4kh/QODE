@@ -508,6 +508,15 @@ bool AgentRun::runTools()
     QVector<ToolResult> results;
     bool end = true; // every call finished the user's request (see AgentTools::endsTurn)
     m_tools->beginRound();
+    QVector<QPair<QString, QJsonObject>> planned;
+    for (const QJsonValue &v : std::as_const(m_modelParts)) {
+        const QJsonObject call = v.toObject().value("functionCall").toObject();
+        if (!call.isEmpty())
+            planned.append({call.value("name").toString(), call.value("args").toObject()});
+    }
+    m_inTools = true;
+    m_tools->prepareRound(planned); // explore calls start side by side
+    m_inTools = false;
     for (const QJsonValue &v : std::as_const(m_modelParts)) {
         const QJsonObject call = v.toObject().value("functionCall").toObject();
         if (call.isEmpty())

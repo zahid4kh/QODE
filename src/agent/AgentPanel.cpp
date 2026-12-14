@@ -654,6 +654,7 @@ AgentPanel::AgentPanel(QWidget *parent)
         return m_index->search(query, scope, max, unsaved, note);
     };
     hooks.explore = [this](const QString &question, const QStringList &paths) { return runExplore(question, paths); };
+    hooks.exploreAhead = [this](const QVector<QPair<QString, QStringList>> &questions) { exploreAhead(questions); };
     m_tools.setHooks(hooks);
 
     // Undo / redo reach the files through the editor tabs, so open documents stay in sync with the disk.
@@ -1611,6 +1612,7 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
     m_live.turn = turn;
     m_live.mode = mode;
     m_subUsage = AgentRun::Usage();
+    m_exploreReady.clear();
     m_runClock.start();
 
     m_input->clear();
@@ -2358,8 +2360,9 @@ void AgentPanel::stop()
         m_gemini->cancel();
         m_claude->cancel();
     } else if (m_run) {
-        if (m_explore)
-            m_explore->cancel(); // the parent's explore call returns "cancelled", then the parent stops
+        for (const QPointer<AgentRun> &e : std::as_const(m_explores))
+            if (e)
+                e->cancel(); // the parent's explore call returns "cancelled", then the parent stops
         m_run->cancel(); // reports "Stopped." through failed()
     }
 }
@@ -2374,8 +2377,9 @@ void AgentPanel::abandonRun()
         m_claude->cancel();
     }
     endApproval(Approval::Deny);
-    if (m_explore)
-        m_explore->cancel();
+    for (const QPointer<AgentRun> &e : std::as_const(m_explores))
+        if (e)
+            e->cancel();
     if (!m_run)
         return;
     AgentRun *run = m_run;
@@ -2893,15 +2897,17 @@ void AgentPanel::waitForTypingPause(const QVector<AiEdits::Edit> &edits)
     updateContext();
 }
 
-ToolResult AgentPanel::runExplore(const QString &question, const QStringList &paths)
+namespace {
+QString exploreKey(const QString &question, const QStringList &paths)
 {
-    if (m_explore || !m_run) {
-        ToolResult busy;
-        busy.ok = false;
-        busy.response = QJsonObject{{"error", "explore is busy"}};
-        busy.summary = QStringLiteral("busy");
-        return busy;
-    }
+    return question.trimmed() + QLatin1Char('\n') + paths.join(QLatin1Char('\n'));
+}
+} // namespace
+
+// One explore helper: a nested run with the read-only tools (AgentTools::setSubTask, set by the caller) and a fresh
+// history. Its requests go into the live turn's log; finishExplore turns what it found into the tool's answer.
+AgentPanel::ExploreJob *AgentPanel::startExplore(const QString &question, const QStringList &paths)
+{
     const AiEnv::Provider prov = provider();
     const bool own = SettingsManager::instance().aiExploreWithChatModel();
     const QString model = own ? m_modelName
@@ -2926,24 +2932,18 @@ ToolResult AgentPanel::runExplore(const QString &question, const QStringList &pa
         ask += QStringLiteral("\n\nStart from: %1").arg(paths.join(QStringLiteral(", ")));
     cfg.contents = QJsonArray{QJsonObject{{"role", "user"}, {"parts", userParts(ask, {})}}};
 
-    const bool wasReadOnly = m_tools.readOnly();
-    m_tools.setSubTask(true);
-    auto *run = new AgentRun(&m_tools, this);
-    m_explore = run;
-    QString answer, error;
-    int calls = 0;
-    QStringList trail; // the calls in words, for the row's details and the digest
-    QEventLoop loop;
-    const QString parentStatus = m_status;
-    connect(run, &AgentRun::textDelta, this, [&answer](const QString &t) { answer += t; });
-    connect(run, &AgentRun::toolStarted, this, [this, &calls, &trail](const QString &, const QString &call) {
-        ++calls;
-        trail << call;
-        m_status = tr("Exploring: %1").arg(call);
+    auto *job = new ExploreJob;
+    job->run = new AgentRun(&m_tools, this);
+    m_explores.append(job->run);
+    AgentRun *run = job->run;
+    connect(run, &AgentRun::textDelta, this, [job](const QString &t) { job->answer += t; });
+    connect(run, &AgentRun::toolStarted, this, [this, job](const QString &, const QString &call) {
+        ++job->calls;
+        job->trail << call;
+        m_status = m_explores.size() > 1 ? tr("Exploring (%1 at once): %2").arg(m_explores.size()).arg(call) : tr("Exploring: %1").arg(call);
         updateContext();
     });
-    AgentRun::Usage used;
-    connect(run, &AgentRun::usage, this, [&used](const AgentRun::Usage &u) { used = u; });
+    connect(run, &AgentRun::usage, this, [job](const AgentRun::Usage &u) { job->used = u; });
     connect(run, &AgentRun::requestProgress, this, [this, model](const RequestStats &r) {
         RequestStats x = r;
         x.model = model;
@@ -2953,31 +2953,56 @@ ToolResult AgentPanel::runExplore(const QString &question, const QStringList &pa
             m_liveView->setLiveStats(m_live.requestLog, x, !x.done, m_runClock.elapsed());
         updateUsage();
     });
-    connect(run, &AgentRun::finished, &loop, &QEventLoop::quit);
-    connect(run, &AgentRun::failed, &loop, [&loop, &error](const QString &e) {
-        error = e;
-        loop.quit();
+    connect(run, &AgentRun::finished, this, [job] { job->done = true; });
+    connect(run, &AgentRun::failed, this, [job](const QString &e) {
+        job->error = e;
+        job->done = true;
     });
     run->start(cfg);
-    if (run->running())
-        loop.exec();
+    if (!run->running())
+        job->done = true;
+    return job;
+}
+
+// Waits (a local event loop: the window stays live) until every job has finished.
+void AgentPanel::waitExplore(const QVector<ExploreJob *> &jobs)
+{
+    auto allDone = [&jobs] {
+        for (const ExploreJob *j : jobs)
+            if (!j->done)
+                return false;
+        return true;
+    };
+    if (allDone())
+        return;
+    QEventLoop loop;
+    for (ExploreJob *j : jobs) {
+        connect(j->run, &AgentRun::finished, &loop, [&] { if (allDone()) loop.quit(); }, Qt::QueuedConnection);
+        connect(j->run, &AgentRun::failed, &loop, [&] { if (allDone()) loop.quit(); }, Qt::QueuedConnection);
+    }
+    loop.exec();
+}
+
+// The job's answer as the explore tool's result (the job is deleted).
+ToolResult AgentPanel::finishExplore(ExploreJob *job)
+{
+    AgentRun *run = job->run;
+    m_explores.removeAll(QPointer<AgentRun>(run));
     run->disconnect(this);
     run->deleteLater();
-    m_explore = nullptr;
-    m_tools.setSubTask(false);
-    m_tools.setReadOnly(wasReadOnly);
-    m_status = parentStatus;
-    updateContext();
-    m_subUsage.requests += used.requests;
-    m_subUsage.prompt += used.prompt;
-    m_subUsage.cached += used.cached;
-    m_subUsage.output += used.output;
+    m_subUsage.requests += job->used.requests;
+    m_subUsage.prompt += job->used.prompt;
+    m_subUsage.cached += job->used.cached;
+    m_subUsage.output += job->used.output;
 
-    answer = answer.trimmed();
+    QString answer = job->answer.trimmed();
+    const QString error = job->error;
+    const int calls = job->calls;
+    ToolResult r;
+    r.output = job->trail.join(QLatin1Char('\n'));
+    delete job;
     if (answer.size() > 3000)
         answer = answer.left(3000) + QStringLiteral("\n… (clipped)");
-    ToolResult r;
-    r.output = trail.join(QLatin1Char('\n'));
     if (answer.isEmpty()) {
         r.ok = false;
         r.response = QJsonObject{{"error", error.isEmpty() ? QStringLiteral("the helper found no answer; search and read yourself") : error}};
@@ -2990,6 +3015,59 @@ ToolResult AgentPanel::runExplore(const QString &question, const QStringList &pa
     r.response = resp;
     r.summary = tr("answered after %n call(s)", nullptr, calls);
     return r;
+}
+
+// Runs `jobs` (at most kExploreAtOnce side by side) and returns their results in the same order.
+QVector<ToolResult> AgentPanel::runExplores(const QVector<QPair<QString, QStringList>> &questions)
+{
+    constexpr int kExploreAtOnce = 4; // more would mostly meet the provider's rate limit
+    QVector<ToolResult> results;
+    const bool wasReadOnly = m_tools.readOnly();
+    const QString parentStatus = m_status;
+    m_tools.setSubTask(true);
+    for (int from = 0; from < questions.size(); from += kExploreAtOnce) {
+        QVector<ExploreJob *> jobs;
+        for (int i = from; i < qMin(from + kExploreAtOnce, int(questions.size())); ++i)
+            jobs.append(startExplore(questions.at(i).first, questions.at(i).second));
+        waitExplore(jobs);
+        for (ExploreJob *j : jobs)
+            results.append(finishExplore(j));
+        if (m_tools.cancelled())
+            break;
+    }
+    m_tools.setSubTask(false);
+    m_tools.setReadOnly(wasReadOnly);
+    m_status = parentStatus;
+    updateContext();
+    return results;
+}
+
+ToolResult AgentPanel::runExplore(const QString &question, const QStringList &paths)
+{
+    const auto ready = m_exploreReady.find(exploreKey(question, paths));
+    if (ready != m_exploreReady.end()) { // answered side by side with the round's other explore calls (exploreAhead)
+        const ToolResult r = ready.value();
+        m_exploreReady.erase(ready);
+        return r;
+    }
+    if (!m_explores.isEmpty() || !m_run) {
+        ToolResult busy;
+        busy.ok = false;
+        busy.response = QJsonObject{{"error", "explore is busy"}};
+        busy.summary = QStringLiteral("busy");
+        return busy;
+    }
+    return runExplores({{question, paths}}).value(0);
+}
+
+void AgentPanel::exploreAhead(const QVector<QPair<QString, QStringList>> &questions)
+{
+    m_exploreReady.clear();
+    if (!m_explores.isEmpty() || !m_run)
+        return;
+    const QVector<ToolResult> results = runExplores(questions);
+    for (int i = 0; i < results.size(); ++i)
+        m_exploreReady.insert(exploreKey(questions.at(i).first, questions.at(i).second), results.at(i));
 }
 
 void AgentPanel::setMode(const QString &mode)

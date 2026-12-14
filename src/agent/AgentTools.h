@@ -91,6 +91,9 @@ public:
         std::function<bool(const QString &tool, const QString &title, const QString &detail, const QJsonObject &args, QString *note)> approve;
         // explore: answers a read-only research question with a nested run of its own (AgentPanel::runExplore).
         std::function<ToolResult(const QString &question, const QStringList &paths)> explore;
+        // Several explore calls in one round: runs them side by side before the round's first call (prepareRound); each
+        // explore call then returns its waiting answer.
+        std::function<void(const QVector<QPair<QString, QStringList>> &questions)> exploreAhead;
         // Drives the window around the chat (panels, theme, editor options, language servers; MainWindowIde.cpp). Paths in
         // `args` are absolute and already confined to the project. An "error" key in the answer means it failed.
         std::function<QJsonObject(const QString &action, const QJsonObject &args)> ide;
@@ -177,6 +180,8 @@ public:
         qint64 savedAt = 0;
     };
     void beginRound(); // notes how far each running web server's output and the preview's console are
+    // The round's calls before the first one runs: two or more explore calls start side by side (Hooks::exploreAhead).
+    void prepareRound(const QVector<QPair<QString, QJsonObject>> &calls);
     DevCheck startDevCheck(const QVector<ToolResult> &results);
     ToolResult finishDevCheck(const DevCheck &check);
     static QString devCheckCall(const QString &server) { return QStringLiteral("Check the %1 dev server for errors").arg(server); }

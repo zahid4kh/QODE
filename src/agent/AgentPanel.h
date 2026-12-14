@@ -144,6 +144,20 @@ private:
     // The explore tool (AgentTools::Hooks::explore): a nested run with the read-only tools and a fresh history, waited for
     // inside the parent's tool call.
     ToolResult runExplore(const QString &question, const QStringList &paths);
+    // Several explore calls in one round (AgentTools::Hooks::exploreAhead): run side by side, answers kept for runExplore.
+    void exploreAhead(const QVector<QPair<QString, QStringList>> &questions);
+    struct ExploreJob {
+        QPointer<AgentRun> run;
+        QString answer, error;
+        int calls = 0;
+        QStringList trail; // the calls in words, for the row's details and the digest
+        AgentRun::Usage used;
+        bool done = false;
+    };
+    ExploreJob *startExplore(const QString &question, const QStringList &paths);
+    void waitExplore(const QVector<ExploreJob *> &jobs);
+    ToolResult finishExplore(ExploreJob *job);
+    QVector<ToolResult> runExplores(const QVector<QPair<QString, QStringList>> &questions);
     void editPlan(const Message &plan);
     void rejectFile(int turn, const QString &path);
     void restoreFile(const QString &path);
@@ -261,7 +275,8 @@ private:
     claudecode::ContextMeter *m_meter = nullptr; // how full the context is; click compacts
     QPushButton *m_modelBtn;
     QToolButton *m_modeBtn = nullptr;     // Act / Plan / Ask
-    QPointer<AgentRun> m_explore;         // an explore sub-task while it runs
+    QList<QPointer<AgentRun>> m_explores; // explore sub-tasks while they run (several side by side: exploreAhead)
+    QHash<QString, ToolResult> m_exploreReady; // their answers, waiting for the round's explore calls
     AgentRun::Usage m_subUsage;           // what this turn's explore sub-tasks used (added to the run's own usage)
     // Typing guard: while a run goes, the last key pressed in a code editor (when, in which document). An edit to that
     // document waits until the user pauses (waitForTypingPause).

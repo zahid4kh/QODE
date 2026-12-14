@@ -318,6 +318,28 @@ QString deniedText(const QString &note)
 }
 } // namespace
 
+namespace {
+QStringList explorePaths(const QJsonObject &a)
+{
+    QStringList paths;
+    for (const QJsonValue &v : a.value("paths").toArray())
+        paths << v.toString();
+    return paths;
+}
+} // namespace
+
+void AgentTools::prepareRound(const QVector<QPair<QString, QJsonObject>> &calls)
+{
+    if (!m_hooks.exploreAhead || m_subTask || !find(QStringLiteral("explore")))
+        return;
+    QVector<QPair<QString, QStringList>> questions;
+    for (const auto &c : calls)
+        if (c.first == QLatin1String("explore") && !c.second.value("question").toString().trimmed().isEmpty())
+            questions.append({c.second.value("question").toString(), explorePaths(c.second)});
+    if (questions.size() >= 2)
+        m_hooks.exploreAhead(questions);
+}
+
 void AgentTools::setSubTask(bool on)
 {
     if (on == m_subTask)
@@ -1969,10 +1991,7 @@ void AgentTools::registerAll()
                  return fail(QStringLiteral("explore is not available right now; search and read yourself"));
              if (str(a, "question").trimmed().isEmpty())
                  return fail(QStringLiteral("missing 'question'"));
-             QStringList paths;
-             for (const QJsonValue &v : a.value("paths").toArray())
-                 paths << v.toString();
-             return m_hooks.explore(str(a, "question"), paths);
+             return m_hooks.explore(str(a, "question"), explorePaths(a));
          },
          [](const QJsonObject &a) { return QStringLiteral("Explore: %1").arg(str(a, "question").simplified().left(120)); }, {}});
 

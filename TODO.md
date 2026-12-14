@@ -607,7 +607,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 29. Sub-tasks that only read — ✅ DONE (serial, not interleaved; the UI is the row's status line, not a nested transcript view)
+### 29. Sub-tasks that only read — ✅ DONE (several explore calls in one round run side by side, at most 4 at once; the UI is the row's status line, not a nested transcript view)
 **Audit:** New, Big. **Verdict:** Valid.
 
 **Do:**

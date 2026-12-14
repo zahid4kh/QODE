@@ -413,6 +413,15 @@ bool AgentRun::runClaudeTools(const QJsonArray &content, const QVector<bool> &ba
     QVector<ToolResult> toolResults;
     bool end = true; // every call finished the user's request (see AgentTools::endsTurn)
     m_tools->beginRound();
+    QVector<QPair<QString, QJsonObject>> planned;
+    for (int i = 0; i < content.size(); ++i) {
+        const QJsonObject block = content.at(i).toObject();
+        if (kindOf(block) == QLatin1String("tool_use") && !badInput.value(i))
+            planned.append({block.value("name").toString(), block.value("input").toObject()});
+    }
+    m_inTools = true;
+    m_tools->prepareRound(planned); // explore calls start side by side
+    m_inTools = false;
     for (int i = 0; i < content.size(); ++i) {
         const QJsonObject block = content.at(i).toObject();
         if (kindOf(block) != QLatin1String("tool_use"))

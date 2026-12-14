@@ -663,6 +663,10 @@ private:
     void buildCargoForDebug(const QString &root, const QStringList &args, const QString &workDir, bool interactive);
     void startNativeDap(const QString &program, const QStringList &args, const QString &workDir);
     QProcess *m_debugBuild = nullptr;         // cargo build before a native debug run
+    // Python through debugpy (MainWindowDebugPython.cpp); NativeDebugRequest's program is a .py file or "-m module".
+    bool pythonDebugContext(const QString &path) const; // a .py file, or a Python project
+    QString debugPythonInterpreter() const;             // the active venv's python, else the system one
+    void debugPython(const QString &file, NativeDebugRequest &req);
     QAction *m_debugProgramAct = nullptr;
     // The chat's debugger tools (MainWindowIdeDebug.cpp).
     QString ideRelative(const QString &path) const;

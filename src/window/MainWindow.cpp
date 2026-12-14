@@ -1094,12 +1094,13 @@ void MainWindow::updateActions()
     }
 
     // Debugging: a Kotlin / Java / Kotlin script file or a Gradle / Maven project (JDWP), a C / C++ / Rust file or a
-    // native project (a debug adapter).
+    // native project, a Python file or project (debug adapters).
     {
         const QString file = currentFilePath();
         const bool jvmFile = file.endsWith(QLatin1String(".kt")) || file.endsWith(QLatin1String(".java")) || JvmTools::isKotlinScript(file);
         const bool native = nativeDebugContext(file);
-        m_debugAct->setVisible(jvmFile || native || (m_projects->hasProject() && JvmTools::isJvmBuild(m_projects->root())) || m_debug->isActive());
+        m_debugAct->setVisible(jvmFile || native || pythonDebugContext(file) || (m_projects->hasProject() && JvmTools::isJvmBuild(m_projects->root()))
+                               || m_debug->isActive());
         m_debugProgramAct->setVisible(native);
     }
 

@@ -89,7 +89,7 @@ void MainWindow::setupDebugger()
         if (ed && ed->breakpointsEnabled())
             ed->toggleBreakpoint();
         else
-            statusBar()->showMessage(tr("Breakpoints work in Kotlin, Java, C, C++ and Rust files"), 4000);
+            statusBar()->showMessage(tr("Breakpoints work in Kotlin, Java, C, C++, Rust and Python files"), 4000);
     });
     connect(m_debugPanelAct, &QAction::triggered, this, [this] {
         if (rightPanelShows(m_debugPanel))
@@ -346,6 +346,11 @@ void MainWindow::startDebug()
         debugNative(path, req);
         return;
     }
+    if (DebugAdapters::languageOf(path) == QLatin1String("python")) {
+        NativeDebugRequest req;
+        debugPython(path, req);
+        return;
+    }
     if (doc && JvmTools::isKotlinScript(path)) {
         runKotlinScript(doc, true);
         return;
@@ -391,8 +396,13 @@ void MainWindow::startDebug()
         debugNative(path, req);
         return;
     }
-    statusBar()->showMessage(tr("Nothing to debug here: open a Kotlin or Java file with a main function, a Kotlin script, a C, C++ or Rust "
-                                "file, or a Gradle / Maven / Cargo / CMake / qmake project"),
+    if (pythonDebugContext(path)) {
+        NativeDebugRequest req;
+        debugPython(path, req);
+        return;
+    }
+    statusBar()->showMessage(tr("Nothing to debug here: open a Kotlin or Java file with a main function, a Kotlin script, a C, C++, Rust "
+                                "or Python file, or a Gradle / Maven / Cargo / CMake / qmake / Python project"),
                              6000);
 }
 

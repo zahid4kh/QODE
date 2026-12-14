@@ -249,12 +249,12 @@ QString QodeMcp::instructions() const
             "dynamic routes need params / paths with real values.");
     if (m_groups.contains(QLatin1String("debug")))
         text += QStringLiteral(
-            "\n- QODE has a debugger for Java and Kotlin, and for C, C++ and Rust (GDB or lldb-dap). To find out why code "
+            "\n- QODE has a debugger for Java and Kotlin, for C, C++ and Rust (GDB or lldb-dap) and for Python (debugpy). To find out why code "
             "misbehaves at run time, debug it instead of adding print statements: debug_breakpoints add at the lines to look at "
-            "(the user sees them in the editor), debug_start (a file with a main function, a Kotlin script, the Gradle / Maven / "
-            "Cargo project, or with program a C / C++ executable you built with -g; it answers at the first stop with the frames "
+            "(the user sees them in the editor), debug_start (a file with a main function, a Kotlin script, a .py file, the Gradle / "
+            "Maven / Cargo / Python project, or with program a C / C++ executable you built with -g; it answers at the first stop with the frames "
             "and variables), then debug_state, debug_step and debug_evaluate. debug_stop when done and remove the breakpoints "
-            "you added. A JVM program prints in the terminal (terminal_output), a native one in debug_state's output field.");
+            "you added. A JVM program prints in the terminal (terminal_output), a native or Python one in debug_state's output field.");
     if (m_groups.contains(QLatin1String("android")))
         text += QStringLiteral(
             "\n- Android app: QODE builds, installs and runs it. After editing, call android_check (compiles it as the build does; "

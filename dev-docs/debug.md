@@ -105,12 +105,30 @@ debug tools work with either.
   before. On an exception stop the first frame in a project file is selected (a Rust panic stops inside std).
 - The program's stdin is not connected: a program that reads input waits forever (debug_state then says "running").
 
+## Python debugging in the window (`window/MainWindowDebugPython.cpp`)
+
+- **Where Debug goes to debugpy**: a `.py` file is current (checked right after C / C++ / Rust files), or after the JVM
+  and native cases the project looks like Python (`pythonDebugContext`: pyproject.toml, setup.py, requirements.txt or
+  `.py` files at the top; cheaper than `PythonProject::detect`, since it runs on every action update). Gutter
+  breakpoints work in `.py` files.
+- **Interpreter** (`debugPythonInterpreter`): the active venv's python (`PythonEnv::activeVenv`), else the system one.
+  **What runs**: the given program (`app.py`, or `-m module`), else the current `.py` file, else the project's run
+  configuration (`PythonProject::runCommand`, `<python> -m pkg args` or `<python> script.py args`). Working folder: the
+  project. `justMyCode` is on, the uncaught-exception filter follows the panel's check box, output arrives through
+  `redirectOutput` into the OUTPUT box.
+- **No debugpy**: with a venv, a question offers Install debugpy, which opens Python Packages and runs
+  `installNow({"debugpy"})` (Debug again afterwards: `DebugAdapters::python` looks again since a missing debugpy is not
+  cached); without a venv, a note says to make one in Python Packages and opens it. Nothing is installed into the
+  system Python. The chat gets the problem and the pip command as its error.
+- debugpy gives a frame's source as a path only: the name is taken from it.
+
 ## Chat tools (group `debug`)
 
 The group was called `jvm_debug`; saved chats with that name are read as `debug` (`AgentSession`), so their tool
 declarations stay the same set (the descriptions changed with this version, one cache miss). It is offered when the
-project has Java / Kotlin or C / C++ / Rust files, a JVM build or a native project. `debug_breakpoints` takes C / C++ /
-Rust files. `debug_start` takes `program` and `args` for native code; without `program` it uses the remembered one or
+project has Java / Kotlin, C / C++ / Rust or Python files, a JVM build or a native project. `debug_breakpoints` takes C / C++ /
+Rust and Python files. `debug_start` debugs Python for a `.py` path, a `program` ending in `.py` or starting with
+`-m `, or a Python project with nothing else to debug. `debug_start` takes `program` and `args` for native code; without `program` it uses the remembered one or
 Cargo, and without either it fails with the candidates found ("pass program … Found: build/app"), since the chat never
 opens the dialog (`NativeDebugRequest::interactive` false). While cargo builds, `debug_state` answers `building`, which
 the start's wait treats as not settled. `debug_state` has an `output` field (the last 3000 characters) for adapter
@@ -140,6 +158,11 @@ In QODE (Xephyr, Ubuntu 24.04, GDB 15.1, Rust 1.99):
   breakpoint, started with `program`, read `sum = -12038` from `output` and named the `i <= n` loop; in the Rust
   project "the program crashes, find why with the debugger" read the debug skill, started the Cargo project, stopped
   at the panic and explained the division by zero. Both cleared their breakpoints and stopped.
+
+- Python (a venv without debugpy): Debug offered Install debugpy, Python Packages installed 1.8.22, the next Debug
+  stopped at app.py:4 with `i t values`, and with the breakpoint removed the uncaught `IndexError` stopped with
+  `i = 3` and Fix with QODE. From the chat ("app.py crashes, find why with the debugger") the model read the debug
+  skill, continued through the breakpoint to the exception and explained the `range(len(values) + 1)`.
 
 Not tried: lldb-dap (not installed here), attach requests, several threads, `runInTerminal`, CMake / qmake build
 folders in the dialog (only the Make project's build/), a program that reads stdin.

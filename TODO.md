@@ -539,7 +539,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 24. Python debugger and a Python server
+### 24. Python debugger and a Python server — step 2 (debugger) ✅ DONE: Debug on .py files / Python projects through debugpy in the venv (install offered), chat tools too. Step 1 (server) open
 **Audit:** New, Medium. **Verdict:** Valid (`dev-docs/agent.md`: "Python web apps (Flask, Django) have no QODE server").
 
 **Do:**

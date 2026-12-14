@@ -14,6 +14,10 @@ language server and packages.
 
 **New project**: the Python Application template (`resources/templates/python-app`, [app.md](app.md)) checks the system Python (`PythonProject::systemPython`: path and version, asked once per process) and whether it can make a venv (`systemCanMakeVenv`: `import venv, ensurepip`), and creates `.venv` with `PackageManager::createVenv` before the project opens. A venv made by uv has no pip; the README says to use `uv pip` there.
 
+**Debug**: Debug (Shift+F9) on a `.py` file or in a Python project runs it under debugpy in the active venv, with the
+JVM debugger's panel, gutter and chat tools; a missing debugpy is offered for install through the Packages dialog. See
+[debug.md](debug.md).
+
 ## Linux and Windows
 
 - **venvs:** `bin/python` on Linux, `Scripts\python.exe` on Windows. Use `Platform::venvBinDir` / `venvProgram`.

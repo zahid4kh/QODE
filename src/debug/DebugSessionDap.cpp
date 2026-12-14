@@ -227,6 +227,8 @@ void DebugSession::dapFetchStack(quint64 thread, const QString &reason, const QS
                 const QJsonObject src = f.value("source").toObject();
                 fr.sourceName = src.value("name").toString();
                 fr.path = src.value("path").toString();
+                if (fr.sourceName.isEmpty() && !fr.path.isEmpty()) // debugpy gives the path only
+                    fr.sourceName = QFileInfo(fr.path).fileName();
                 if (!fr.path.isEmpty() && !QFileInfo::exists(fr.path))
                     fr.path.clear();
                 fr.line = f.value("line").toInt();

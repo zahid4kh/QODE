@@ -383,7 +383,7 @@ QJsonObject MainWindow::ideToolGroups() const
         httpFiles = httpFiles || f.endsWith(QLatin1String(".http")) || f.endsWith(QLatin1String(".rest"));
         if (!debugFiles) {
             const QString language = DebugAdapters::languageOf(f);
-            debugFiles = language == QLatin1String("jvm") || language == QLatin1String("native");
+            debugFiles = !language.isEmpty(); // jvm, native, python
         }
         if (httpFiles && debugFiles)
             break;

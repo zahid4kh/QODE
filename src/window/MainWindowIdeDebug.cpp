@@ -7,6 +7,7 @@
 #include "debug/DebugAdapters.h"
 #include "debug/DebugSession.h"
 #include "editor/Document.h"
+#include "jvm/JvmTools.h"
 #include "editor/EditorManager.h"
 #include "editor/CodeEditor.h"
 #include "project/ProjectManager.h"
@@ -38,7 +39,7 @@ QString stateName(DebugSession::State s)
 bool debuggable(const QString &path)
 {
     const QString language = DebugAdapters::languageOf(path);
-    return language == QLatin1String("jvm") || language == QLatin1String("native");
+    return !language.isEmpty(); // jvm, native, python
 }
 
 QJsonObject variableJson(const DebugVariable &v)
@@ -72,7 +73,7 @@ QJsonObject MainWindow::ideBreakpoints(const QString &action, const QString &pat
 {
     if (action == QLatin1String("add") || action == QLatin1String("remove")) {
         if (!debuggable(path))
-            return error(QStringLiteral("breakpoints work in Java, Kotlin, C, C++ and Rust files"));
+            return error(QStringLiteral("breakpoints work in Java, Kotlin, C, C++, Rust and Python files"));
         if (line < 1)
             return error(QStringLiteral("pass line (1-based)"));
         QList<int> lines = m_breakpoints.value(path);
@@ -121,6 +122,22 @@ QJsonObject MainWindow::ideDebugStart(const QString &path, const QString &progra
     const int stops = m_debugStops;
     const QString file = path.isEmpty() ? currentFilePath() : path;
     const QString language = DebugAdapters::languageOf(file);
+    // Python: a .py path, a .py / "-m module" program, or a Python project with nothing else to debug.
+    const bool pythonProgram = program.endsWith(QLatin1String(".py")) || program.startsWith(QLatin1String("-m "));
+    if (language == QLatin1String("python") || pythonProgram
+        || (program.isEmpty() && language.isEmpty() && !nativeDebugContext(file) && pythonDebugContext(file)
+            && !(m_projects->hasProject() && JvmTools::isJvmBuild(m_projects->root())))) {
+        NativeDebugRequest req;
+        req.interactive = false;
+        req.program = pythonProgram ? program : QString();
+        req.args = QProcess::splitCommand(args);
+        debugPython(file, req);
+        if (!req.error.isEmpty())
+            return error(req.error);
+        if (!m_debug->isActive())
+            return error(m_debugEndReason.isEmpty() ? QStringLiteral("the program did not start") : m_debugEndReason);
+        return QJsonObject{{"stops", stops}, {"summary", QStringLiteral("starting")}};
+    }
     if (!program.isEmpty() || language == QLatin1String("native") || (language != QLatin1String("jvm") && nativeDebugContext(file))) {
         NativeDebugRequest req;
         req.interactive = false;
@@ -136,7 +153,7 @@ QJsonObject MainWindow::ideDebugStart(const QString &path, const QString &progra
     startDebug();
     if (!m_debug->isActive())
         return error(QStringLiteral("nothing to debug there: pass a Kotlin / Java file with a main function, a Kotlin script, a C / C++ / Rust "
-                                    "file with program, or leave path out in a Gradle / Maven / Cargo project"));
+                                    "file with program, a .py file, or leave path out in a Gradle / Maven / Cargo / Python project"));
     return QJsonObject{{"stops", stops}, {"summary", QStringLiteral("starting")}};
 }
 

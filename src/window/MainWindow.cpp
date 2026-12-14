@@ -1186,6 +1186,7 @@ void MainWindow::showQodeChat()
         showNormal();
     m_ai->setPage(AiHub::Page::Qode);
     setAgentVisible(true);
+    m_ai->openFinishedQodeChat(); // the chat QODE works or finished in, when another one is shown
     raise();
     activateWindow();
 }

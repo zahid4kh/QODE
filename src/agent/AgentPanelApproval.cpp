@@ -171,7 +171,13 @@ bool AgentPanel::approve(const QString &tool, const QString &title, const QStrin
             [denyBtn](const QString &t) { denyBtn->setText(t.trimmed().isEmpty() ? tr("Deny") : tr("Deny with note")); });
 
     state.card = card;
-    m_listLayout->insertWidget(m_listLayout->count() - 1, card);
+    if (m_viewing) { // another chat is shown: the card waits hidden until Back to It (rebuild adds it)
+        card->setParent(m_list);
+        card->hide();
+        updateBgBanner();
+    } else {
+        m_listLayout->insertWidget(m_listLayout->count() - 1, card);
+    }
     m_stick = true;
     QTimer::singleShot(0, this, [this] { m_scroll->verticalScrollBar()->setValue(m_scroll->verticalScrollBar()->maximum()); });
     // Focus goes to the card unless the user is writing the next message.
@@ -182,12 +188,14 @@ bool AgentPanel::approve(const QString &tool, const QString &title, const QStrin
     m_status = tr("Waiting for your approval");
     updateContext();
     QApplication::alert(window());
-    if (!window()->isActiveWindow() || !isVisible())
+    if (!window()->isActiveWindow() || !isVisible() || m_viewing)
         DesktopNotify::instance().notify(tr("QODE is waiting for you"), title, notifyKey(this));
 
     loop.exec();
 
     m_approval = nullptr;
+    if (m_viewing)
+        updateBgBanner();
     DesktopNotify::instance().close(notifyKey(this));
     if (state.card) {
         const bool hadFocus = state.card->isAncestorOf(QApplication::focusWidget());

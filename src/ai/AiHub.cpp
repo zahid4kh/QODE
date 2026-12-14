@@ -110,6 +110,11 @@ void AiHub::setProjectFiles(const QStringList &absolutePaths)
         m_claudeCode->setProjectFiles(absolutePaths);
 }
 
+void AiHub::openFinishedQodeChat()
+{
+    m_agent->openFinishedChat();
+}
+
 void AiHub::focusInput()
 {
     if (page() == Page::ClaudeCode)

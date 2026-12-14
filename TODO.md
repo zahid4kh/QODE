@@ -623,7 +623,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 30. Background run with a finished notice — ✅ DONE for steps 1–3 (typing guard, finished notice + top-bar chip, the approval notice opens the chat). Step 4 only made safe: switching chats asks, stops the run and keeps its partial turn; a run that goes on in the background while another chat is shown is still open (the live turn, journal and tools belong to the shown chat)
+### 30. Background run with a finished notice — ✅ DONE (steps 1–3: typing guard, finished notice + top-bar chip, the approval notice opens the chat; step 4: another chat can be shown read only while the run goes on, with Back to It, and when the run ends there the bar offers Open It; still one run at a time, nothing is sent from a shown chat)
 **Audit:** New, Big. **Verdict:** Reworked to Medium (see section 0).
 
 **Do:**

@@ -81,6 +81,9 @@ public:
     // Code from other files that matches `query` (the codebase index's keyword ranking, no network, no waiting): at most
     // `maxSections` sections and `maxChars` characters, as "== path:first-last  symbol" and the lines. For the inline edit.
     QString relatedCode(const QString &query, const QString &excludeAbs, int maxSections, int maxChars) const;
+    // The chip, a notification or the bar above the input: back to the chat QODE works in, or the one it finished in
+    // while another chat was shown.
+    void openFinishedChat();
 
 signals:
     void openFileRequested(const QString &absolute, int line = 0);
@@ -268,6 +271,22 @@ private:
     RequestStats m_liveRequest;   // its request being streamed (not in m_live.requestLog yet)
     AgentTurnView *m_liveView = nullptr;
     QPointer<AgentTurnView> m_lastTurn; // its Copy button is always shown
+    // Another chat shown while a run goes on (m_session stays the running chat, its live turn and approval card are
+    // kept hidden): read only, no actions, nothing can be sent from it.
+    bool m_viewing = false;
+    Session m_viewSession;
+    void viewChat(const Session &s);
+    void backToRunningChat();
+    void endViewing();
+    // The bar above the input: "QODE is working in X" (Back to It) while another chat is shown, "QODE finished in X"
+    // (Open It) after the run ended there.
+    QWidget *m_bgBanner = nullptr;
+    QLabel *m_bgLabel = nullptr;
+    QToolButton *m_bgOpen = nullptr, *m_bgClose = nullptr;
+    QString m_bgId, m_bgTitle;
+    bool m_bgDone = false;
+    void updateBgBanner();
+    void clearBgBanner();
     QHash<QString, QPointer<AgentTurnView>> m_turnViews; // the replies' views by turnKey, kept across rebuild()
     QElapsedTimer m_runClock;     // since the live turn started
 

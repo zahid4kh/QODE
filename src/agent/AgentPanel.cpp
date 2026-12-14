@@ -492,6 +492,27 @@ AgentPanel::AgentPanel(QWidget *parent)
     eb->addWidget(m_editLabel, 1);
     eb->addWidget(editCancel, 0, Qt::AlignTop);
     m_editBanner->hide();
+    m_bgBanner = new QWidget(this);
+    auto *bb = new QHBoxLayout(m_bgBanner);
+    bb->setContentsMargins(4, 0, 0, 0);
+    bb->setSpacing(6);
+    m_bgLabel = new QLabel(m_bgBanner);
+    m_bgLabel->setObjectName(QStringLiteral("aiWho"));
+    m_bgLabel->setWordWrap(true);
+    m_bgOpen = new QToolButton(m_bgBanner);
+    m_bgOpen->setAutoRaise(true);
+    m_bgOpen->setCursor(Qt::PointingHandCursor);
+    connect(m_bgOpen, &QToolButton::clicked, this, &AgentPanel::openFinishedChat);
+    m_bgClose = new QToolButton(m_bgBanner);
+    m_bgClose->setText(tr("Dismiss"));
+    m_bgClose->setAutoRaise(true);
+    m_bgClose->setCursor(Qt::PointingHandCursor);
+    connect(m_bgClose, &QToolButton::clicked, this, &AgentPanel::clearBgBanner);
+    bb->addWidget(m_bgLabel, 1);
+    bb->addWidget(m_bgOpen, 0, Qt::AlignTop);
+    bb->addWidget(m_bgClose, 0, Qt::AlignTop);
+    m_bgBanner->hide();
+    bottom->addWidget(m_bgBanner);
     bottom->addWidget(m_editBanner);
     bottom->addWidget(m_inputBox);
 
@@ -1055,6 +1076,8 @@ void AgentPanel::setProject(const QString &root)
     setQuote(QString());
     m_attach->clearImages(); // pictures of the other project
     loadJournal();
+    endViewing();
+    clearBgBanner();
     setBusy(false);
     updateNotice();
     updateContext();
@@ -1106,10 +1129,10 @@ void AgentPanel::updateNotice()
     m_noticeText->setText(text);
     m_noticeBtn->setText(button);
     m_noticeBtn->setVisible(!button.isEmpty());
-    const bool usable = text.isEmpty();
+    const bool usable = text.isEmpty() && !m_viewing; // a chat shown while QODE works in another is read only
     m_input->setEnabled(usable);
     m_attachBtn->setEnabled(usable);
-    m_send->setEnabled(usable || m_busy);
+    m_send->setEnabled(!m_viewing && (usable || m_busy));
     m_modelBtn->setEnabled(!m_busy);
 }
 
@@ -1156,8 +1179,9 @@ void AgentPanel::saveSession()
     m_store.save(m_session);
 }
 
-// Leaving a chat while its run goes (New Chat, another chat from the history, Delete): ask first, then stop the run and
-// keep what it did so far in the chat it belongs to. False = the user stays. Runs keep going only in the shown chat.
+// Leaving a chat while its run goes (New Chat, Delete, a project change): ask first, then stop the run and keep what
+// it did so far in the chat it belongs to. False = the user stays. Picking another chat from the history does not ask:
+// it is only shown while the run goes on (viewChat).
 bool AgentPanel::leaveRunningChat()
 {
     if (!m_run)
@@ -1165,7 +1189,7 @@ bool AgentPanel::leaveRunningChat()
     QMessageBox box(this);
     box.setIcon(QMessageBox::Question);
     box.setWindowTitle(tr("QODE is still working"));
-    box.setText(tr("QODE is still working in this chat."));
+    box.setText(m_viewing ? tr("QODE is still working in “%1”.").arg(m_session.title.left(60)) : tr("QODE is still working in this chat."));
     box.setInformativeText(tr("Stop it and switch? What it did so far stays in this chat, and its changes can be undone there."));
     QPushButton *go = box.addButton(tr("Stop and Switch"), QMessageBox::AcceptRole);
     box.addButton(tr("Keep Working"), QMessageBox::RejectRole);
@@ -1195,6 +1219,7 @@ void AgentPanel::startNewChat()
 {
     if (!leaveRunningChat())
         return;
+    endViewing();
     abandonRun();
     m_queue.clear();
     m_queueHeld = m_sendNow = false;
@@ -1216,8 +1241,18 @@ void AgentPanel::startNewChat()
 void AgentPanel::loadSession(const QString &id)
 {
     Session s;
+    if (m_run) { // QODE works on in its chat; another one is only shown (read only) until the run ends
+        if (id == m_session.id)
+            backToRunningChat();
+        else if (m_store.load(id, &s))
+            viewChat(s);
+        return;
+    }
     if (!m_store.load(id, &s) || !leaveRunningChat())
         return;
+    endViewing();
+    if (id == m_bgId)
+        clearBgBanner();
     abandonRun();
     m_queue.clear();
     m_queueHeld = m_sendNow = false;
@@ -1238,6 +1273,11 @@ void AgentPanel::loadSession(const QString &id)
 
 void AgentPanel::deleteCurrentChat()
 {
+    if (m_viewing) { // the chat shown while QODE works in another: deleted, and back to the running one
+        m_store.remove(m_viewSession.id);
+        backToRunningChat();
+        return;
+    }
     if (!leaveRunningChat())
         return;
     abandonRun();
@@ -1317,11 +1357,13 @@ void AgentPanel::rebuildHistoryMenu()
         const QString title = s.title.isEmpty() ? tr("(untitled)") : s.title;
         QAction *a = menu->addAction(QStringLiteral("%1   ·   %2").arg(title.left(48), QLocale().toString(s.updated, QLocale::ShortFormat)));
         a->setCheckable(true);
-        a->setChecked(s.id == m_session.id);
+        a->setChecked(s.id == (m_viewing ? m_viewSession.id : m_session.id));
+        if (m_run && s.id == m_session.id)
+            a->setText(a->text() + tr("   ·   QODE is working"));
         const QString id = s.id;
         connect(a, &QAction::triggered, this, [this, id] { loadSession(id); });
     }
-    if (!m_session.messages.isEmpty()) {
+    if (!(m_viewing ? m_viewSession : m_session).messages.isEmpty()) {
         menu->addSeparator();
         menu->addAction(tr("Delete this chat"), this, &AgentPanel::deleteCurrentChat);
     }
@@ -1619,6 +1661,7 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
     m_session.model = m_modelName;
     if (m_session.title.isEmpty())
         m_session.title = display.isEmpty() ? tr("Image") : display.simplified().left(60);
+    saveSession(); // in the history list while it runs (another chat can be shown meanwhile, see viewChat)
 
     m_live = Message();
     m_liveRequest = RequestStats();
@@ -1627,6 +1670,7 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
     m_live.time = QDateTime::currentDateTime();
     m_live.turn = turn;
     m_live.mode = mode;
+    clearBgBanner();
     m_live.plan = m_pendingPlan; // Apply Plan: the steps the model ticks with plan_progress
     m_pendingPlan.clear();
     m_subUsage = AgentRun::Usage();
@@ -2441,9 +2485,23 @@ void AgentPanel::finishRun(const QString &error)
     saveSession();
     saveJournal();
     scheduleProjectChanged();
+    const bool go = error.isEmpty() || m_sendNow; // after Stop or an error the queue waits
+    if (m_viewing && !(go && !m_queue.isEmpty())) {
+        // It ended while another chat was shown: that one becomes the current chat, the bar offers the finished one.
+        if (error != QLatin1String("Stopped."))
+            notifyRunEnd(error);
+        const QString ranId = m_session.id, ranTitle = m_session.title, shownId = m_viewSession.id;
+        m_sendNow = false;
+        endViewing();
+        loadSession(shownId);
+        m_bgId = ranId;
+        m_bgTitle = ranTitle;
+        m_bgDone = true;
+        updateBgBanner();
+        return;
+    }
     rebuild();
     m_input->setFocus();
-    const bool go = error.isEmpty() || m_sendNow; // after Stop or an error the queue waits
     if (error != QLatin1String("Stopped.") && !(go && !m_queue.isEmpty())) // queued messages: once, after the last
         notifyRunEnd(error);
     m_sendNow = false;
@@ -2453,6 +2511,72 @@ void AgentPanel::finishRun(const QString &error)
     updateQueue();
     if (go)
         QTimer::singleShot(0, this, &AgentPanel::sendNext);
+}
+
+// Shows `s` while QODE works on in m_session: the transcript only (no footers, no review buttons, no edit), the
+// input off. The running turn and an approval card wait hidden (rebuild).
+void AgentPanel::viewChat(const Session &s)
+{
+    m_viewing = true;
+    m_viewSession = s;
+    cancelEdit();
+    updateBgBanner();
+    updateNotice();
+    rebuild();
+}
+
+void AgentPanel::backToRunningChat()
+{
+    if (!m_viewing)
+        return;
+    endViewing();
+    updateNotice();
+    rebuild();
+}
+
+void AgentPanel::endViewing()
+{
+    if (!m_viewing)
+        return;
+    m_viewing = false;
+    m_viewSession = Session();
+    if (!m_bgDone)
+        clearBgBanner();
+}
+
+void AgentPanel::openFinishedChat()
+{
+    if (m_viewing)
+        backToRunningChat();
+    else if (m_bgDone && !m_bgId.isEmpty() && !m_run)
+        loadSession(m_bgId);
+}
+
+void AgentPanel::updateBgBanner()
+{
+    const QString title = (m_viewing ? m_session.title : m_bgTitle).simplified().left(60);
+    if (m_viewing) {
+        m_bgLabel->setText(m_approval ? tr("QODE is waiting for your answer in “%1”.").arg(title)
+                                      : tr("QODE is working in “%1”. This chat is read only until it is done.").arg(title));
+        m_bgOpen->setText(tr("Back to It"));
+        m_bgClose->hide();
+    } else if (m_bgDone && !m_bgId.isEmpty()) {
+        m_bgLabel->setText(tr("QODE finished in “%1”.").arg(title));
+        m_bgOpen->setText(tr("Open It"));
+        m_bgClose->show();
+    }
+    m_bgBanner->setVisible(m_viewing || (m_bgDone && !m_bgId.isEmpty()));
+}
+
+void AgentPanel::clearBgBanner()
+{
+    m_bgId.clear();
+    m_bgTitle.clear();
+    m_bgDone = false;
+    if (m_bgBanner)
+        m_bgBanner->setVisible(m_viewing);
+    if (m_viewing)
+        updateBgBanner();
 }
 
 // A run ended by itself: a desktop notice when QODE's window is not in front or the chat is hidden, and runFinished
@@ -2481,7 +2605,7 @@ void AgentPanel::notifyRunEnd(const QString &error)
         summary = parts.join(QStringLiteral(" · "));
     }
     emit runFinished(summary);
-    if (window()->isActiveWindow() && isVisible())
+    if (window()->isActiveWindow() && isVisible() && !m_viewing)
         return;
     QApplication::alert(window());
     DesktopNotify::instance().notify(error.isEmpty() ? tr("QODE finished") : tr("QODE stopped"), summary,
@@ -2719,7 +2843,10 @@ QWidget *AgentPanel::emptyHint()
 void AgentPanel::rebuild(bool keepScroll)
 {
     const int scrollAt = m_scroll->verticalScrollBar()->value();
-    m_liveView = nullptr; // rebuilt below when a run is going
+    // The live turn stays across a rebuild while its run goes (hidden while another chat is shown).
+    AgentTurnView *live = m_busy ? m_liveView : nullptr;
+    m_liveView = live;
+    const Session &shown = m_viewing ? m_viewSession : m_session;
     updateUsage();        // every change of the chat (new, loaded, run finished, compacted) comes through here
     QWidget *card = m_approval ? m_approval->card.data() : nullptr; // a card waiting for the user stays
     // A reply's view (Markdown, tool rows, diff cards) is the costly part: an unchanged reply keeps its view, so a
@@ -2731,7 +2858,7 @@ void AgentPanel::rebuild(bool keepScroll)
     m_turnViews.clear();
     while (m_listLayout->count() > 1) {
         QLayoutItem *it = m_listLayout->takeAt(0);
-        if (QWidget *w = it->widget(); w && w != card) {
+        if (QWidget *w = it->widget(); w && w != card && w != live) {
             auto *view = qobject_cast<AgentTurnView *>(w);
             if (!view || std::find(cached.cbegin(), cached.cend(), view) == cached.cend())
                 w->deleteLater(); // a kept view stays shown: hiding and showing it would lay it out again
@@ -2741,14 +2868,14 @@ void AgentPanel::rebuild(bool keepScroll)
     int at = 0;
     auto add = [&](QWidget *w) { m_listLayout->insertWidget(at++, w); };
     m_lastTurn = nullptr;
-    if (m_session.messages.isEmpty() && !m_busy)
+    if (shown.messages.isEmpty() && (!m_busy || m_viewing))
         add(emptyHint());
     int lastReply = -1;
-    for (int i = 0; i < m_session.messages.size(); ++i)
-        if (m_session.messages.at(i).role == QLatin1String("assistant"))
+    for (int i = 0; i < shown.messages.size(); ++i)
+        if (shown.messages.at(i).role == QLatin1String("assistant"))
             lastReply = i;
-    for (int i = 0; i < m_session.messages.size(); ++i) {
-        const Message &m = m_session.messages.at(i);
+    for (int i = 0; i < shown.messages.size(); ++i) {
+        const Message &m = shown.messages.at(i);
         if (m.role == QLatin1String("user")) {
             add(userBubble(m, i));
         } else if (m.role == QLatin1String("assistant")) {
@@ -2764,7 +2891,7 @@ void AgentPanel::rebuild(bool keepScroll)
             }
             m_turnViews.insert(key, view);
             bool review = false;
-            if (m.turn >= 0) {
+            if (m.turn >= 0 && !m_viewing) { // the journal is the running chat's
                 // Each change card: Reject while its file's changes of this turn are in, Restore once they were reverted.
                 QSet<QString> applied, reverted;
                 for (const Journal::Entry &e : m_journal.entries(m.turn))
@@ -2784,7 +2911,7 @@ void AgentPanel::rebuild(bool keepScroll)
             add(view);
             m_lastTurn = view;
             view->setCopyPinned(i == lastReply); // pinning each and unpinning it again showed and hid every Copy button
-            if (QWidget *footer = turnFooter(m, review ? view : nullptr, i == lastReply))
+            if (QWidget *footer = m_viewing ? nullptr : turnFooter(m, review ? view : nullptr, i == lastReply))
                 add(footer);
         } else if (m.role == QLatin1String("summary")) {
             add(summaryCard(m));
@@ -2805,8 +2932,18 @@ void AgentPanel::rebuild(bool keepScroll)
             add(e);
         }
     }
-    if (card)
-        add(card);
+    if (live) {
+        live->setVisible(!m_viewing);
+        if (!m_viewing) {
+            add(live);
+            m_lastTurn = live;
+        }
+    }
+    if (card) {
+        card->setVisible(!m_viewing);
+        if (!m_viewing)
+            add(card);
+    }
     for (AgentTurnView *view : std::as_const(cached)) // replies that are gone (a new chat, a rewind)
         view->deleteLater();
     updateModeButton();

@@ -50,6 +50,8 @@ public:
     // has a button.
     bool setReview(const std::function<int(const QString &path)> &state);
     void expandChanges(); // "Review changes": every change card shows its diff
+    // A run that applies a plan: its steps as a checklist above the turn, ticked as the model reports them.
+    void setPlan(const QVector<Message::PlanStep> &plan);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -107,6 +109,9 @@ private:
     QLabel *m_statsRows = nullptr;
     bool m_statsOpen = false;
     CopyButton *m_copy = nullptr;
+    QWidget *m_plan = nullptr;
+    QVector<Message::PlanStep> m_planSteps;
+    void fillPlan();
     bool m_copyPinned = false;
     int m_zoom = 100; // Ctrl+wheel on one of the turn's views zooms them all
 };

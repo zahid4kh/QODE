@@ -94,6 +94,8 @@ public:
         // Several explore calls in one round: runs them side by side before the round's first call (prepareRound); each
         // explore call then returns its waiting answer.
         std::function<void(const QVector<QPair<QString, QStringList>> &questions)> exploreAhead;
+        // plan_progress: marks steps (1-based) of the plan this run applies as done. "" = done, else why not.
+        std::function<QString(const QList<int> &steps, QString *summary)> planProgress;
         // Drives the window around the chat (panels, theme, editor options, language servers; MainWindowIde.cpp). Paths in
         // `args` are absolute and already confined to the project. An "error" key in the answer means it failed.
         std::function<QJsonObject(const QString &action, const QJsonObject &args)> ide;
@@ -202,7 +204,7 @@ private:
     // state that the parent is better placed to use.
     static bool subTaskTool(const Spec &s)
     {
-        return s.risk == Risk::ReadOnly && s.name != QLatin1String("explore") && s.name != QLatin1String("list_changes")
+        return s.risk == Risk::ReadOnly && s.name != QLatin1String("explore") && s.name != QLatin1String("plan_progress") && s.name != QLatin1String("list_changes")
                && s.name != QLatin1String("read_skill");
     }
 

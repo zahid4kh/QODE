@@ -68,6 +68,12 @@ struct Message {
     // assistant: what the tools found and did, built once from the blocks' traces when the turn ends (buildDigest) and
     // replayed after the answer from then on. Never rebuilt: it is part of the cached prefix of every later request.
     QString digest;
+    // assistant, a run that applies a plan: the plan's steps and which are done (the model reports them with plan_progress).
+    struct PlanStep {
+        QString text;
+        bool done = false;
+    };
+    QVector<PlanStep> plan;
 
     // The visible answer: all text blocks of an assistant turn.
     QString answer() const;
@@ -82,6 +88,9 @@ struct Message {
 
 // The Gemini `parts` of one turn: the pictures as `inlineData` (images first, as both APIs advise), then the text.
 QJsonArray userParts(const QString &text, const QJsonArray &images);
+
+// The top-level steps of a plan written in Markdown: its numbered items, else its checklist items ("- [ ] …"), at most 20.
+QStringList planSteps(const QString &markdown);
 
 struct Session {
     QString id;

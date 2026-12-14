@@ -11,6 +11,7 @@
 #include <QAbstractTextDocumentLayout>
 #include <QEvent>
 #include <QFontMetrics>
+#include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -731,9 +732,64 @@ void AgentTurnView::setStats(const Message &m)
     }
 }
 
+void AgentTurnView::setPlan(const QVector<Message::PlanStep> &plan)
+{
+    m_planSteps = plan;
+    if (plan.isEmpty()) {
+        delete m_plan;
+        m_plan = nullptr;
+        return;
+    }
+    if (!m_plan) {
+        auto *frame = new QFrame(this);
+        frame->setObjectName(QStringLiteral("agentPlan"));
+        new QVBoxLayout(frame);
+        m_plan = frame;
+        m_layout->insertWidget(m_layout->indexOf(m_who) + 1, m_plan);
+    }
+    fillPlan();
+}
+
+void AgentTurnView::fillPlan()
+{
+    if (!m_plan)
+        return;
+    const Theme t = Theme::byName(SettingsManager::instance().theme()).agentView();
+    auto *l = static_cast<QVBoxLayout *>(m_plan->layout());
+    while (QLayoutItem *item = l->takeAt(0))
+        delete item; // a row's QHBoxLayout is its own item
+    qDeleteAll(m_plan->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly)); // the rows' labels
+    l->setContentsMargins(10, 6, 10, 6);
+    l->setSpacing(3);
+    int done = 0;
+    for (const Message::PlanStep &st : std::as_const(m_planSteps))
+        done += st.done ? 1 : 0;
+    auto *head = new QLabel(tr("PLAN · %1 of %2 done").arg(done).arg(m_planSteps.size()), m_plan);
+    head->setObjectName(QStringLiteral("agentPlanHead"));
+    l->addWidget(head);
+    for (int i = 0; i < m_planSteps.size(); ++i) {
+        const Message::PlanStep &st = m_planSteps.at(i);
+        auto *row = new QHBoxLayout;
+        row->setSpacing(6);
+        auto *icon = new QLabel(m_plan);
+        icon->setPixmap(Icons::pixmap(st.done ? QStringLiteral(":/new-icons/check.svg") : QStringLiteral(":/new-icons/square.svg"),
+                                      st.done ? t.success : t.textMuted, 14));
+        icon->setAlignment(Qt::AlignTop);
+        auto *text = new QLabel(QStringLiteral("%1. %2").arg(i + 1).arg(st.text), m_plan);
+        text->setObjectName(st.done ? QStringLiteral("agentPlanDone") : QStringLiteral("agentPlanStep"));
+        text->setWordWrap(true);
+        text->setTextFormat(Qt::PlainText);
+        text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        row->addWidget(icon);
+        row->addWidget(text, 1);
+        l->addLayout(row);
+    }
+}
+
 void AgentTurnView::applyTheme()
 {
     const Theme t = Theme::byName(SettingsManager::instance().theme()).agentView();
+    fillPlan();
     for (int i = 0; i < m_items.size(); ++i) {
         Item &it = m_items[i];
         if (it.kind == Block::Thought) {
@@ -759,7 +815,11 @@ void AgentTurnView::applyTheme()
                                  "QFrame#agentToolRule { background: %4; border: none; }"
                                  "QLabel#agentToolTag { color: %1; background: transparent; }"
                                  "QPlainTextEdit#agentToolBody, QPlainTextEdit#agentToolBodyFailed { background: transparent; border: none; color: %5; }"
-                                 "QPlainTextEdit#agentToolBodyFailed { color: %6; }")
+                                 "QPlainTextEdit#agentToolBodyFailed { color: %6; }"
+                                 "QFrame#agentPlan { background: %3; border: 1px solid %4; border-radius: 6px; }"
+                                 "QLabel#agentPlanHead { color: %1; background: transparent; font-size: 11px; letter-spacing: 1px; }"
+                                 "QLabel#agentPlanStep { color: %5; background: transparent; }"
+                                 "QLabel#agentPlanDone { color: %1; background: transparent; }")
                       .arg(t.textMuted.name(), t.currentLine.name(), t.editorBg.name(), t.border.name(), t.editorFg.name(), t.danger.name()));
 }
 

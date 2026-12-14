@@ -277,6 +277,7 @@ private:
     QToolButton *m_modeBtn = nullptr;     // Act / Plan / Ask
     QList<QPointer<AgentRun>> m_explores; // explore sub-tasks while they run (several side by side: exploreAhead)
     QHash<QString, ToolResult> m_exploreReady; // their answers, waiting for the round's explore calls
+    QVector<Message::PlanStep> m_pendingPlan;  // Apply Plan: the steps for the run it starts (Message::plan)
     AgentRun::Usage m_subUsage;           // what this turn's explore sub-tasks used (added to the run's own usage)
     // Typing guard: while a run goes, the last key pressed in a code editor (when, in which document). An edit to that
     // document waits until the user pauses (waitForTypingPause).

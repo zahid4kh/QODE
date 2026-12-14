@@ -655,6 +655,22 @@ AgentPanel::AgentPanel(QWidget *parent)
     };
     hooks.explore = [this](const QString &question, const QStringList &paths) { return runExplore(question, paths); };
     hooks.exploreAhead = [this](const QVector<QPair<QString, QStringList>> &questions) { exploreAhead(questions); };
+    hooks.planProgress = [this](const QList<int> &steps, QString *summary) -> QString {
+        if (!m_run || m_live.plan.isEmpty())
+            return QStringLiteral("no plan is being carried out in this turn");
+        for (int n : steps)
+            if (n < 1 || n > m_live.plan.size())
+                return QStringLiteral("there is no step %1 (the plan has %2)").arg(n).arg(m_live.plan.size());
+        int done = 0;
+        for (int n : steps)
+            m_live.plan[n - 1].done = true;
+        for (const Message::PlanStep &st : std::as_const(m_live.plan))
+            done += st.done ? 1 : 0;
+        if (m_liveView)
+            m_liveView->setPlan(m_live.plan);
+        *summary = QStringLiteral("%1 of %2 steps done").arg(done).arg(m_live.plan.size());
+        return {};
+    };
     m_tools.setHooks(hooks);
 
     // Undo / redo reach the files through the editor tabs, so open documents stay in sync with the disk.
@@ -1611,6 +1627,8 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
     m_live.time = QDateTime::currentDateTime();
     m_live.turn = turn;
     m_live.mode = mode;
+    m_live.plan = m_pendingPlan; // Apply Plan: the steps the model ticks with plan_progress
+    m_pendingPlan.clear();
     m_subUsage = AgentRun::Usage();
     m_exploreReady.clear();
     m_runClock.start();
@@ -1621,6 +1639,7 @@ void AgentPanel::startRun(const QString &display, const QString &request, const 
     setBusy(true);
     rebuild(); // the new user bubble, then the live turn
     m_liveView = new AgentTurnView(m_modelName, m_list);
+    m_liveView->setPlan(m_live.plan);
     if (m_lastTurn)
         m_lastTurn->setCopyPinned(false);
     m_lastTurn = m_liveView;
@@ -2739,6 +2758,7 @@ void AgentPanel::rebuild(bool keepScroll)
             if (!reused) {
                 view = new AgentTurnView(m.model, m_list);
                 view->setBlocks(m.blocks);
+                view->setPlan(m.plan);
                 view->setStats(m);
                 wireTurn(view);
             }
@@ -3101,7 +3121,6 @@ void AgentPanel::updateModeButton()
 // The plan is the reply just above, so it is in the history already: the request only points at it.
 void AgentPanel::applyPlan(const Message &plan)
 {
-    Q_UNUSED(plan)
     if (m_busy)
         return;
     cancelEdit();
@@ -3109,8 +3128,20 @@ void AgentPanel::applyPlan(const Message &plan)
     if (!m_input->isEnabled())
         return;
     setMode(QString());
-    startRun(tr("Apply the plan."), QStringLiteral("Carry out the plan from your last answer, step by step. Check the result (build, tests or "
-                                                   "diagnostics) when you are done, and say what differs from the plan, if anything."), {});
+    const QStringList steps = planSteps(plan.answer());
+    QString request = QStringLiteral("Carry out the plan from your last answer, step by step. Check the result (build, tests or "
+                                     "diagnostics) when you are done, and say what differs from the plan, if anything.");
+    m_pendingPlan.clear();
+    if (steps.size() >= 2) {
+        request += QStringLiteral("\n\nIts steps, numbered:\n");
+        for (int i = 0; i < steps.size(); ++i) {
+            request += QStringLiteral("%1. %2\n").arg(i + 1).arg(steps.at(i));
+            m_pendingPlan.append({steps.at(i), false});
+        }
+        request += QStringLiteral("\nEach time you finish a step, call plan_progress with its number (together with your next calls), so "
+                                  "the user sees how far you are. A step that turns out not to be needed: mark it done and say why at the end.");
+    }
+    startRun(tr("Apply the plan."), request, {});
 }
 
 void AgentPanel::editPlan(const Message &plan)

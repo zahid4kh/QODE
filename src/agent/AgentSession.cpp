@@ -175,6 +175,12 @@ QJsonObject Message::toJson() const
         o.insert(QStringLiteral("turn"), turn);
     if (!mode.isEmpty())
         o.insert(QStringLiteral("mode"), mode);
+    if (!plan.isEmpty()) {
+        QJsonArray steps;
+        for (const PlanStep &st : plan)
+            steps.append(QJsonObject{{QStringLiteral("text"), st.text}, {QStringLiteral("done"), st.done}});
+        o.insert(QStringLiteral("plan"), steps);
+    }
     if (requests > 0)
         o.insert(QStringLiteral("usage"), QJsonObject{{QStringLiteral("requests"), requests}, {QStringLiteral("prompt"), promptTokens},
                                                       {QStringLiteral("cached"), cachedTokens}, {QStringLiteral("output"), outputTokens},
@@ -204,6 +210,8 @@ Message Message::fromJson(const QJsonObject &o)
     m.images = o.value(QStringLiteral("images")).toArray();
     m.turn = o.value(QStringLiteral("turn")).toInt(-1);
     m.mode = o.value(QStringLiteral("mode")).toString();
+    for (const QJsonValue &v : o.value(QStringLiteral("plan")).toArray())
+        m.plan.append({v.toObject().value(QStringLiteral("text")).toString(), v.toObject().value(QStringLiteral("done")).toBool()});
     const QJsonObject u = o.value(QStringLiteral("usage")).toObject();
     m.requests = u.value(QStringLiteral("requests")).toInt();
     m.promptTokens = u.value(QStringLiteral("prompt")).toInt();
@@ -404,6 +412,35 @@ bool Store::remove(const QString &id) const
 {
     QFile::remove(journalPath(id));
     return valid() && QFile::remove(pathOf(id));
+}
+
+QStringList planSteps(const QString &markdown)
+{
+    static const QRegularExpression numbered(QStringLiteral("^ {0,3}\\d{1,2}[.)]\\s+(\\S.*)$"));
+    static const QRegularExpression checklist(QStringLiteral("^ {0,3}[-*+]\\s+\\[[ xX]\\]\\s+(\\S.*)$"));
+    QStringList byNumber, byBox;
+    bool inCode = false;
+    const QStringList lines = markdown.split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        if (line.trimmed().startsWith(QLatin1String("```"))) {
+            inCode = !inCode;
+            continue;
+        }
+        if (inCode)
+            continue;
+        auto clean = [](QString t) {
+            t.remove(QStringLiteral("**"));
+            t = t.trimmed();
+            return t.size() > 200 ? t.left(200) + QStringLiteral("…") : t;
+        };
+        QRegularExpressionMatch m = numbered.match(line);
+        if (m.hasMatch())
+            byNumber << clean(m.captured(1));
+        else if ((m = checklist.match(line)).hasMatch())
+            byBox << clean(m.captured(1));
+    }
+    QStringList steps = byNumber.size() >= 2 ? byNumber : byBox;
+    return steps.mid(0, 20);
 }
 
 } // namespace agent

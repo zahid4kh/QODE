@@ -1995,6 +1995,34 @@ void AgentTools::registerAll()
          },
          [](const QJsonObject &a) { return QStringLiteral("Explore: %1").arg(str(a, "question").simplified().left(120)); }, {}});
 
+    add({"plan_progress", "Only while you carry out a plan whose steps were numbered for you: mark steps as done when you have finished them "
+         "(several at once is fine), so the user sees how far you are. Not needed otherwise.",
+         QJsonObject{{"type", "object"},
+                     {"properties", QJsonObject{{"steps", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "integer"}}},
+                                                                     {"description", "The numbers of the steps you have just finished (1 = the first)."}}}}},
+                     {"required", QJsonArray{"steps"}}},
+         Risk::ReadOnly,
+         [this](const QJsonObject &a) {
+             QList<int> steps;
+             for (const QJsonValue &v : a.value("steps").toArray())
+                 steps << (v.isString() ? v.toString().toInt() : v.toInt());
+             if (steps.isEmpty())
+                 return fail(QStringLiteral("missing 'steps'"));
+             if (!m_hooks.planProgress)
+                 return fail(QStringLiteral("no plan is being carried out"));
+             QString summary;
+             const QString error = m_hooks.planProgress(steps, &summary);
+             if (!error.isEmpty())
+                 return fail(error);
+             return success(QJsonObject{{"ok", true}, {"progress", summary}}, summary);
+         },
+         [](const QJsonObject &a) {
+             QStringList n;
+             for (const QJsonValue &v : a.value("steps").toArray())
+                 n << (v.isString() ? v.toString() : QString::number(v.toInt()));
+             return QStringLiteral("Plan: step %1 done").arg(n.join(QStringLiteral(", ")));
+         }, {}});
+
     add({"get_open_files", "Files open in editor tabs, marking unsaved ones.", makeSchema({}), Risk::ReadOnly,
          [this](const QJsonObject &a) { return openFilesTool(a); }, [](const QJsonObject &) { return QStringLiteral("List open tabs"); }, {}});
 

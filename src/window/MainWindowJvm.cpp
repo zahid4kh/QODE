@@ -106,6 +106,10 @@ void MainWindow::createJvmActions()
     m_depUpdatesAct = new QAction(tr("Check Dependency Updates…"), this);
     m_depUpdatesAct->setToolTip(tr("List the declared libraries that have a newer version on Maven Central"));
     connect(m_depUpdatesAct, &QAction::triggered, this, [this] { showDependencies(true); });
+    m_gradleDoctorAct = new QAction(tr("Gradle Build Doctor…"), this);
+    m_gradleDoctorAct->setToolTip(tr("What slows this project's Gradle build: gradle.properties, kapt where KSP would do, and tasks that run "
+                                     "again although nothing changed"));
+    connect(m_gradleDoctorAct, &QAction::triggered, this, &MainWindow::showGradleDoctor);
     m_jdkAct = new QAction(tr("Project JDK…"), this);
     m_jdkAct->setToolTip(tr("The installed JDKs, and which one this project's terminals and runs use"));
     connect(m_jdkAct, &QAction::triggered, this, &MainWindow::showJdkManager);

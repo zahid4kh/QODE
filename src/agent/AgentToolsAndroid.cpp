@@ -330,4 +330,40 @@ void AgentTools::registerAndroidTools()
           [](const QJsonObject &a) { return a.value("show").toBool() ? QStringLiteral("Show the device's screen") : QStringLiteral("Look at the device's screen"); }, {}});
 }
 
+// Group "gradle" (any Gradle build): one tool, no group text (its description says it all).
+void AgentTools::registerGradleTools()
+{
+    Spec s{"gradle_doctor", "What slows this project's Gradle build: gradle.properties (daemon, configuration and build cache, parallel, the "
+                            "daemon's -Xmx, Jetifier, Kotlin incremental), kapt where the processors have KSP versions, and from the builds "
+                            "QODE recorded the configuration time, the slowest tasks and tasks that run although nothing changed. Each "
+                            "finding has an id; fix: <id> applies a finding's gradle.properties line as an edit. Findings that need build "
+                            "script changes say what to change.",
+           makeSchema({{"fix", "string", "A finding's id: apply its gradle.properties change.", false}}), Risk::Edit,
+           [this](const QJsonObject &a) {
+               if (!m_hooks.ide)
+                   return fail(QStringLiteral("the IDE cannot be controlled right now"));
+               const QJsonObject r = m_hooks.ide(QStringLiteral("gradle_doctor"), a);
+               if (r.contains("error"))
+                   return fail(r.value("error").toString());
+               if (!r.contains("edit"))
+                   return success(QJsonObject{{"report", r.value("report")}}, r.value("summary").toString());
+               // A gradle.properties line, applied like any edit of the chat (journal, undo, the turn's diff).
+               const QJsonObject e = r.value("edit").toObject();
+               AiEdits::Edit edit;
+               edit.path = e.value("path").toString();
+               edit.op = e.value("op").toString() == QLatin1String("create") ? AiEdits::Edit::Create : AiEdits::Edit::Replace;
+               edit.startLine = e.value("start_line").toInt();
+               edit.endLine = e.value("end_line").toInt();
+               edit.code = e.value("code").toString();
+               ToolResult out = applyOne(edit, QStringLiteral("gradle_doctor"));
+               if (out.ok)
+                   out.summary = r.value("summary").toString();
+               return out;
+           },
+           [](const QJsonObject &a) { return str(a, "fix").isEmpty() ? QStringLiteral("Check the Gradle build setup") : QStringLiteral("Apply %1").arg(str(a, "fix")); },
+           {}};
+    s.group = QStringLiteral("gradle");
+    add(std::move(s));
+}
+
 } // namespace agent

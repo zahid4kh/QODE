@@ -182,6 +182,8 @@ QJsonObject MainWindow::ideAction(const QString &action, const QJsonObject &args
         return ideToolGroups();
     if (action.startsWith(QLatin1String("android_")) || action == QLatin1String("logcat"))
         return ideAndroid(action, args);
+    if (action == QLatin1String("gradle_doctor"))
+        return ideGradleDoctor(args);
     if (action == QLatin1String("problems"))
         return ideProblems(args.value("path").toString());
     if (action == QLatin1String("summary"))
@@ -403,6 +405,12 @@ QJsonObject MainWindow::ideToolGroups() const
         groups.append(QStringLiteral("debug"));
     if (androidAvailable())
         groups.append(QStringLiteral("android"));
+    if (m_projects->hasProject())
+        for (const char *name : {"settings.gradle.kts", "settings.gradle", "build.gradle.kts", "build.gradle"})
+            if (QFileInfo::exists(m_projects->root() + QLatin1Char('/') + QLatin1String(name))) {
+                groups.append(QStringLiteral("gradle"));
+                break;
+            }
     return QJsonObject{{"groups", groups}};
 }
 

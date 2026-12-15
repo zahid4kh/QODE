@@ -617,6 +617,7 @@ void MainWindow::createMenus()
     project->addAction(m_dependenciesAct);
     project->addAction(m_depUpdatesAct);
     project->addAction(m_jdkAct);
+    project->addAction(m_gradleDoctorAct);
     project->addAction(m_androidSdkAct);
     project->addAction(m_androidCheckAct);
     project->addAction(m_androidLintAct);

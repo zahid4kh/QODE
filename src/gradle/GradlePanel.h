@@ -39,6 +39,7 @@ public:
 signals:
     void runRequested(const QString &command, const QString &workDir);
     void closeRequested();
+    void doctorRequested(); // the header's Build Doctor button
     void wrapperChanged(); // gradle-wrapper.properties names another Gradle (Upgrade…)
 
 protected:

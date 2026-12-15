@@ -237,6 +237,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_gradle = new GradlePanel(this);
     m_rightStack->addWidget(m_gradle);
     connect(m_gradle, &GradlePanel::closeRequested, this, &MainWindow::hideMedia);
+    connect(m_gradle, &GradlePanel::doctorRequested, this, &MainWindow::showGradleDoctor);
     connect(m_gradle, &GradlePanel::runRequested, this, [this](const QString &command, const QString &dir) {
         if (!m_editors->saveAll())
             return;

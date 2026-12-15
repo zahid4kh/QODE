@@ -37,7 +37,9 @@ const QStringList &QodeMcp::exposed()
         // group "debug"
         "debug_breakpoints", "debug_start", "debug_state", "debug_step", "debug_evaluate", "debug_stop",
         // group "android"
-        "android_status", "android_run", "android_launch", "android_check", "logcat", "android_screenshot", "android_resources"};
+        "android_status", "android_run", "android_launch", "android_check", "logcat", "android_screenshot", "android_resources",
+        // group "gradle"
+        "gradle_doctor"};
     return names;
 }
 

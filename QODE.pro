@@ -200,6 +200,7 @@ SOURCES += \
     src/window/MainWindowComposePreview.cpp \
     src/window/MainWindowAndroidDevices.cpp \
     src/window/MainWindowAndroidLaunch.cpp \
+    src/window/MainWindowGradleDoctor.cpp \
     src/window/MainWindowJvmEdit.cpp \
     src/window/MainWindowMaven.cpp \
     src/window/MainWindowUi.cpp \
@@ -219,6 +220,8 @@ SOURCES += \
     src/gradle/GradleTasks.cpp \
     src/gradle/GradleEvents.cpp \
     src/gradle/GradleBuildView.cpp \
+    src/gradle/BuildDoctor.cpp \
+    src/gradle/BuildDoctorDialog.cpp \
     src/jvm/JvmTools.cpp \
     src/jvm/GradleProperties.cpp \
     src/android/AndroidProject.cpp \
@@ -555,6 +558,8 @@ HEADERS += \
     src/gradle/GradleTasks.h \
     src/gradle/GradleEvents.h \
     src/gradle/GradleBuildView.h \
+    src/gradle/BuildDoctor.h \
+    src/gradle/BuildDoctorDialog.h \
     src/jvm/JvmTools.h \
     src/jvm/GradleProperties.h \
     src/android/AndroidProject.h \

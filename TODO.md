@@ -677,7 +677,7 @@ All of these are also in `plans/new-android-ideas-not-done-yet.md`. Remove them 
 
 **Watch:** `git stash create` writes objects into `.git` (no refs; they are garbage-collected later). That is in the project folder, but inside git's own store. Confirm this is acceptable, or use Local History only.
 
-### 35. Gradle build doctor
+### 35. Gradle build doctor — ✅ DONE (Project > Gradle Build Doctor… and the Gradle panel's ⚡; builds compared through a new history file the init script appends to; chat tool gradle_doctor in its own group "gradle")
 **Verdict:** Valid.
 
 **Do:** read `gradle.properties` (`org.gradle.configuration-cache`, `org.gradle.caching`, `org.gradle.parallel`, `org.gradle.jvmargs` -Xmx), the build scripts (kapt plugin while KSP is available for that processor: Room, Hilt, Moshi), the task timings (`GradleTasks` timings: tasks that never report UP-TO-DATE across two runs, the slowest tasks). A report dialog with findings + "Fix" where the edit is safe (gradle.properties line; journaled when done by the chat). Chat tool `gradle_doctor` (group `jvm_debug` or a new `gradle` group; check the token cost).

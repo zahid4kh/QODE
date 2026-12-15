@@ -246,7 +246,7 @@ void AgentTools::setGroups(const QStringList &groups)
 
 const QStringList &AgentTools::allGroups()
 {
-    static const QStringList groups{"preview", "servers", "http", "debug", "android"};
+    static const QStringList groups{"preview", "servers", "http", "debug", "android", "gradle"};
     return groups;
 }
 
@@ -2280,6 +2280,7 @@ void AgentTools::registerAll()
     registerDebugTools();
     registerTestTools();
     registerAndroidTools();
+    registerGradleTools();
 }
 
 } // namespace agent

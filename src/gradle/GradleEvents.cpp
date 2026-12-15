@@ -8,6 +8,8 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 
+#include <algorithm>
+
 namespace GradleEvents {
 
 namespace {
@@ -45,6 +47,41 @@ QString eventsFile(const QString &root)
     return cacheDir() + QStringLiteral("/events-") + hashOf(root) + QStringLiteral(".log");
 }
 
+QString historyFile(const QString &root)
+{
+    return cacheDir() + QStringLiteral("/history-") + hashOf(root) + QStringLiteral(".log");
+}
+
+QList<Build> history(const QString &root, int max)
+{
+    QFile f(historyFile(root));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    const qint64 size = f.size();
+    QList<Build> builds = parseAll(QString::fromUtf8(f.readAll()));
+    f.close();
+    // A build's included builds (buildSrc, build-logic) run the init script too: their "start" lines alone are no build.
+    builds.erase(std::remove_if(builds.begin(), builds.end(), [](const Build &b) { return b.tasks.isEmpty(); }), builds.end());
+    if (builds.size() > max)
+        builds = builds.mid(builds.size() - max);
+    // Rewritten with just these once it has grown, unless a build is still writing to it.
+    if (size > 256 * 1024 && !builds.isEmpty() && builds.last().end != 0) {
+        QString text;
+        for (const Build &b : std::as_const(builds)) {
+            text += QStringLiteral("start\t%1\n").arg(b.start);
+            for (const Task &t : b.tasks)
+                text += QStringLiteral("task\t%1\t%2\t%3\t%4\t%5\n").arg(t.path, t.state).arg(t.start).arg(t.end).arg(t.detail);
+            text += QStringLiteral("end\t%1\n").arg(b.end);
+        }
+        QSaveFile out(historyFile(root));
+        if (out.open(QIODevice::WriteOnly)) {
+            out.write(text.toUtf8());
+            out.commit();
+        }
+    }
+    return builds;
+}
+
 QString initScript(const QString &root)
 {
     const QString path = cacheDir() + QStringLiteral("/events-") + hashOf(root) + QStringLiteral(".init.gradle");
@@ -63,6 +100,11 @@ QString initScript(const QString &root)
         "abstract class QodeTaskEvents implements BuildService<QodeTaskEvents.Params>, OperationCompletionListener, AutoCloseable {\n"
         "    interface Params extends BuildServiceParameters {\n"
         "        Property<String> getFile()\n"
+        "        Property<String> getHistory()\n"
+        "    }\n"
+        "    void write(String line) {\n"
+        "        new File(parameters.file.get()) << line\n"
+        "        new File(parameters.history.get()) << line\n"
         "    }\n"
         "    void onFinish(FinishEvent event) {\n"
         "        if (!(event instanceof TaskFinishEvent)) return\n"
@@ -73,18 +115,23 @@ QString initScript(const QString &root)
         "        else if (r instanceof TaskFailureResult) { state = 'FAILED'; detail = r.failures.collect { it.message ?: '' }.join(' | ') }\n"
         "        else if (r instanceof TaskSuccessResult) { state = r.fromCache ? 'FROM-CACHE' : r.upToDate ? 'UP-TO-DATE' : 'EXECUTED' }\n"
         "        detail = detail.replace('\\n', ' ').replace('\\t', ' ')\n"
-        "        new File(parameters.file.get()) << \"task\\t${event.descriptor.taskPath}\\t${state}\\t${r.startTime}\\t${r.endTime}\\t${detail}\\n\"\n"
+        "        write(\"task\\t${event.descriptor.taskPath}\\t${state}\\t${r.startTime}\\t${r.endTime}\\t${detail}\\n\")\n"
         "    }\n"
         "    void close() {\n"
-        "        new File(parameters.file.get()) << \"end\\t${System.currentTimeMillis()}\\n\"\n"
+        "        write(\"end\\t${System.currentTimeMillis()}\\n\")\n"
         "    }\n"
         "}\n"
         "\n"
         "def qodeEvents = %1\n"
+        "def qodeHistory = %2\n"
         "new File(qodeEvents).text = \"start\\t${System.currentTimeMillis()}\\n\"\n"
-        "def qodeService = gradle.sharedServices.registerIfAbsent('qodeTaskEvents', QodeTaskEvents) { it.parameters.file.set(qodeEvents) }\n"
+        "new File(qodeHistory) << \"start\\t${System.currentTimeMillis()}\\n\"\n"
+        "def qodeService = gradle.sharedServices.registerIfAbsent('qodeTaskEvents', QodeTaskEvents) {\n"
+        "    it.parameters.file.set(qodeEvents)\n"
+        "    it.parameters.history.set(qodeHistory)\n"
+        "}\n"
         "gradle.services.get(BuildEventsListenerRegistry).onTaskCompletion(qodeService)\n")
-                                .arg(groovyString(eventsFile(root)))
+                                .arg(groovyString(eventsFile(root)), groovyString(historyFile(root)))
                                 .toUtf8();
     QFile cur(path);
     if (!cur.open(QIODevice::ReadOnly) || cur.readAll() != body) {
@@ -121,22 +168,36 @@ QString inject(const QString &command, const QString &root)
 
 Build parseLast(const QString &text)
 {
+    const QList<Build> all = parseAll(text);
+    return all.isEmpty() ? Build() : all.last();
+}
+
+QList<Build> parseAll(const QString &text)
+{
+    QList<Build> out;
     Build b;
+    bool open = false; // b holds a build
     bool ended = false;
     for (const QString &line : text.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
         const QStringList f = line.split(QLatin1Char('\t'));
         if (f.first() == QLatin1String("start")) {
+            if (open)
+                out << b;
             b = Build();
             b.start = f.value(1).toLongLong();
+            open = true;
             ended = false;
         } else if (f.first() == QLatin1String("end")) {
             b.end = f.value(1).toLongLong();
+            open = true;
             ended = true;
         } else if (f.first() == QLatin1String("task") && f.size() >= 5) {
             if (ended) {
+                out << b;
                 b = Build();
                 ended = false;
             }
+            open = true;
             Task t;
             t.path = f.at(1);
             t.state = f.at(2);
@@ -148,7 +209,9 @@ Build parseLast(const QString &text)
             b.tasks << t;
         }
     }
-    return b;
+    if (open)
+        out << b;
+    return out;
 }
 
 } // namespace GradleEvents

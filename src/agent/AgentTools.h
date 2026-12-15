@@ -214,6 +214,7 @@ private:
     void registerHttpTools();    // AgentToolsHttp.cpp
     void registerDebugTools();   // AgentToolsDebug.cpp
     void registerAndroidTools(); // AgentToolsAndroid.cpp
+    void registerGradleTools();  // AgentToolsAndroid.cpp: gradle_doctor (group "gradle")
     void registerTestTools();    // AgentToolsTests.cpp
     ToolResult executeExtra(const ExtraTool &tool, const QJsonObject &args);
     static QString extraCall(const ExtraTool &tool, const QJsonObject &args);

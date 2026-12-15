@@ -75,6 +75,8 @@ GradlePanel::GradlePanel(QWidget *parent)
     m_refresh = button(QStringLiteral("refresh-cw"), tr("Reload tasks"));
     m_allBtn = button(QStringLiteral("scroll-text"), tr("Also list tasks without a group and those of sub-projects (gradle tasks --all)"));
     m_allBtn->setCheckable(true);
+    auto *doctorBtn = button(QStringLiteral("zap"), tr("Gradle Build Doctor: what slows this build and how to fix it"));
+    connect(doctorBtn, &QToolButton::clicked, this, &GradlePanel::doctorRequested);
     auto *closeBtn = button(QStringLiteral("x"), tr("Close Gradle panel"));
     connect(m_refresh, &QToolButton::clicked, this, &GradlePanel::reload);
     connect(m_allBtn, &QToolButton::toggled, this, [this](bool on) {
@@ -88,6 +90,7 @@ GradlePanel::GradlePanel(QWidget *parent)
     auto *hl = new QHBoxLayout(header);
     hl->setContentsMargins(0, 0, 4, 0);
     hl->addWidget(m_title, 1);
+    hl->addWidget(doctorBtn);
     hl->addWidget(m_allBtn);
     hl->addWidget(m_refresh);
     hl->addWidget(closeBtn);

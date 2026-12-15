@@ -24,6 +24,10 @@ struct Build {
 };
 
 QString eventsFile(const QString &root);
+// Every build QODE started, appended (the events file holds only the last one): the build doctor compares them.
+QString historyFile(const QString &root);
+// The newest `max` builds of the history, oldest first; the file is trimmed when it has grown well past them.
+QList<Build> history(const QString &root, int max = 20);
 // Writes (when changed) and returns the init script of the project.
 QString initScript(const QString &root);
 // `command` with `--init-script <script>` after its Gradle runner (./gradlew, .\gradlew.bat, gradlew, sh gradlew, gradle); unchanged when
@@ -33,5 +37,6 @@ bool runsGradle(const QString &command);
 // The last build in the events file text (a task line after an "end" starts a new one: a configuration cache hit runs
 // no init script, so no "start" line comes).
 Build parseLast(const QString &text);
+QList<Build> parseAll(const QString &text); // every build in the text, oldest first
 
 } // namespace GradleEvents

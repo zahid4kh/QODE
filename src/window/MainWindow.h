@@ -1,6 +1,7 @@
 #pragma once
 
 #include "android/LaunchDialog.h"
+#include "gradle/BuildDoctor.h"
 #include "android/PreviewRenderer.h"
 #include "debug/DebugTypes.h"
 #include "git/GitTypes.h"
@@ -605,6 +606,13 @@ private:
     void launchAndroid(const AppLaunch::Request &request, const std::function<void(const AppLaunch::Outcome &)> &done);
     QJsonObject ideAndroidLaunch(const QJsonObject &args); // state: true asks how the last one went
     QPointer<QDialog> m_androidLaunchDialog;
+    // Project > Gradle Build Doctor… and the chat's gradle_doctor (MainWindowGradleDoctor.cpp, gradle/BuildDoctor).
+    void showGradleDoctor();
+    QList<BuildDoctor::Finding> gradleDoctorFindings(int *builds = nullptr) const;
+    bool applyGradleProperty(const QString &key, const QString &value, QString *error);
+    QJsonObject ideGradleDoctor(const QJsonObject &args); // fix: an id answers with the line edit for the chat to apply
+    QPointer<QDialog> m_gradleDoctorDialog;
+    QAction *m_gradleDoctorAct = nullptr;
     struct {
         bool running = false;
         QJsonObject result;

@@ -26,6 +26,7 @@ public slots:
     // Connects to 127.0.0.1:port, trying again every 300 ms for `waitMs` (the JVM starts after a build).
     void start(int port, int waitMs, const QList<DebugSourceBreakpoints> &breakpoints, bool breakOnUncaught);
     void setBreakpoints(const QList<DebugSourceBreakpoints> &breakpoints);
+    void setExceptionBreakpoints(const QList<DebugExceptionBreakpoint> &breakpoints);
     void resume();
     void step(int depth); // 0 into, 1 over, 2 out
     void pause();
@@ -43,6 +44,7 @@ signals:
     void variables(int token, const QList<DebugVariable> &vars);
     void evaluated(int token, const DebugVariable &result, const QString &error);
     void breakpointStatus(const QString &path, int line, bool verified);
+    void logpoint(const QString &path, int line, const QString &text); // a logpoint's message (the program goes on)
     void message(const QString &text);
     void finished(const QString &reason);
 
@@ -78,6 +80,8 @@ private:
         QString path;
         int line = 0;
         int requestId = 0;
+        DebugBreakpointOptions opts;
+        int hits = 0; // hits whose condition held (hit count with a condition is counted here, not by JDWP)
     };
 
     void tryConnect();
@@ -115,6 +119,12 @@ private:
     void requestClassPrepare(const QString &sourceName);
     void clearRequest(int kind, int requestId);
     void clearSteps();
+    bool breakpointStops(int requestId, quint64 thread);
+    bool evalPath(quint64 thread, int frameIndex, const QString &expression, Value *out, QString *label, QString *error);
+    int testCondition(quint64 thread, const QString &condition, QString *error); // 1 true, 0 false, -1 error
+    QString formatLog(quint64 thread, const QString &message);
+    void installExceptions();
+    void installExceptionFor(quint64 type, const QString &sig);
     void reportStop(quint64 thread, const QString &reason, const QString &exception);
     QList<DebugFrame> frames(quint64 thread, QList<quint64> *ids);
     QList<DebugVariable> frameVariables(quint64 thread, quint64 frameId, const Location &loc);
@@ -139,6 +149,10 @@ private:
     QList<Installed> m_installed;           // breakpoint requests
     QSet<quint64> m_installedTypes;         // classes whose breakpoints are set (for the current specs)
     QList<int> m_stepRequests;
+    QList<DebugExceptionBreakpoint> m_exceptions;
+    QList<int> m_exceptionRequests;          // Exception requests of m_exceptions
+    QList<int> m_exceptionPrepare;           // ClassPrepare requests for exception classes not loaded yet
+    QSet<quint64> m_exceptionTypes;          // exception classes whose request is set
     quint64 m_stoppedThread = 0;
     QList<quint64> m_frameIds;              // of m_stoppedThread at the last stop
     QList<DebugFrame> m_frames;

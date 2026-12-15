@@ -371,6 +371,20 @@ void SettingsManager::setDebugProgram(const QJsonObject &program)
     saveProject();
 }
 
+QJsonObject SettingsManager::breakpointExtras() const
+{
+    return m_data.value(QStringLiteral("breakpointExtras")).toObject();
+}
+
+void SettingsManager::setBreakpointExtras(const QJsonObject &extras)
+{
+    if (extras.value(QStringLiteral("options")).toObject().isEmpty() && extras.value(QStringLiteral("exceptions")).toArray().isEmpty())
+        m_data.remove(QStringLiteral("breakpointExtras"));
+    else
+        m_data.insert(QStringLiteral("breakpointExtras"), extras);
+    saveProject();
+}
+
 QJsonObject SettingsManager::androidSigning() const
 {
     return m_data.value(QStringLiteral("androidSigning")).toObject();

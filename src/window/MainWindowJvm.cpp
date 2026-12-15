@@ -216,8 +216,11 @@ void MainWindow::wireJvm(Document *doc, CodeEditor *ed)
     const QString language = DebugAdapters::languageOf(path);
     const bool breakpoints = jvm || language == QLatin1String("native") || language == QLatin1String("python"); // gdb / lldb-dap, debugpy
     ed->setBreakpointsEnabled(breakpoints);
-    if (breakpoints)
+    if (breakpoints) {
         ed->setBreakpoints(m_breakpoints.value(path));
+        ed->setBreakpointOptions(m_breakpointOptions.value(path));
+        connect(ed, &CodeEditor::breakpointMenuRequested, this, [this, doc](int line, const QPoint &at) { showBreakpointMenu(doc->filePath(), line, at); });
+    }
     connect(ed, &CodeEditor::breakpointsChanged, this, [this, doc, ed] { breakpointsEdited(doc, ed); });
     connect(ed, &CodeEditor::runRequested, this, [this, doc](int line) { showMainMenu(doc, line); });
     if (JvmTools::isKotlinScript(doc->filePath()))

@@ -342,7 +342,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 14. Richer JVM debug tools
+### 14. Richer JVM debug tools ✅ DONE (conditions, hit counts, logpoints and exception breakpoints: the gutter's right-click menu, an Exception Breakpoints dialog, saved with the project; the chat's debug_breakpoints takes condition / hit_count / log / exception, debug_state returns log lines and recent evaluations; DAP adapters get the options natively)
 **Audit:** Improve, Medium. **Verdict:** Valid. JDWP supports most of it natively.
 
 **Now:** `debug_breakpoints` (add / remove / clear / list, line only), `debug_start`, `debug_state`, `debug_step`, `debug_evaluate`, `debug_stop`. The user's UI has no condition or hit count either (check `DebugWorker` event requests).

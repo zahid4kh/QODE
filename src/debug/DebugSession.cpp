@@ -3,6 +3,7 @@
 #include "debug/DapClient.h"
 #include "debug/DebugWorker.h"
 
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
 
@@ -110,6 +111,12 @@ void DebugSession::start(int port, const QList<DebugSourceBreakpoints> &breakpoi
         if (ok && gen == m_generation)
             emit breakpointVerified(path, line);
     });
+    connect(worker, &DebugWorker::logpoint, this, [this, gen](const QString &path, int line, const QString &text) {
+        if (gen != m_generation)
+            return;
+        emit logpoint(path, line, text);
+        emit output(QStringLiteral("logpoint"), QStringLiteral("%1:%2  %3\n").arg(QFileInfo(path).fileName()).arg(line).arg(text));
+    });
     connect(worker, &DebugWorker::message, this, [this, gen](const QString &text) {
         if (gen == m_generation)
             emit message(text);
@@ -124,6 +131,8 @@ void DebugSession::start(int port, const QList<DebugSourceBreakpoints> &breakpoi
     });
     m_thread->start();
     setState(State::Connecting);
+    const QList<DebugExceptionBreakpoint> exceptions = m_exceptions;
+    QMetaObject::invokeMethod(worker, [worker, exceptions] { worker->setExceptionBreakpoints(exceptions); });
     QMetaObject::invokeMethod(worker, [worker, port, waitMs, breakpoints, breakOnUncaught] { worker->start(port, waitMs, breakpoints, breakOnUncaught); });
 }
 
@@ -158,6 +167,13 @@ void DebugSession::setBreakpoints(const QList<DebugSourceBreakpoints> &breakpoin
     }
     if (DebugWorker *w = m_worker)
         QMetaObject::invokeMethod(w, [w, breakpoints] { w->setBreakpoints(breakpoints); });
+}
+
+void DebugSession::setExceptionBreakpoints(const QList<DebugExceptionBreakpoint> &breakpoints)
+{
+    m_exceptions = breakpoints;
+    if (DebugWorker *w = m_worker)
+        QMetaObject::invokeMethod(w, [w, breakpoints] { w->setExceptionBreakpoints(breakpoints); });
 }
 
 void DebugSession::resume()

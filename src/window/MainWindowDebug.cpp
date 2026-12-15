@@ -75,6 +75,17 @@ void MainWindow::setupDebugger()
         req.choose = true;
         debugNative(currentFilePath(), req);
     });
+    connect(m_debug, &DebugSession::logpoint, this, [this](const QString &path, int line, const QString &text) {
+        m_debugLog << QStringLiteral("%1:%2  %3").arg(ideRelative(path)).arg(line).arg(text.left(300));
+        if (m_debugLog.size() > 200)
+            m_debugLog.remove(0, m_debugLog.size() - 200);
+    });
+    connect(m_debug, &DebugSession::stateChanged, this, [this] {
+        if (m_debug->state() == DebugSession::State::Connecting) { // a new session
+            m_debugLog.clear();
+            m_debugEvals = {};
+        }
+    });
     connect(m_debug, &DebugSession::output, this, [this](const QString &, const QString &text) {
         m_debugOutput += text;
         if (m_debugOutput.size() > 16000)
@@ -229,8 +240,13 @@ void MainWindow::breakpointsEdited(Document *doc, CodeEditor *editor)
             m_breakpoints.remove(doc->filePath());
         else
             m_breakpoints.insert(doc->filePath(), editor->breakpoints());
+        if (editor->breakpointOptions().isEmpty()) // they moved with their lines
+            m_breakpointOptions.remove(doc->filePath());
+        else
+            m_breakpointOptions.insert(doc->filePath(), editor->breakpointOptions());
     }
     SettingsManager::instance().setBreakpoints(m_breakpoints);
+    saveBreakpointExtras();
     QHash<QString, QList<int>> shown;
     for (auto it = m_breakpoints.constBegin(); it != m_breakpoints.constEnd(); ++it) {
         QList<int> oneBased;
@@ -256,8 +272,18 @@ QList<DebugSourceBreakpoints> MainWindow::breakpointSpecs() const
         s.path = it.key();
         s.sourceName = QFileInfo(it.key()).fileName();
         s.package = JvmTools::declaredPackage(text);
-        for (int l : it.value())
+        const QHash<int, QVariantMap> opts = m_breakpointOptions.value(it.key());
+        for (int l : it.value()) {
             s.lines << l + 1;
+            if (const auto o = opts.constFind(l); o != opts.constEnd()) {
+                DebugBreakpointOptions bo;
+                bo.condition = o->value(QStringLiteral("condition")).toString();
+                bo.hitCount = o->value(QStringLiteral("hitCount")).toInt();
+                bo.logMessage = o->value(QStringLiteral("log")).toString();
+                if (!bo.isPlain())
+                    s.options.insert(l + 1, bo);
+            }
+        }
         out << s;
     }
     return out;

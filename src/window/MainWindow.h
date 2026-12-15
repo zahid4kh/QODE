@@ -1,6 +1,7 @@
 #pragma once
 
 #include "android/PreviewRenderer.h"
+#include "debug/DebugTypes.h"
 #include "git/GitTypes.h"
 #include "lsp/LspManager.h"
 #include "lsp/LspTypes.h"
@@ -645,6 +646,18 @@ private:
     DebugSession *m_debug = nullptr;
     DebugPanel *m_debugPanel = nullptr;
     QHash<QString, QList<int>> m_breakpoints; // path -> 0-based lines (persisted)
+    // Conditions, hit counts, log messages and exception breakpoints (MainWindowDebugBreakpoints.cpp).
+    QHash<QString, QHash<int, QVariantMap>> m_breakpointOptions; // path -> 0-based line -> condition / hitCount / log (persisted)
+    QList<DebugExceptionBreakpoint> m_exceptionBreakpoints;      // JVM (persisted)
+    QStringList m_debugLog;  // the session's last logpoint lines (the chat's debug_state)
+    QJsonArray m_debugEvals; // the session's last debug_evaluate results with their frame (the chat's debug_state)
+    void loadBreakpointExtras();
+    void saveBreakpointExtras();
+    void showBreakpointMenu(const QString &path, int line, const QPoint &globalPos);
+    void editBreakpointOption(const QString &path, int line, const QString &key);
+    void setBreakpointOptions(const QString &path, int line, const QVariantMap &options); // adds the breakpoint when missing
+    void setExceptionBreakpoints(const QList<DebugExceptionBreakpoint> &list);
+    void editExceptionBreakpoints();
     QString m_execPath;                       // the file showing the debugger's current line
     QString m_debugFile;                      // a single file being debugged outside the project
     int m_debugStops = 0;                     // how often the program stopped (the chat's debug tools wait for it to move)
@@ -681,7 +694,7 @@ private:
     // The chat's debugger tools (MainWindowIdeDebug.cpp).
     QString ideRelative(const QString &path) const;
     void setBreakpointLines(const QString &path, const QList<int> &zeroBased);
-    QJsonObject ideBreakpoints(const QString &action, const QString &path, int line);
+    QJsonObject ideBreakpoints(const QJsonObject &args);
     QJsonObject ideDebugStart(const QString &path, const QString &program = QString(), const QString &args = QString());
     QJsonObject ideDebugState(int frame, quint64 expand, bool brief = false); // brief: no frames / variables (polling)
     QJsonObject ideDebugControl(const QString &what);

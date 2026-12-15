@@ -1,6 +1,7 @@
 #include "debug/DebugWorker.h"
 
 #include <QDeadlineTimer>
+#include <QFileInfo>
 #include <QRegularExpression>
 #include <QTcpSocket>
 #include <QTimer>
@@ -15,7 +16,7 @@ namespace {
 
 // Command sets / commands (JDWP spec).
 enum : int {
-    VirtualMachine = 1, VmVersion = 1, AllClasses = 3, AllThreads = 4, Dispose = 6, IDSizes = 7, VmSuspend = 8, VmResume = 9, VmExit = 10,
+    VirtualMachine = 1, VmVersion = 1, ClassesBySignature = 2, AllClasses = 3, AllThreads = 4, Dispose = 6, IDSizes = 7, VmSuspend = 8, VmResume = 9, VmExit = 10,
     ReferenceType = 2, RtSignature = 1, RtFields = 4, RtMethods = 5, RtSourceFile = 7, RtInterfaces = 10,
     ClassType = 3, Superclass = 1,
     MethodSet = 6, LineTable = 1, VariableTable = 2,
@@ -180,6 +181,7 @@ void DebugWorker::setup()
         command(EventRequest, ErSet, q, &r);
     }
     setBreakpoints(m_specs);
+    installExceptions();
     processEvents(); // VMStart (suspend=y): resumes once everything is set
 }
 
@@ -385,6 +387,8 @@ void DebugWorker::handleComposite(const QByteArray &body)
         case Breakpoint: {
             const quint64 thread = r.num(m_objectSize);
             readLocation(r);
+            if (kind == Breakpoint && !breakpointStops(request, thread))
+                break;
             if (!stopThread) {
                 stopThread = thread;
                 reason = kind == SingleStep ? QStringLiteral("step") : QStringLiteral("breakpoint");
@@ -432,10 +436,11 @@ void DebugWorker::handleComposite(const QByteArray &body)
             r.bad = true; // an event we never asked for: stop reading this packet
             break;
         }
-        Q_UNUSED(request)
     }
-    for (const auto &p : std::as_const(prepared))
+    for (const auto &p : std::as_const(prepared)) {
         installFor(p.first, p.second);
+        installExceptionFor(p.first, p.second);
+    }
     if (died) {
         fail(tr("The program ended."));
         return;
@@ -767,17 +772,27 @@ void DebugWorker::installFor(quint64 type, const QString &sig)
                 if (best == ~quint64(0))
                     continue;
                 QByteArray q, r;
+                const DebugBreakpointOptions opts = s.options.value(line);
+                // A hit count alone is JDWP's Count filter (no round trip per hit); with a condition it is counted here.
+                const bool count = opts.hitCount > 0 && opts.condition.trimmed().isEmpty();
                 q.append(char(Breakpoint));
                 q.append(char(2)); // suspend all
-                put(q, 1, 4);
+                put(q, count ? 2 : 1, 4);
                 q.append(char(7)); // LocationOnly
                 q.append(char(1)); // class
                 q.append(id(type, m_refSize));
                 q.append(id(m.id, m_methodSize));
                 put(q, best, 8);
+                if (count) {
+                    q.append(char(1)); // Count
+                    put(q, quint64(opts.hitCount), 4);
+                }
                 if (command(EventRequest, ErSet, q, &r)) {
                     Reader rr{r};
-                    m_installed << Installed{s.path, line, rr.i32()};
+                    Installed inst{s.path, line, rr.i32(), opts, 0};
+                    if (count)
+                        inst.opts.hitCount = 0; // JDWP counts it
+                    m_installed << inst;
                     placed = true;
                 }
             }
@@ -1274,20 +1289,30 @@ void DebugWorker::evaluate(int token, quint64 thread, int frameIndex, const QStr
         emit evaluated(token, {}, tr("The program is running."));
         return;
     }
+    Value v;
+    QString label, error;
+    if (!evalPath(thread, frameIndex, expression, &v, &label, &error))
+        emit evaluated(token, {}, error);
+    else
+        emit evaluated(token, describe(label, v, QString()), QString());
+}
+
+bool DebugWorker::evalPath(quint64 thread, int frameIndex, const QString &expression, Value *out, QString *outLabel, QString *error)
+{
     static const QRegularExpression part(QStringLiteral(R"(^\s*(?:\.?\s*(\w+)\s*(\(\s*\))?|\[\s*(\d+)\s*\]))"));
     QString rest = expression.trimmed();
     QRegularExpressionMatch m = part.match(rest);
     if (!m.hasMatch() || m.captured(1).isEmpty()) {
-        emit evaluated(token, {}, tr("Only names, fields (a.b), elements (a[0]) and calls without arguments (a.size()) can be evaluated."));
-        return;
+        *error = tr("Only names, fields (a.b), elements (a[0]) and calls without arguments (a.size()) can be evaluated.");
+        return false;
     }
     // The first name: a local, else a field of this.
     QByteArray q = id(thread, m_objectSize), r;
     put(q, quint64(qMax(0, frameIndex)), 4);
     put(q, 1, 4);
     if (!command(ThreadReference, ThreadFrames, q, &r)) {
-        emit evaluated(token, {}, tr("The frame is gone."));
-        return;
+        *error = tr("The frame is gone.");
+        return false;
     }
     Reader rd{r};
     rd.i32();
@@ -1348,25 +1373,25 @@ void DebugWorker::evaluate(int token, quint64 thread, int frameIndex, const QStr
     if (!found && self.v)
         found = fieldOf(self, first, &current);
     if (!found) {
-        emit evaluated(token, {}, tr("No variable named \"%1\" here.").arg(first));
-        return;
+        *error = tr("No variable named \"%1\" here.").arg(first);
+        return false;
     }
     QString label = first;
     rest = rest.mid(m.capturedLength());
     if (!m.captured(2).isEmpty()) {
-        emit evaluated(token, {}, tr("Start with a variable name."));
-        return;
+        *error = tr("Start with a variable name.");
+        return false;
     }
     while (!rest.trimmed().isEmpty()) {
         m = part.match(rest);
         if (!m.hasMatch()) {
-            emit evaluated(token, {}, tr("Cannot read \"%1\".").arg(rest.trimmed()));
-            return;
+            *error = tr("Cannot read \"%1\".").arg(rest.trimmed());
+            return false;
         }
         rest = rest.mid(m.capturedLength());
         if (!Jdwp::isReferenceTag(current.tag) || current.v == 0) {
-            emit evaluated(token, {}, tr("%1 is not an object.").arg(label));
-            return;
+            *error = tr("%1 is not an object.").arg(label);
+            return false;
         }
         if (!m.captured(3).isEmpty()) {
             const int index = m.captured(3).toInt();
@@ -1378,15 +1403,15 @@ void DebugWorker::evaluate(int token, quint64 thread, int frameIndex, const QStr
                 // A list: get(i) is a method with an argument, so read it through toArray().
                 Value arr;
                 if (!invoke(current.v, thread, QStringLiteral("toArray"), QStringLiteral("()[Ljava/lang/Object;"), &arr) || !arr.v) {
-                    emit evaluated(token, {}, tr("%1 has no element %2.").arg(label).arg(index));
-                    return;
+                    *error = tr("%1 has no element %2.").arg(label).arg(index);
+                    return false;
                 }
                 aq = id(arr.v, m_objectSize);
                 put(aq, quint64(index), 4);
                 put(aq, 1, 4);
                 if (!command(ArrayReference, ArrayGetValues, aq, &ar)) {
-                    emit evaluated(token, {}, tr("Index %1 is out of range.").arg(index));
-                    return;
+                    *error = tr("Index %1 is out of range.").arg(index);
+                    return false;
                 }
             }
             Reader a{ar};
@@ -1400,8 +1425,8 @@ void DebugWorker::evaluate(int token, quint64 thread, int frameIndex, const QStr
         if (!m.captured(2).isEmpty()) {
             Value res;
             if (!invoke(current.v, thread, name, QString(), &res)) {
-                emit evaluated(token, {}, tr("Could not call %1().").arg(name));
-                return;
+                *error = tr("Could not call %1().").arg(name);
+                return false;
             }
             current = res;
         } else if (!fieldOf(current, name, &current)) {
@@ -1409,11 +1434,341 @@ void DebugWorker::evaluate(int token, quint64 thread, int frameIndex, const QStr
             Value res;
             const QString getter = QStringLiteral("get") + name.left(1).toUpper() + name.mid(1);
             if (!invoke(current.v, thread, getter, QString(), &res)) {
-                emit evaluated(token, {}, tr("%1 has no field %2.").arg(label.section(QLatin1Char('.'), 0, -2), name));
-                return;
+                *error = tr("%1 has no field %2.").arg(label.section(QLatin1Char('.'), 0, -2), name);
+                return false;
             }
             current = res;
         }
     }
-    emit evaluated(token, describe(label, current, QString()), QString());
+    *out = current;
+    *outLabel = label;
+    return true;
+}
+
+// --- conditions, hit counts and logpoints ------------------------------------------------------------------------------
+
+namespace {
+
+// Index of `op` in `s` outside quotes, parentheses and brackets (the last one when `last`), -1 = none.
+int findTop(const QString &s, const QString &op, bool last = false)
+{
+    int depth = 0, found = -1;
+    QChar quote;
+    for (int i = 0; i < s.size(); ++i) {
+        const QChar c = s.at(i);
+        if (!quote.isNull()) {
+            if (c == QLatin1Char('\\'))
+                ++i;
+            else if (c == quote)
+                quote = QChar();
+            continue;
+        }
+        if (c == QLatin1Char('"') || c == QLatin1Char('\'')) {
+            quote = c;
+        } else if (c == QLatin1Char('(') || c == QLatin1Char('[')) {
+            ++depth;
+        } else if (c == QLatin1Char(')') || c == QLatin1Char(']')) {
+            --depth;
+        } else if (depth == 0 && QStringView(s).mid(i).startsWith(op)) {
+            found = i;
+            if (!last)
+                return i;
+            i += op.size() - 1;
+        }
+    }
+    return found;
+}
+
+// One side of a comparison.
+struct Operand {
+    enum Kind { Number, Bool, Text, Null, Object } kind = Null;
+    double number = 0;
+    bool boolean = false;
+    QString text;
+    quint64 object = 0;
+};
+
+} // namespace
+
+int DebugWorker::testCondition(quint64 thread, const QString &condition, QString *error)
+{
+    const QString c = condition.trimmed();
+    if (c.isEmpty()) {
+        *error = tr("Empty condition.");
+        return -1;
+    }
+    for (const QString &op : {QStringLiteral("||"), QStringLiteral("&&")}) {
+        const int at = findTop(c, op);
+        if (at < 0)
+            continue;
+        const int left = testCondition(thread, c.left(at), error);
+        if (left < 0)
+            return -1;
+        if ((op == QLatin1String("||")) == (left == 1)) // a true || …, a false && …: decided
+            return left;
+        return testCondition(thread, c.mid(at + 2), error);
+    }
+    if (c.startsWith(QLatin1Char('(')) && c.endsWith(QLatin1Char(')')) && findTop(c.mid(1, c.size() - 2), QStringLiteral(")")) < 0)
+        return testCondition(thread, c.mid(1, c.size() - 2), error);
+    if (c.startsWith(QLatin1Char('!')) && !c.startsWith(QLatin1String("!="))) {
+        const int inner = testCondition(thread, c.mid(1), error);
+        return inner < 0 ? -1 : 1 - inner;
+    }
+
+    // Resolves a literal or a path (a local, field, element or call) to an operand.
+    auto operand = [&](const QString &text, Operand *out) {
+        const QString t = text.trimmed();
+        static const QRegularExpression number(QStringLiteral(R"(^-?\d+(\.\d+)?([eE][-+]?\d+)?[lLfFdD]?$)"));
+        if (number.match(t).hasMatch()) {
+            QString n = t;
+            if (n.back().isLetter())
+                n.chop(1);
+            out->kind = Operand::Number;
+            out->number = n.toDouble();
+            return true;
+        }
+        if (t == QLatin1String("true") || t == QLatin1String("false")) {
+            out->kind = Operand::Bool;
+            out->boolean = t == QLatin1String("true");
+            return true;
+        }
+        if (t == QLatin1String("null")) {
+            out->kind = Operand::Null;
+            return true;
+        }
+        if (t.size() >= 2 && (t.front() == QLatin1Char('"') || t.front() == QLatin1Char('\'')) && t.back() == t.front()) {
+            QString s = t.mid(1, t.size() - 2);
+            s.replace(QLatin1String("\\\""), QLatin1String("\"")).replace(QLatin1String("\\'"), QLatin1String("'"));
+            s.replace(QLatin1String("\\\\"), QLatin1String("\\"));
+            if (t.front() == QLatin1Char('\'') && s.size() == 1) {
+                out->kind = Operand::Number; // a char compares as its code, as in Java
+                out->number = s.at(0).unicode();
+            } else {
+                out->kind = Operand::Text;
+                out->text = s;
+            }
+            return true;
+        }
+        Value v;
+        QString label;
+        if (!evalPath(thread, 0, t, &v, &label, error))
+            return false;
+        // Boxed numbers (Kotlin's Int?, a List<Int> element): their value field.
+        if (Jdwp::isReferenceTag(v.tag) && v.tag != 's' && v.v) {
+            const quint64 type = typeOf(v.v);
+            if (signature(type).startsWith(QLatin1String("Ljava/lang/")))
+                for (const Field &f : fields(type))
+                    if (f.name == QLatin1String("value") && !(f.modBits & 0x0008) && f.signature.size() == 1) {
+                        QByteArray q = id(v.v, m_objectSize), r;
+                        put(q, 1, 4);
+                        q.append(id(f.id, m_fieldSize));
+                        if (command(ObjectReference, OrGetValues, q, &r)) {
+                            Reader rd{r};
+                            rd.i32();
+                            v = readTagged(rd);
+                        }
+                        break;
+                    }
+        }
+        if (!Jdwp::isReferenceTag(v.tag)) {
+            if (v.tag == 'Z') {
+                out->kind = Operand::Bool;
+                out->boolean = v.v != 0;
+            } else {
+                out->kind = Operand::Number;
+                out->number = primitive(v.tag, v.v).remove(QLatin1Char('\'')).toDouble();
+                if (v.tag == 'C')
+                    out->number = double(char16_t(v.v));
+            }
+        } else if (v.v == 0) {
+            out->kind = Operand::Null;
+        } else if (v.tag == 's') {
+            out->kind = Operand::Text;
+            out->text = stringValue(v.v);
+        } else {
+            out->kind = Operand::Object;
+            out->object = v.v;
+        }
+        return true;
+    };
+
+    static const QStringList ops = {QStringLiteral("=="), QStringLiteral("!="), QStringLiteral("<="), QStringLiteral(">="), QStringLiteral("<"), QStringLiteral(">")};
+    for (const QString &op : ops) {
+        const int at = findTop(c, op);
+        if (at <= 0)
+            continue;
+        Operand a, b;
+        if (!operand(c.left(at), &a) || !operand(c.mid(at + op.size()), &b))
+            return -1;
+        const bool eq = op == QLatin1String("=="), ne = op == QLatin1String("!=");
+        if (eq || ne) {
+            bool same;
+            if (a.kind == Operand::Null || b.kind == Operand::Null)
+                same = a.kind == b.kind;
+            else if (a.kind == Operand::Number && b.kind == Operand::Number)
+                same = a.number == b.number;
+            else if (a.kind == Operand::Bool && b.kind == Operand::Bool)
+                same = a.boolean == b.boolean;
+            else if (a.kind == Operand::Text && b.kind == Operand::Text)
+                same = a.text == b.text; // content, as Kotlin's ==
+            else if (a.kind == Operand::Object && b.kind == Operand::Object)
+                same = a.object == b.object;
+            else {
+                *error = tr("Cannot compare \"%1\" with \"%2\".").arg(c.left(at).trimmed(), c.mid(at + op.size()).trimmed());
+                return -1;
+            }
+            return same == eq ? 1 : 0;
+        }
+        if (a.kind != Operand::Number || b.kind != Operand::Number) {
+            *error = tr("%1 compares numbers only.").arg(op);
+            return -1;
+        }
+        if (op == QLatin1String("<"))
+            return a.number < b.number ? 1 : 0;
+        if (op == QLatin1String("<="))
+            return a.number <= b.number ? 1 : 0;
+        if (op == QLatin1String(">"))
+            return a.number > b.number ? 1 : 0;
+        return a.number >= b.number ? 1 : 0;
+    }
+    Operand v;
+    if (!operand(c, &v))
+        return -1;
+    if (v.kind != Operand::Bool) {
+        *error = tr("\"%1\" is not true or false.").arg(c);
+        return -1;
+    }
+    return v.boolean ? 1 : 0;
+}
+
+// "i = {i}, user = {user.name}": each {expression} replaced by its value.
+QString DebugWorker::formatLog(quint64 thread, const QString &message)
+{
+    QString out;
+    int pos = 0;
+    while (pos < message.size()) {
+        const int open = message.indexOf(QLatin1Char('{'), pos);
+        const int close = open < 0 ? -1 : message.indexOf(QLatin1Char('}'), open);
+        if (open < 0 || close < 0) {
+            out += message.mid(pos);
+            break;
+        }
+        out += message.mid(pos, open - pos);
+        Value v;
+        QString label, error;
+        if (evalPath(thread, 0, message.mid(open + 1, close - open - 1), &v, &label, &error))
+            out += display(v, nullptr);
+        else
+            out += QStringLiteral("<%1>").arg(error);
+        pos = close + 1;
+    }
+    return out;
+}
+
+// A breakpoint event: whether the program stops there (a false condition, a hit before the count or a logpoint go on).
+bool DebugWorker::breakpointStops(int requestId, quint64 thread)
+{
+    Installed *bp = nullptr;
+    for (Installed &i : m_installed)
+        if (i.requestId == requestId)
+            bp = &i;
+    if (!bp || bp->opts.isPlain())
+        return true;
+    // evalPath reads the frames: they belong to this thread now (every thread is suspended).
+    const bool wasSuspended = m_suspended;
+    m_suspended = true;
+    bool stop = true;
+    if (!bp->opts.condition.trimmed().isEmpty()) {
+        QString error;
+        const int r = testCondition(thread, bp->opts.condition, &error);
+        if (r < 0)
+            emit message(tr("Breakpoint condition at %1:%2 failed: %3. Stopped there.")
+                             .arg(QFileInfo(bp->path).fileName()).arg(bp->line).arg(error));
+        stop = r != 0;
+        if (r > 0 && bp->opts.hitCount > 0)
+            stop = ++bp->hits == bp->opts.hitCount; // JDWP's Count only counts when there is no condition
+    }
+    const QString path = bp->path;
+    const int line = bp->line;
+    if (stop && !bp->opts.logMessage.trimmed().isEmpty()) {
+        emit logpoint(path, line, formatLog(thread, bp->opts.logMessage));
+        stop = false;
+    }
+    m_suspended = wasSuspended;
+    m_objectType.clear();
+    m_objectTypeTag.clear();
+    return stop;
+}
+
+// --- exception breakpoints ----------------------------------------------------------------------------------------------
+
+void DebugWorker::setExceptionBreakpoints(const QList<DebugExceptionBreakpoint> &breakpoints)
+{
+    m_exceptions = breakpoints;
+    if (!m_attached || m_finished)
+        return;
+    for (int r : std::as_const(m_exceptionRequests))
+        clearRequest(Exception, r);
+    for (int r : std::as_const(m_exceptionPrepare))
+        clearRequest(ClassPrepare, r);
+    m_exceptionRequests.clear();
+    m_exceptionPrepare.clear();
+    m_exceptionTypes.clear();
+    installExceptions();
+}
+
+void DebugWorker::installExceptions()
+{
+    for (const DebugExceptionBreakpoint &e : std::as_const(m_exceptions)) {
+        const QString sig = QLatin1Char('L') + QString(e.className).replace(QLatin1Char('.'), QLatin1Char('/')) + QLatin1Char(';');
+        QByteArray q, r;
+        putString(q, sig);
+        bool loaded = false;
+        if (command(VirtualMachine, ClassesBySignature, q, &r)) {
+            Reader rd{r};
+            for (int i = 0, n = rd.i32(); i < n && !rd.bad; ++i) {
+                rd.u8();
+                const quint64 type = rd.num(m_refSize);
+                rd.i32();
+                installExceptionFor(type, sig);
+                loaded = true;
+            }
+        }
+        if (loaded)
+            continue;
+        // Not loaded yet: set it when the class is prepared.
+        QByteArray pq, pr;
+        pq.append(char(ClassPrepare));
+        pq.append(char(2));
+        put(pq, 1, 4);
+        pq.append(char(5)); // ClassMatch
+        putString(pq, e.className);
+        if (command(EventRequest, ErSet, pq, &pr)) {
+            Reader rd{pr};
+            m_exceptionPrepare << rd.i32();
+        }
+    }
+}
+
+void DebugWorker::installExceptionFor(quint64 type, const QString &sig)
+{
+    if (m_exceptionTypes.contains(type))
+        return;
+    for (const DebugExceptionBreakpoint &e : std::as_const(m_exceptions)) {
+        if (QLatin1Char('L') + QString(e.className).replace(QLatin1Char('.'), QLatin1Char('/')) + QLatin1Char(';') != sig)
+            continue;
+        m_exceptionTypes.insert(type);
+        QByteArray q, r;
+        q.append(char(Exception));
+        q.append(char(2)); // suspend all
+        put(q, 1, 4);
+        q.append(char(8)); // ExceptionOnly: this class and its subclasses
+        q.append(id(type, m_refSize));
+        q.append(char(e.caught ? 1 : 0));
+        q.append(char(e.uncaught ? 1 : 0));
+        if (command(EventRequest, ErSet, q, &r)) {
+            Reader rd{r};
+            m_exceptionRequests << rd.i32();
+        }
+    }
 }

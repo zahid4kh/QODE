@@ -52,6 +52,16 @@ protected:
         if (event->button() == Qt::LeftButton)
             m_editor->gutterClicked(event->pos());
     }
+    void contextMenuEvent(QContextMenuEvent *event) override
+    {
+        if (!m_editor->breakpointAreaAt(event->pos())) {
+            QWidget::contextMenuEvent(event);
+            return;
+        }
+        const QTextBlock b = m_editor->cursorForPosition(QPoint(0, event->pos().y())).block();
+        if (b.isValid())
+            emit m_editor->breakpointMenuRequested(b.blockNumber(), event->globalPos());
+    }
     void mouseMoveEvent(QMouseEvent *event) override
     {
         setCursor(m_editor->foldIconAt(event->pos()) || m_editor->runMarkerAt(event->pos()) || m_editor->breakpointAreaAt(event->pos())
@@ -63,8 +73,11 @@ protected:
     {
         if (event->type() == QEvent::ToolTip) {
             const auto *help = static_cast<QHelpEvent *>(event);
+            const int bp = m_editor->breakpointLineAt(help->pos());
             if (m_editor->runMarkerAt(help->pos()))
                 QToolTip::showText(help->globalPos(), m_editor->runMarkerTip(), this);
+            else if (bp >= 0 && !m_editor->breakpointTip(bp).isEmpty())
+                QToolTip::showText(help->globalPos(), m_editor->breakpointTip(bp), this);
             else
                 QToolTip::hideText();
             return true;
@@ -410,9 +423,18 @@ void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent *event)
                 const QPen numberPen = painter.pen();
                 painter.setRenderHint(QPainter::Antialiasing);
                 painter.setPen(Qt::NoPen);
-                if (breakpoint) {
+                // With a condition, hit count or log message: an outline (a logpoint's in the accent colour).
+                const auto opts = breakpoint ? m_breakpointOptions.constFind(number) : m_breakpointOptions.constEnd();
+                const bool special = opts != m_breakpointOptions.constEnd();
+                const QColor bpColor = special && !opts->value(QStringLiteral("log")).toString().isEmpty() ? theme.accent : theme.danger;
+                if (breakpoint && !special) {
                     painter.setBrush(theme.danger);
                     painter.drawRoundedRect(r, r.height() / 2, r.height() / 2);
+                } else if (breakpoint) {
+                    painter.setBrush(Qt::NoBrush);
+                    painter.setPen(QPen(bpColor, 1.6));
+                    painter.drawRoundedRect(r.adjusted(0.8, 0.8, -0.8, -0.8), r.height() / 2 - 0.8, r.height() / 2 - 0.8);
+                    painter.setPen(Qt::NoPen);
                 }
                 if (number == m_execLine) {
                     QPainterPath arrow;
@@ -425,7 +447,7 @@ void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent *event)
                     painter.drawPath(arrow);
                 }
                 painter.setRenderHint(QPainter::Antialiasing, false);
-                painter.setPen(breakpoint ? QPen(theme.editorBg) : numberPen);
+                painter.setPen(breakpoint ? QPen(special ? bpColor : theme.editorBg) : numberPen);
             }
             painter.drawText(blameWidth(), top, m_lineArea->width() - blameWidth() - 8 - kFoldWidth, fontMetrics().height(), Qt::AlignRight,
                              QString::number(number + 1));

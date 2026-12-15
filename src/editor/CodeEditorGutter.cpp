@@ -137,12 +137,20 @@ void CodeEditor::trackLineEdit(int position, int, int added)
     const int edited = editedBlock.blockNumber();
     if (delta != 0 && (!m_breakpoints.isEmpty() || m_execLine > edited)) {
         QList<int> moved;
+        QHash<int, QVariantMap> movedOptions;
         for (int l : std::as_const(m_breakpoints)) {
+            int to = -1;
             if (l <= edited)
-                moved.append(l);
+                to = l;
             else if (delta > 0 || l > edited - delta)
-                moved.append(l + delta);
+                to = l + delta;
+            if (to < 0)
+                continue;
+            moved.append(to);
+            if (const auto o = m_breakpointOptions.constFind(l); o != m_breakpointOptions.constEnd())
+                movedOptions.insert(to, o.value());
         }
+        m_breakpointOptions = movedOptions;
         if (m_execLine > edited)
             m_execLine = delta > 0 || m_execLine > edited - delta ? m_execLine + delta : -1;
         if (moved != m_breakpoints) {
@@ -215,10 +223,42 @@ void CodeEditor::setBreakpoints(const QList<int> &lines)
     QList<int> sorted = lines;
     std::sort(sorted.begin(), sorted.end());
     sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+    for (auto it = m_breakpointOptions.begin(); it != m_breakpointOptions.end();)
+        it = sorted.contains(it.key()) ? std::next(it) : m_breakpointOptions.erase(it);
     if (sorted == m_breakpoints)
         return;
     m_breakpoints = sorted;
     refreshSelections();
+}
+
+void CodeEditor::setBreakpointOptions(const QHash<int, QVariantMap> &options)
+{
+    m_breakpointOptions.clear();
+    for (auto it = options.constBegin(); it != options.constEnd(); ++it)
+        if (m_breakpoints.contains(it.key()) && !it.value().isEmpty())
+            m_breakpointOptions.insert(it.key(), it.value());
+    m_lineArea->update();
+}
+
+QString CodeEditor::breakpointTip(int line) const
+{
+    const QVariantMap o = m_breakpointOptions.value(line);
+    QStringList parts;
+    if (const QString c = o.value(QStringLiteral("condition")).toString(); !c.isEmpty())
+        parts << tr("Condition: %1").arg(c);
+    if (const int n = o.value(QStringLiteral("hitCount")).toInt(); n > 0)
+        parts << tr("Stops at hit %1").arg(n);
+    if (const QString l = o.value(QStringLiteral("log")).toString(); !l.isEmpty())
+        parts << tr("Logs: %1 (does not stop)").arg(l);
+    return parts.join(QLatin1Char('\n'));
+}
+
+int CodeEditor::breakpointLineAt(const QPoint &pos) const
+{
+    if (!breakpointAreaAt(pos))
+        return -1;
+    const int line = cursorForPosition(QPoint(0, pos.y())).blockNumber();
+    return m_breakpoints.contains(line) ? line : -1;
 }
 
 void CodeEditor::toggleBreakpoint(int line)
@@ -227,6 +267,7 @@ void CodeEditor::toggleBreakpoint(int line)
         line = textCursor().blockNumber();
     if (m_breakpoints.contains(line)) {
         m_breakpoints.removeOne(line);
+        m_breakpointOptions.remove(line);
     } else {
         m_breakpoints.append(line);
         std::sort(m_breakpoints.begin(), m_breakpoints.end());

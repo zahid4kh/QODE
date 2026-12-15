@@ -263,8 +263,18 @@ void DebugSession::dapSendBreakpoints()
             continue;
         now.insert(b.path);
         QJsonArray bps;
-        for (int line : b.lines)
-            bps.append(QJsonObject{{"line", line}});
+        for (int line : b.lines) {
+            QJsonObject bp{{"line", line}};
+            // The adapter tests conditions, counts hits and prints logpoints itself (when it says it can).
+            const DebugBreakpointOptions o = b.options.value(line);
+            if (!o.condition.trimmed().isEmpty() && m_dapCaps.value("supportsConditionalBreakpoints").toBool())
+                bp.insert("condition", o.condition.trimmed());
+            if (o.hitCount > 0 && m_dapCaps.value("supportsHitConditionalBreakpoints").toBool())
+                bp.insert("hitCondition", QString::number(o.hitCount));
+            if (!o.logMessage.trimmed().isEmpty() && m_dapCaps.value("supportsLogPoints").toBool())
+                bp.insert("logMessage", o.logMessage);
+            bps.append(bp);
+        }
         const QString path = b.path;
         const QList<int> lines = b.lines;
         client->request(QStringLiteral("setBreakpoints"),

@@ -243,6 +243,10 @@ DebugPanel::DebugPanel(DebugSession *session, QWidget *parent)
             QTextCharFormat f;
             f.setForeground(category == QLatin1String("stderr") ? t.danger : t.textMuted);
             c.insertText(text, f);
+        } else if (category == QLatin1String("logpoint")) { // a JVM logpoint's line
+            QTextCharFormat f;
+            f.setForeground(Theme::byName(SettingsManager::instance().theme()).accent);
+            c.insertText(text, f);
         } else {
             c.insertText(text, QTextCharFormat());
         }

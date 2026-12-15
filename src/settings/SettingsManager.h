@@ -104,6 +104,11 @@ public:
     // inside it). Per project.
     QJsonObject debugProgram() const;
     void setDebugProgram(const QJsonObject &program);
+    // What the breakpoints do beyond stopping, and the exception breakpoints (kept apart from "breakpoints", which stays
+    // a plain line list): {"options": {path: {"<0-based line>": {condition, hitCount, log}}},
+    // "exceptions": [{class, caught, uncaught}]}. Per project.
+    QJsonObject breakpointExtras() const;
+    void setBreakpointExtras(const QJsonObject &extras);
     // The Explorer's view of an Android project: the Android view (true, the default) or the folders as they are. Per project.
     bool explorerAndroidView() const;
     void setExplorerAndroidView(bool on);

@@ -143,6 +143,14 @@ the start's wait treats as not settled. `debug_state` has an `output` field (the
 programs, and without `frame` shows the first frame in a project file (a panic or a JVM exception thrown in a
 library). Claude Code gets the same tools (QodeMcp's instructions and the `qode:debug` skill say C / C++ / Rust).
 
+Breakpoint options (condition, hit count, log message; see [jvm.md](jvm.md#debugger)) reach an adapter in
+`setBreakpoints` as `condition`, `hitCondition` (the count as a plain number) and `logMessage`, each only when the
+adapter's capabilities have `supportsConditionalBreakpoints` / `supportsHitConditionalBreakpoints` /
+`supportsLogPoints`. The adapter evaluates them (the condition in the program's language) and prints logpoints as
+`output` events, which land in the panel's output box and `debug_state`'s `output`. How a plain number in
+`hitCondition` is read is the adapter's choice (debugpy: that hit; gdb: an ignore count). Not tried against
+an adapter yet; exception breakpoints by class are JVM only.
+
 ## Tested
 
 With a throwaway harness (a console program linking the debug sources, not part of the build) on Ubuntu 24.04:

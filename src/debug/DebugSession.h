@@ -55,6 +55,8 @@ public:
     const DebugStop &lastStop() const { return m_stop; }
 
     void setBreakpoints(const QList<DebugSourceBreakpoints> &breakpoints);
+    // JVM only: kept for the next start too.
+    void setExceptionBreakpoints(const QList<DebugExceptionBreakpoint> &breakpoints);
     void resume();
     void stepOver() { step(1); }
     void stepInto() { step(0); }
@@ -74,6 +76,7 @@ signals:
     void variables(int token, const QList<DebugVariable> &vars);
     void evaluated(int token, const DebugVariable &result, const QString &error);
     void breakpointVerified(const QString &path, int line);
+    void logpoint(const QString &path, int line, const QString &text);
     void message(const QString &text);
     void output(const QString &category, const QString &text); // a debug adapter's program output (stdout, stderr, console)
     void finished(const QString &reason);
@@ -113,5 +116,6 @@ private:
     QPointer<DebugWorker> m_worker;
     DebugStop m_stop;
     int m_token = 0;
+    QList<DebugExceptionBreakpoint> m_exceptions;
     int m_generation = 0;
 };

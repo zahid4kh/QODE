@@ -7,7 +7,7 @@ namespace agent {
 
 namespace {
 const QStringList kSteps{"over", "into", "out", "continue"};
-const QStringList kBreakpointActions{"add", "remove", "clear", "list"};
+const QStringList kBreakpointActions{"add", "remove", "clear", "list", "exception"};
 } // namespace
 
 // Waits until the program stopped more often than `stopsBefore` or the session ended, then answers with the full state.
@@ -128,14 +128,31 @@ void AgentTools::registerDebugTools()
         add(std::move(s));
     };
     add2({"debug_breakpoints", "Add, remove or clear breakpoints (the user sees them in the editor) and list them all. Lines are 1-based and "
-                               "must hold code.",
-          withEnum(makeSchema({{"action", "string", "add, remove, clear (path's or all) or list."},
+                               "must hold code. add may give a condition (stop only when true, e.g. \"i == 9\"), hit_count (stop only at "
+                               "that hit) or log (a logpoint: print the message with {expr} replaced, never stop; the lines come in "
+                               "debug_state's log) - trace a loop with a logpoint instead of stepping through it. JVM: action exception "
+                               "with class stops when that exception is thrown (remove with class drops it).",
+          withEnum(makeSchema({{"action", "string", "add, remove, clear (path's or all) or list; exception (JVM) with class."},
                                {"path", "string", "A .java / .kt / .kts / C / C++ / .rs / .py file.", false},
-                               {"line", "integer", "For add / remove.", false}}),
+                               {"line", "integer", "For add / remove.", false},
+                               {"condition", "string", "add: stop only when this is true. JVM: names, fields, a[0], calls without "
+                                                       "arguments compared with == != < <= > >=, joined by && || !. Native / Python: "
+                                                       "the program's language.", false},
+                               {"hit_count", "integer", "add: stop only at this hit (of the hits whose condition holds).", false},
+                               {"log", "string", "add: a logpoint message, e.g. \"i={i} sum={sum}\".", false},
+                               {"class", "string", "exception / remove: the exception class, e.g. java.lang.IllegalStateException.", false},
+                               {"caught", "boolean", "exception: stop on caught ones too (default true).", false},
+                               {"uncaught", "boolean", "exception: stop on uncaught ones (default true).", false}}),
                    "action", kBreakpointActions),
           Risk::Edit, [this](const QJsonObject &a) { return debugTool(QStringLiteral("debug_breakpoints"), a); },
           [](const QJsonObject &a) {
               const QString action = str(a, "action");
+              if (action == QLatin1String("exception"))
+                  return QStringLiteral("Stop on %1").arg(str(a, "class"));
+              if (action == QLatin1String("remove") && !str(a, "class").isEmpty())
+                  return QStringLiteral("Remove the %1 exception breakpoint").arg(str(a, "class"));
+              if (action == QLatin1String("add") && !str(a, "log").isEmpty())
+                  return QStringLiteral("Add a logpoint at %1:%2").arg(str(a, "path")).arg(a.value("line").toInt());
               if (action == QLatin1String("add") || action == QLatin1String("remove"))
                   return QStringLiteral("%1 breakpoint at %2:%3").arg(action == QLatin1String("add") ? QStringLiteral("Add") : QStringLiteral("Remove"), str(a, "path")).arg(a.value("line").toInt());
               return action == QLatin1String("clear") ? QStringLiteral("Clear breakpoints") : QStringLiteral("List breakpoints");
@@ -165,7 +182,8 @@ void AgentTools::registerDebugTools()
               return QStringLiteral("Build and run %1 under the debugger.").arg(what.isEmpty() ? QStringLiteral("the project") : what);
           }});
     add2({"debug_state", "Where the paused program is: reason (breakpoint, step, exception), the stack (top 15 frames with file:line) and the "
-                         "variables of a frame (values; object_id marks objects whose fields can be listed).",
+                         "variables of a frame (values; object_id marks objects whose fields can be listed). Also log (what logpoints "
+                         "printed) and recent_evaluations (the last debug_evaluate results with where they were taken).",
           makeSchema({{"frame", "integer", "Frame index from the stack. Default: the first frame in a project file.", false},
                       {"object_id", "string", "List this object's fields instead of the frame's variables.", false}}),
           Risk::ReadOnly, [this](const QJsonObject &a) { return debugTool(QStringLiteral("debug_state"), a); },

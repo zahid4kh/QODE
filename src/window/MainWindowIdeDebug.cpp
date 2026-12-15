@@ -70,35 +70,93 @@ void MainWindow::setBreakpointLines(const QString &path, const QList<int> &zeroB
     breakpointsEdited(nullptr, nullptr); // saved, the panel's list, a running session
 }
 
-QJsonObject MainWindow::ideBreakpoints(const QString &action, const QString &path, int line)
+QJsonObject MainWindow::ideBreakpoints(const QJsonObject &args)
 {
-    if (action == QLatin1String("add") || action == QLatin1String("remove")) {
+    const QString action = args.value("action").toString(), path = args.value("path").toString();
+    const QString exceptionClass = args.value("class").toString().trimmed();
+    const int line = args.value("line").toInt();
+    if (action == QLatin1String("exception") || (action == QLatin1String("remove") && !exceptionClass.isEmpty())) {
+        if (exceptionClass.isEmpty())
+            return error(QStringLiteral("pass class (e.g. java.lang.IllegalStateException)"));
+        const QString cls = exceptionClass.contains(QLatin1Char('.')) ? exceptionClass : QStringLiteral("java.lang.") + exceptionClass;
+        QList<DebugExceptionBreakpoint> list = m_exceptionBreakpoints;
+        list.erase(std::remove_if(list.begin(), list.end(), [&](const DebugExceptionBreakpoint &e) { return e.className == cls; }), list.end());
+        if (action == QLatin1String("exception")) {
+            DebugExceptionBreakpoint e;
+            e.className = cls;
+            e.caught = args.value("caught").toBool(true);
+            e.uncaught = args.value("uncaught").toBool(true);
+            if (!e.caught && !e.uncaught)
+                return error(QStringLiteral("caught and uncaught are both false"));
+            list << e;
+        }
+        setExceptionBreakpoints(list);
+    } else if (action == QLatin1String("add") || action == QLatin1String("remove")) {
         if (!debuggable(path))
             return error(QStringLiteral("breakpoints work in Java, Kotlin, C, C++, Rust and Python files"));
         if (line < 1)
             return error(QStringLiteral("pass line (1-based)"));
         QList<int> lines = m_breakpoints.value(path);
-        if (action == QLatin1String("add") && !lines.contains(line - 1))
-            lines.append(line - 1);
-        if (action == QLatin1String("remove"))
+        if (action == QLatin1String("add")) {
+            QVariantMap options;
+            if (args.contains("condition"))
+                options.insert(QStringLiteral("condition"), args.value("condition").toString());
+            if (args.contains("hit_count"))
+                options.insert(QStringLiteral("hitCount"), args.value("hit_count").toInt());
+            if (args.contains("log"))
+                options.insert(QStringLiteral("log"), args.value("log").toString());
+            setBreakpointOptions(path, line - 1, options); // replaces the line's options (none: a plain breakpoint)
+        } else {
             lines.removeAll(line - 1);
-        std::sort(lines.begin(), lines.end());
-        setBreakpointLines(path, lines);
+            m_breakpointOptions[path].remove(line - 1);
+            setBreakpointLines(path, lines);
+        }
     } else if (action == QLatin1String("clear")) {
         const QStringList paths = path.isEmpty() ? m_breakpoints.keys() : QStringList{path};
-        for (const QString &p : paths)
+        for (const QString &p : paths) {
+            m_breakpointOptions.remove(p);
             setBreakpointLines(p, {});
+        }
+        if (path.isEmpty())
+            setExceptionBreakpoints({});
     }
     QJsonArray list;
     int count = 0;
     for (auto it = m_breakpoints.constBegin(); it != m_breakpoints.constEnd(); ++it) {
         QJsonArray lines;
-        for (int l : it.value())
+        QJsonObject special; // "12": {condition, hit_count, log}
+        const QHash<int, QVariantMap> opts = m_breakpointOptions.value(it.key());
+        for (int l : it.value()) {
             lines.append(l + 1);
+            const QVariantMap o = opts.value(l);
+            if (o.isEmpty())
+                continue;
+            QJsonObject j;
+            if (o.contains(QStringLiteral("condition")))
+                j.insert("condition", o.value(QStringLiteral("condition")).toString());
+            if (o.contains(QStringLiteral("hitCount")))
+                j.insert("hit_count", o.value(QStringLiteral("hitCount")).toInt());
+            if (o.contains(QStringLiteral("log")))
+                j.insert("log", o.value(QStringLiteral("log")).toString());
+            special.insert(QString::number(l + 1), j);
+        }
         count += lines.size();
-        list.append(QJsonObject{{"path", ideRelative(it.key())}, {"lines", lines}});
+        QJsonObject file{{"path", ideRelative(it.key())}, {"lines", lines}};
+        if (!special.isEmpty())
+            file.insert("options", special);
+        list.append(file);
     }
-    return QJsonObject{{"breakpoints", list}, {"summary", count == 1 ? QStringLiteral("1 breakpoint") : QStringLiteral("%1 breakpoints").arg(count)}};
+    QJsonObject out{{"breakpoints", list}};
+    QString summary = count == 1 ? QStringLiteral("1 breakpoint") : QStringLiteral("%1 breakpoints").arg(count);
+    if (!m_exceptionBreakpoints.isEmpty()) {
+        QJsonArray ex;
+        for (const DebugExceptionBreakpoint &e : std::as_const(m_exceptionBreakpoints))
+            ex.append(QJsonObject{{"class", e.className}, {"caught", e.caught}, {"uncaught", e.uncaught}});
+        out.insert("exceptions", ex);
+        summary += QStringLiteral(", %1 exception breakpoint%2").arg(ex.size()).arg(ex.size() == 1 ? QString() : QStringLiteral("s"));
+    }
+    out.insert("summary", summary);
+    return out;
 }
 
 QJsonObject MainWindow::ideDebugStart(const QString &path, const QString &program, const QString &args)
@@ -170,6 +228,11 @@ QJsonObject MainWindow::ideDebugState(int frame, quint64 expand, bool brief)
     if (state == DebugSession::State::Idle && m_pythonAttachPending)
         return QJsonObject{{"state", "starting"}, {"stops", m_debugStops}, {"summary", QStringLiteral("the server is starting under the debugger")}};
     QJsonObject out{{"state", stateName(state)}, {"stops", m_debugStops}};
+    // What logpoints printed and the last evaluations (with the stop they were made at).
+    if (!brief && !m_debugLog.isEmpty())
+        out.insert("log", QJsonArray::fromStringList(m_debugLog.mid(qMax(0, int(m_debugLog.size()) - 40))));
+    if (!brief && !m_debugEvals.isEmpty())
+        out.insert("recent_evaluations", m_debugEvals);
     // A program a debug adapter started prints here, not in the terminal.
     if (!brief && m_debugLanguage != QLatin1String("jvm") && !m_debugOutput.isEmpty())
         out.insert("output", m_debugOutput.right(3000));
@@ -303,6 +366,12 @@ QJsonObject MainWindow::ideDebugEvaluate(const QString &expression, int frame)
     if (!failure.isEmpty())
         return error(failure);
     QJsonObject o = variableJson(result);
+    // Kept for debug_state: the last few, with where they were taken.
+    const DebugFrame f = frame < stop.frames.size() ? stop.frames.at(frame) : DebugFrame();
+    m_debugEvals.append(QJsonObject{{"expression", expression.left(200)}, {"value", result.value.left(200)}, {"stop", m_debugStops},
+                                    {"at", QStringLiteral("%1:%2").arg(f.sourceName.isEmpty() ? f.method : f.sourceName).arg(f.line)}});
+    while (m_debugEvals.size() > 5)
+        m_debugEvals.removeFirst();
     o.insert("summary", QStringLiteral("%1 = %2").arg(expression.left(40), result.value.left(60)));
     return o;
 }

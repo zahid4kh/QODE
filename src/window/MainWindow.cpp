@@ -965,6 +965,7 @@ void MainWindow::onProjectOpened(const Project &p)
     m_bookmarks = SettingsManager::instance().bookmarks();
     m_tasks->setBookmarks(m_bookmarks);
     m_breakpoints = SettingsManager::instance().breakpoints(); // before the files reopen: their editors take them from here
+    loadBreakpointExtras();
     breakpointsEdited(nullptr, nullptr);
     SettingsManager::instance().addRecentProject(p.root);
     m_explorer->setProjectRoot(p.root);
@@ -1017,6 +1018,8 @@ void MainWindow::onProjectClosed()
     m_bookmarks.clear();
     m_tasks->setBookmarks(m_bookmarks);
     m_breakpoints.clear();
+    m_breakpointOptions.clear();
+    setExceptionBreakpoints({});
     if (m_debugPanel)
         m_debugPanel->setBreakpoints({});
     m_explorer->setProjectRoot({});

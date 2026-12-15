@@ -10,6 +10,7 @@
 #include <QElapsedTimer>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QVariantMap>
 #include <QVector>
 
 class CompletionPopup;
@@ -212,6 +213,12 @@ public:
     void setExecutionLine(int line);
     int executionLine() const { return m_execLine; }
     bool breakpointAreaAt(const QPoint &gutterPos) const;
+    // Per breakpoint line: "condition" (string), "hitCount" (int), "log" (string); they move with their line. A line
+    // with any is drawn as an outlined disc (a logpoint: in the accent colour) with them in its tooltip.
+    const QHash<int, QVariantMap> &breakpointOptions() const { return m_breakpointOptions; }
+    void setBreakpointOptions(const QHash<int, QVariantMap> &options);
+    QString breakpointTip(int line) const;
+    int breakpointLineAt(const QPoint &gutterPos) const; // the breakpoint under a gutter point, -1 = none
 
     // --- Minimap support ------------------------------------------------------
     void visibleBlockRange(int *first, int *last) const; // block numbers on screen
@@ -317,6 +324,7 @@ signals:
     void blameCommitRequested(const QString &hash);
     void bookmarksChanged();
     void breakpointsChanged();
+    void breakpointMenuRequested(int line, const QPoint &globalPos); // right-click on a line number (0-based line)
     void importsFoldedChanged(bool folded); // the user folded/unfolded the import list
     void hoverRequested(int line, int column); // mouse rests on an identifier (0-based line / UTF-16 column)
     void definitionRequested(int line, int column); // Ctrl+click on an identifier
@@ -433,6 +441,7 @@ private:
     QVector<GitBlameLine> m_blame;
     QList<int> m_bookmarks;
     QList<int> m_breakpoints;
+    QHash<int, QVariantMap> m_breakpointOptions;
     bool m_breakpointsOn = false;
     int m_execLine = -1;
     QVector<LspDiagnostic> m_diagnostics;

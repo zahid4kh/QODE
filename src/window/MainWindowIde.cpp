@@ -163,7 +163,7 @@ QJsonObject MainWindow::ideAction(const QString &action, const QJsonObject &args
         return {};
     }
     if (action == QLatin1String("debug_breakpoints"))
-        return ideBreakpoints(args.value("action").toString(), args.value("path").toString(), args.value("line").toInt());
+        return ideBreakpoints(args);
     if (action == QLatin1String("debug_start"))
         return ideDebugStart(args.value("path").toString(), args.value("program").toString(), args.value("args").toString());
     if (action == QLatin1String("debug_state"))

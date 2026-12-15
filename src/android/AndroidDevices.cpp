@@ -323,6 +323,33 @@ QByteArray AndroidDevices::screenshotPng(const QByteArray &output)
     return at < 0 ? QByteArray() : output.mid(at);
 }
 
+AndroidDevices::Screen AndroidDevices::parseScreen(const QString &output)
+{
+    // topResumedActivity=ActivityRecord{8f2c1a u0 com.example.app/.MainActivity t12}
+    // mResumedActivity: ActivityRecord{8f2c1a u0 com.example.app/.MainActivity t12}
+    // mCurrentFocus=Window{4b1e0f u0 Application Error: com.example.app}
+    static const QRegularExpression top(QStringLiteral("topResumedActivity=ActivityRecord\\{\\S+ u\\d+ (\\S+)"));
+    static const QRegularExpression resumed(QStringLiteral("mResumedActivity: ActivityRecord\\{\\S+ u\\d+ (\\S+)"));
+    static const QRegularExpression focus(QStringLiteral("mCurrentFocus=Window\\{\\S+ u\\d+ ([^}]+)\\}"));
+    Screen s;
+    QRegularExpressionMatch m = top.match(output);
+    if (!m.hasMatch())
+        m = resumed.match(output);
+    if (m.hasMatch())
+        s.activity = m.captured(1);
+    m = focus.match(output);
+    if (m.hasMatch())
+        s.window = m.captured(1).trimmed();
+    // The activity's own window ("pkg/pkg.Main" for "pkg/.Main") says nothing more.
+    const QString pkg = s.activity.section(QLatin1Char('/'), 0, 0);
+    QString cls = s.activity.section(QLatin1Char('/'), 1);
+    if (cls.startsWith(QLatin1Char('.')))
+        cls.prepend(pkg);
+    if (!s.activity.isEmpty() && (s.window == s.activity || s.window == pkg + QLatin1Char('/') + cls))
+        s.window.clear();
+    return s;
+}
+
 QList<AndroidDevices::Device> AndroidDevices::parse(const QString &output)
 {
     QList<Device> out;

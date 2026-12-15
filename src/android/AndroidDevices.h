@@ -60,6 +60,13 @@ public:
     // Empty when there is no PNG.
     static QByteArray screenshotPng(const QByteArray &output);
 
+    // The `dumpsys activity activities` / `dumpsys window` lines about what is on screen → {activity, window}.
+    // activity: the resumed activity's component (topResumedActivity= on Android 10+, mResumedActivity: before);
+    // window: the focused window's title (mCurrentFocus=) when it is not the activity's own; it names a crash dialog ("Application Error: <app>")
+    // or an ANR dialog that is not an activity. Either is empty when the output does not say.
+    struct Screen { QString activity, window; };
+    static Screen parseScreen(const QString &output);
+
     // Runs adb with `args` (no shell) and calls `done` with the exit code (-1: did not start or timed out) and the
     // decoded output (stdout + stderr, trimmed). The process belongs to `owner` and ends with it.
     static void run(QObject *owner, const QString &adb, const QStringList &args, const std::function<void(int, const QString &)> &done,

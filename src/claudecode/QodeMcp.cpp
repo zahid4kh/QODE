@@ -260,7 +260,7 @@ QString QodeMcp::instructions() const
             "\n- Android app: QODE builds, installs and runs it. After editing, call android_check (compiles it as the build does; "
             "QODE's own check only runs when a file is saved in its editor, not for files you write). The Kotlin language server "
             "does not know new resources or R: trust android_check there. android_run builds and starts the app on the device in "
-            "use (never gradlew installDebug / adb install with Bash), android_screenshot shows its screen, logcat its log "
+            "use (never gradlew installDebug / adb install with Bash) and answers a crash with its trace and the screen, android_screenshot shows its screen, logcat its log "
             "(is:crash for a crash). android_resources lists, reads and sets strings, colours and other values (set escapes "
             "text and picks the file; missing_translations shows what each language lacks). The qode:android skill has the workflow.");
     return text;

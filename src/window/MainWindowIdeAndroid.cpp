@@ -42,6 +42,24 @@ bool sameName(QString a, QString b)
 
 const int kMaxProblems = 25;
 
+// Runs adb and waits (the chat's tool thread waits on the answer anyway); stdout, and stderr in *err.
+QByteArray adbOutput(const QString &adb, const QStringList &args, int timeoutMs, QByteArray *err = nullptr)
+{
+    QProcess p;
+    Platform::setCommand(&p, adb, args);
+    QEventLoop loop;
+    QObject::connect(&p, &QProcess::finished, &loop, &QEventLoop::quit);
+    QObject::connect(&p, &QProcess::errorOccurred, &loop, &QEventLoop::quit);
+    QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
+    p.start();
+    loop.exec();
+    if (p.state() != QProcess::NotRunning)
+        Platform::killTree(&p);
+    if (err)
+        *err = p.readAllStandardError();
+    return p.readAllStandardOutput();
+}
+
 } // namespace
 
 QJsonObject MainWindow::ideAndroid(const QString &action, const QJsonObject &args)
@@ -77,6 +95,8 @@ QJsonObject MainWindow::ideAndroid(const QString &action, const QJsonObject &arg
         return ideAndroidRunState(args);
     if (action == QLatin1String("android_screenshot"))
         return ideAndroidScreenshot(args.value("show").toBool());
+    if (action == QLatin1String("android_screen"))
+        return ideAndroidScreen();
 
     if (action == QLatin1String("android_run")) {
         const QString what = args.value("action").toString();
@@ -341,7 +361,15 @@ QJsonObject MainWindow::ideAndroidRunState(const QJsonObject &args) const
         bool crashed = false;
         if (args.value("log").toBool() && view && m_androidAgent.logSeq >= 0) {
             crashed = view->crashedAfter(m_androidAgent.logSeq);
-            const QStringList lines = view->recent(QStringLiteral("level:W"), 20, m_androidAgent.logSeq, nullptr);
+            // The crash on its own (first 20 lines + every "Caused by"): the warnings before it can fill the log's 20.
+            if (crashed) {
+                const QStringList trace = view->recent(QStringLiteral("is:crash"), 1, m_androidAgent.logSeq, nullptr);
+                if (!trace.isEmpty())
+                    o.insert("crash", trace.first());
+            }
+            QStringList lines = view->recent(QStringLiteral("level:W"), 20, m_androidAgent.logSeq, nullptr);
+            if (o.contains("crash"))
+                lines.removeAll(o.value("crash").toString());
             if (!lines.isEmpty())
                 o.insert("log", lines.join(QLatin1Char('\n')));
         }
@@ -358,21 +386,13 @@ QJsonObject MainWindow::ideAndroidScreenshot(bool show)
     const QString serial = androidDeviceSerial();
     if (serial.isEmpty())
         return failure(tr("no device in use (android_status lists them)"));
-    QProcess p;
-    Platform::setCommand(&p, m_androidDevices->adb(), {QStringLiteral("-s"), serial, QStringLiteral("exec-out"), QStringLiteral("screencap"), QStringLiteral("-p")});
-    QEventLoop loop;
-    connect(&p, &QProcess::finished, &loop, &QEventLoop::quit);
-    connect(&p, &QProcess::errorOccurred, &loop, &QEventLoop::quit);
-    QTimer::singleShot(20000, &loop, &QEventLoop::quit);
-    p.start();
-    loop.exec();
-    if (p.state() != QProcess::NotRunning)
-        Platform::killTree(&p);
-    const QByteArray data = AndroidDevices::screenshotPng(p.readAllStandardOutput());
+    QByteArray err;
+    const QByteArray data = AndroidDevices::screenshotPng(
+        adbOutput(m_androidDevices->adb(), {QStringLiteral("-s"), serial, QStringLiteral("exec-out"), QStringLiteral("screencap"), QStringLiteral("-p")}, 20000, &err));
     QImage image;
     image.loadFromData(data, "PNG");
     if (image.isNull())
-        return failure(tr("adb gave no picture: %1").arg(Platform::decodeOutput(p.readAllStandardError()).trimmed()));
+        return failure(tr("adb gave no picture: %1").arg(Platform::decodeOutput(err).trimmed()));
     // Shown to the user too: the full picture in the media panel, kept with the device menu's screenshots.
     QString shown;
     if (show) {
@@ -402,4 +422,24 @@ QJsonObject MainWindow::ideAndroidScreenshot(bool show)
     if (show)
         r.insert("shown", shown);
     return r;
+}
+
+QJsonObject MainWindow::ideAndroidScreen()
+{
+    const QString serial = androidDeviceSerial();
+    if (serial.isEmpty())
+        return failure(tr("no device in use (android_status lists them)"));
+    // One shell for both: the resumed activity and the focused window (a crash or ANR dialog is a window, not an activity).
+    const QString out = Platform::decodeOutput(adbOutput(
+        m_androidDevices->adb(),
+        {QStringLiteral("-s"), serial, QStringLiteral("shell"),
+         QStringLiteral("dumpsys activity activities | grep -E 'ResumedActivity'; dumpsys window | grep -E 'mCurrentFocus='")},
+        10000));
+    const AndroidDevices::Screen screen = AndroidDevices::parseScreen(out);
+    QJsonObject o;
+    if (!screen.activity.isEmpty())
+        o.insert("resumed_activity", screen.activity);
+    if (!screen.window.isEmpty())
+        o.insert("focused_window", screen.window);
+    return o;
 }

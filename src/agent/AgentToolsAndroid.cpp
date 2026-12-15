@@ -70,6 +70,25 @@ ToolResult AgentTools::androidTool(const QString &action, const QJsonObject &a)
                           3000, m_cancelled))
                 waitUntil([] { return false; }, 800, m_cancelled); // the rest of the stack trace
             r = ide(QStringLiteral("android_run_state"), QJsonObject{{"log", true}});
+            // What the screen shows, in the same answer: always after a crash (the crash dialog or the launcher), on a
+            // good start only when asked (a picture costs a few hundred tokens).
+            const bool show = a.value("show").toBool();
+            if (!r.contains("error") && (r.value("crashed").toBool() || a.value("screenshot").toBool() || show)) {
+                const QJsonObject screen = ide(QStringLiteral("android_screen"));
+                for (auto it = screen.begin(); it != screen.end(); ++it)
+                    if (it.key() != QLatin1String("error"))
+                        r.insert(it.key(), it.value());
+                QJsonObject shot = ide(QStringLiteral("android_screenshot"), QJsonObject{{"show", show}});
+                QJsonObject image = shot.take("image").toObject();
+                if (shot.contains("error"))
+                    r.insert("screenshot", shot.value("error").toString());
+                else
+                    r.insert("screenshot", shot.value("picture").toString() + (show ? QStringLiteral(", shown %1").arg(shot.value("shown").toString()) : QString()));
+                ToolResult out = answer(r);
+                if (!image.isEmpty())
+                    out.images.append(image);
+                return out;
+            }
         }
         return answer(r);
     }
@@ -166,7 +185,7 @@ void AgentTools::registerAndroidTools()
                                       "android_screenshot, not run_command with gradlew / adb (QODE's own build would wait on yours).\n"
                                       "- After edits, android_check compiles the app (errors only). The Kotlin language server does not know new "
                                       "resources or R and misreads some Compose code: trust android_check over get_diagnostics there.\n"
-                                      "- After a change the user should see, android_run, then android_screenshot; on a crash read logcat (is:crash).\n"
+                                      "- After a change the user should see, android_run with screenshot: true (a crash brings its trace and the screen by itself).\n"
                                       "- Strings, colours and other values: android_resources (set escapes text and finds the file; "
                                       "missing_translations lists what each language lacks)."));
     auto add2 = [this](Spec s) {
@@ -178,12 +197,16 @@ void AgentTools::registerAndroidTools()
           makeSchema({}), Risk::ReadOnly, [this](const QJsonObject &a) { return androidTool(QStringLiteral("android_status"), a); },
           [](const QJsonObject &) { return QStringLiteral("Look at the Android app and devices"); }, {}});
     add2({"android_run", "Build, install and start the app on a device (the Android bar's Run), or stop / restart the installed app. Waits: "
-                         "answers with the build errors, or the app's errors in its first seconds. With live reload on, saved changes then "
+                         "answers with the build errors, or the app's errors in its first seconds; after a crash also its stack trace, the "
+                         "resumed activity and a picture of the screen. With live reload on, saved changes then "
                          "rebuild and restart it by themselves. The user approves it.",
           withEnum(makeSchema({{"action", "string", "run (default), stop or restart.", false},
                                {"device", "string", "Serial or emulator (AVD) name; a stopped emulator is started. Default: the bar's.", false},
                                {"variant", "string", "Build variant (changes the bar's). Default: the bar's.", false},
-                               {"wait_seconds", "integer", "Default 600.", false}}),
+                               {"wait_seconds", "integer", "Default 600.", false},
+                               {"screenshot", "boolean", "run / restart: also the resumed activity and a picture of the screen "
+                                                         "after a good start (a crash always brings both).", false},
+                               {"show", "boolean", "With the picture, also open it in QODE for the user. Only when they ask to see it.", false}}),
                    "action", kRunActions),
           Risk::Dangerous, [this](const QJsonObject &a) { return androidTool(QStringLiteral("android_run"), a); },
           [](const QJsonObject &a) {

@@ -804,6 +804,7 @@ private:
     QJsonObject ideAndroidSelect(const QString &device, const QString &variant);
     QJsonObject ideAndroidRunState(const QJsonObject &args) const;
     QJsonObject ideAndroidScreenshot(bool show);
+    QJsonObject ideAndroidScreen();
     // The chat's run_tests (MainWindowIdeTests.cpp): the runner and command for the asked tests; failures into Problems.
     QJsonObject ideTestCommand(const QJsonObject &args);
     QJsonObject ideTestFailures(const QJsonObject &args);

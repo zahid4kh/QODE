@@ -363,7 +363,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 15. Close the Android run loop
+### 15. Close the Android run loop — ✅ DONE
 **Audit:** Improve, Medium. **Verdict:** Valid (pairs with #33).
 
 **Now:** `android_run` returns compile errors (≤ 25) or the recent warnings/errors (≤ 20) plus `crashed` (3 s wait via `LogcatView::crashedAfter`). The screenshot is a separate tool, and `show: true` opens the full image in the media panel.

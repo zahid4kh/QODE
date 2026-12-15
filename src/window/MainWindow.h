@@ -268,7 +268,7 @@ private:
     QList<QPair<QString, int>> fixLocations(const QString &text, const QString &folder) const;
     QString fixExcerpt(const QString &path, const QList<int> &lines) const;
     void startFixChat(const QString &display, const QString &intro, const QString &quote, const QString &quoteLead,
-                      const QList<QPair<QString, int>> &spots);
+                      const QList<QPair<QString, int>> &spots, const QJsonArray &images = {});
 
     // C / C++: Switch Header/Source, Generate Definition, #include folders, terminal file links (MainWindowCpp.cpp)
     void createCppActions();
@@ -409,7 +409,7 @@ private:
     void updateAndroidSdkTools(const QString &root); // the bar's SDK state, adb and the emulator from the project's SDK
     void recheckAndroidSdk(); // updateJvmStatus when the SDK or its adb appeared / went since (ANDROID_HOME, bar, status)
     void refreshAndroidAppUid(int pid); // the app's uid for the log's "This app" (asked again for each new process)
-    void fixAndroidCrash(const QString &trace); // "Fix with QODE" on a crash in the log (MainWindowFix.cpp)
+    void fixAndroidCrash(const QString &trace, qint64 seq); // "Fix with QODE" on a crash in the log (MainWindowFix.cpp)
     // "Fix with QODE" on the preview's notice: the dev server's error overlay, a hydration error, a crash (MainWindowFix.cpp)
     void fixPreviewError(const QString &title, const QString &message, const QString &report);
     void fixDebugException(); // "Fix with QODE" on the debug panel's uncaught exception (MainWindowFix.cpp)
@@ -805,6 +805,14 @@ private:
     QJsonObject ideAndroidRunState(const QJsonObject &args) const;
     QJsonObject ideAndroidScreenshot(bool show);
     QJsonObject ideAndroidScreen();
+    // What the device showed right after the app's last crash (log entry `seq`), taken when the crash was announced, for
+    // Fix with QODE: the resumed activity, a focused dialog, the picture scaled for the model (PNG). MainWindowIdeAndroid.cpp.
+    struct AndroidCrashScreen {
+        qint64 seq = -1;
+        QString activity, window;
+        QByteArray png;
+    } m_androidCrashScreen;
+    void captureAndroidCrashScreen(qint64 seq);
     // The chat's run_tests (MainWindowIdeTests.cpp): the runner and command for the asked tests; failures into Problems.
     QJsonObject ideTestCommand(const QJsonObject &args);
     QJsonObject ideTestFailures(const QJsonObject &args);

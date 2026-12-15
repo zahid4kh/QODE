@@ -23,6 +23,7 @@
 #include <QSaveFile>
 #include <QScrollBar>
 #include <QStackedWidget>
+#include <QTime>
 #include <QTimer>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -233,6 +234,44 @@ QStringList LogcatView::recent(const QString &query, int max, qint64 afterSeq, Q
                     ++dropped;
             kept << QStringLiteral("\t…%1 more lines").arg(dropped);
             lines = kept;
+        }
+        out.prepend(QStringLiteral("%1 %2 %3: %4").arg(e.time, QString(e.level), e.tag, lines.join(QLatin1Char('\n'))));
+    }
+    return out;
+}
+
+QStringList LogcatView::before(qint64 seq, int seconds, int max) const
+{
+    const int at = indexOf(seq);
+    if (at < 0)
+        return {};
+    // "17:40:01.123" → ms of the day; a log that crosses midnight wraps.
+    auto ms = [](const QString &time) {
+        const QTime t = QTime::fromString(time.left(12), QStringLiteral("HH:mm:ss.zzz"));
+        return t.isValid() ? t.msecsSinceStartOfDay() : -1;
+    };
+    const int end = ms(m_all.at(at).time);
+    if (end < 0)
+        return {};
+    static const QString levels = QStringLiteral("IWEFA");
+    QStringList out;
+    for (int i = at - 1; i >= 0 && out.size() < max; --i) {
+        const Logcat::Entry &e = m_all.at(i);
+        const int t = ms(e.time);
+        if (t < 0)
+            continue;
+        int age = end - t;
+        if (age < 0)
+            age += 24 * 3600 * 1000;
+        if (age > seconds * 1000)
+            break;
+        if (!levels.contains(e.level) || !isApp(e))
+            continue;
+        QStringList lines = e.message.split(QLatin1Char('\n'));
+        if (lines.size() > 6) {
+            const int dropped = int(lines.size()) - 5;
+            lines = lines.mid(0, 5);
+            lines << QStringLiteral("\t…%1 more lines").arg(dropped);
         }
         out.prepend(QStringLiteral("%1 %2 %3: %4").arg(e.time, QString(e.level), e.tag, lines.join(QLatin1Char('\n'))));
     }
@@ -470,7 +509,7 @@ void LogcatView::announce()
             continue;
         const Logcat::Entry &e = m_all.at(i);
         if (isCrash(e))
-            emit crashed(crashSummary(e.message));
+            emit crashed(crashSummary(e.message), e.seq);
         else
             emit anrNoticed(anrReason(e.message));
     }
@@ -513,7 +552,7 @@ void LogcatView::requestFix(qint64 seq)
     if (i < 0)
         return;
     const QStringList dec = decoded(m_all.at(i));
-    emit fixRequested(dec.isEmpty() ? m_all.at(i).message : dec.first());
+    emit fixRequested(dec.isEmpty() ? m_all.at(i).message : dec.first(), seq);
 }
 
 void LogcatView::setRetracer(const Retracer &r)

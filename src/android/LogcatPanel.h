@@ -64,6 +64,9 @@ public:
     // `afterSeq`: only entries logged after that one (lastSeq() at some moment).
     QStringList recent(const QString &query, int max, qint64 afterSeq, QString *error) const;
     qint64 lastSeq() const { return m_seq; }
+    // For Fix with QODE on a crash: the app's entries (level I and up) logged in the `seconds` before entry `seq`,
+    // oldest first, as recent() writes them; at most `max`, a long message cut to its first lines.
+    QStringList before(qint64 seq, int seconds, int max) const;
     bool crashedAfter(qint64 seq) const { return m_lastCrash > seq; }
 
     // "java.lang.IllegalStateException: boom" out of a FATAL EXCEPTION message; "" when there is none.
@@ -73,9 +76,9 @@ public:
 
 signals:
     void locationRequested(const QString &path, int line);
-    void crashed(const QString &summary);   // a FATAL EXCEPTION of the app, once its stack trace is in
+    void crashed(const QString &summary, qint64 seq); // a FATAL EXCEPTION of the app, once its stack trace is in
     void anrNoticed(const QString &reason); // the app does not respond
-    void fixRequested(const QString &trace); // "Fix with QODE" on a crash
+    void fixRequested(const QString &trace, qint64 seq); // "Fix with QODE" on a crash (entry `seq`)
     void keepRuleRequested(const QString &rule, const QString &summary); // "Add Keep Rule" on a decoded release crash
     void processesWanted();                  // the query names a package: the device's process list helps
 

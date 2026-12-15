@@ -662,7 +662,7 @@ All of these are also in `plans/new-android-ideas-not-done-yet.md`. Remove them 
 
 **Watch:** CPU use; pause when not visible. Phase 1 = screencap polling; phase 2 = h264.
 
-### 33. Crash replay
+### 33. Crash replay — ✅ DONE
 **Verdict:** Valid (Medium). "A screenshot from just before the crash" needs a frame buffer. Realistic only with #32 running or a cheap ring of screencaps during a live-reload run, so make it optional.
 
 **Do:** `fixAndroidCrash` adds: the app's log for the 30 s before the crash (from `LogcatView`, I and up, masked), the resumed activity at crash time (#15's helper), the screenshot after the crash, and "just before" only when the mirror's ring buffer has one.

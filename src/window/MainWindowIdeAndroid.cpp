@@ -60,6 +60,28 @@ QByteArray adbOutput(const QString &adb, const QStringList &args, int timeoutMs,
     return p.readAllStandardOutput();
 }
 
+// A screenshot for the model: about 1000 pixels on the long side (the text of an app stays readable, the picture costs a
+// few hundred tokens). Null when `png` is not a picture.
+QImage modelPicture(const QByteArray &png, QSize *full = nullptr)
+{
+    QImage image;
+    image.loadFromData(png, "PNG");
+    if (full)
+        *full = image.size();
+    if (!image.isNull() && qMax(image.width(), image.height()) > 1000)
+        image = image.scaled(1000, 1000, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    return image;
+}
+
+QByteArray pngBytes(const QImage &image)
+{
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return png;
+}
+
 } // namespace
 
 QJsonObject MainWindow::ideAndroid(const QString &action, const QJsonObject &args)
@@ -389,8 +411,8 @@ QJsonObject MainWindow::ideAndroidScreenshot(bool show)
     QByteArray err;
     const QByteArray data = AndroidDevices::screenshotPng(
         adbOutput(m_androidDevices->adb(), {QStringLiteral("-s"), serial, QStringLiteral("exec-out"), QStringLiteral("screencap"), QStringLiteral("-p")}, 20000, &err));
-    QImage image;
-    image.loadFromData(data, "PNG");
+    QSize full;
+    const QImage image = modelPicture(data, &full);
     if (image.isNull())
         return failure(tr("adb gave no picture: %1").arg(Platform::decodeOutput(err).trimmed()));
     // Shown to the user too: the full picture in the media panel, kept with the device menu's screenshots.
@@ -407,14 +429,7 @@ QJsonObject MainWindow::ideAndroidScreenshot(bool show)
             shown = tr("no: could not write %1").arg(file);
         }
     }
-    // About 1000 pixels on the long side: the text of an app stays readable, the picture costs a few hundred tokens.
-    const QSize full = image.size();
-    if (qMax(full.width(), full.height()) > 1000)
-        image = image.scaled(1000, 1000, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    QByteArray png;
-    QBuffer buffer(&png);
-    buffer.open(QIODevice::WriteOnly);
-    image.save(&buffer, "PNG");
+    const QByteArray png = pngBytes(image);
     QJsonObject r{{"device", serial},
                   {"picture", QStringLiteral("%1x%2 (screen %3x%4)").arg(image.width()).arg(image.height()).arg(full.width()).arg(full.height())},
                   {"image", QJsonObject{{"mimeType", "image/png"}, {"data", QString::fromLatin1(png.toBase64())}}},
@@ -442,4 +457,42 @@ QJsonObject MainWindow::ideAndroidScreen()
     if (!screen.window.isEmpty())
         o.insert("focused_window", screen.window);
     return o;
+}
+
+void MainWindow::captureAndroidCrashScreen(qint64 seq)
+{
+    const QString serial = androidDeviceSerial();
+    if (serial.isEmpty() || !m_androidDevices)
+        return;
+    m_androidCrashScreen = AndroidCrashScreen{seq, {}, {}, {}};
+    const QString adb = m_androidDevices->adb();
+    // Both at once, right away: a crash dialog or the launcher is on screen now, the user may click Fix much later.
+    AndroidDevices::run(this, adb,
+                        {QStringLiteral("-s"), serial, QStringLiteral("shell"),
+                         QStringLiteral("dumpsys activity activities | grep -E 'ResumedActivity'; dumpsys window | grep -E 'mCurrentFocus='")},
+                        [this, seq](int code, const QString &out) {
+                            if (code != 0 || m_androidCrashScreen.seq != seq)
+                                return;
+                            const AndroidDevices::Screen screen = AndroidDevices::parseScreen(out);
+                            m_androidCrashScreen.activity = screen.activity;
+                            m_androidCrashScreen.window = screen.window;
+                        },
+                        10000);
+    auto *p = new QProcess(this);
+    Platform::setCommand(p, adb, {QStringLiteral("-s"), serial, QStringLiteral("exec-out"), QStringLiteral("screencap"), QStringLiteral("-p")});
+    connect(p, &QProcess::finished, this, [this, p, seq] {
+        const QImage image = modelPicture(AndroidDevices::screenshotPng(p->readAllStandardOutput()));
+        if (!image.isNull() && m_androidCrashScreen.seq == seq)
+            m_androidCrashScreen.png = pngBytes(image);
+        p->deleteLater();
+    });
+    connect(p, &QProcess::errorOccurred, p, [p](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            p->deleteLater();
+    });
+    QTimer::singleShot(20000, p, [p] {
+        if (p->state() != QProcess::NotRunning)
+            Platform::killTree(p);
+    });
+    p->start();
 }

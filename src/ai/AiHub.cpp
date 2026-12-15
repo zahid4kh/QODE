@@ -143,8 +143,9 @@ QString AiHub::relatedCode(const QString &query, const QString &excludeAbs, int 
     return m_agent->relatedCode(query, excludeAbs, maxSections, maxChars);
 }
 
-void AiHub::startFix(const QString &display, const QString &request, const QStringList &files, const QString &quote, const QString &quoteLead)
+void AiHub::startFix(const QString &display, const QString &request, const QStringList &files, const QString &quote, const QString &quoteLead,
+                     const QJsonArray &images)
 {
     setPage(Page::Qode);
-    m_agent->startFix(display, request, files, quote, quoteLead);
+    m_agent->startFix(display, request, files, quote, quoteLead, images);
 }

@@ -7,6 +7,7 @@
 
 #include "ai/AiEnv.h"
 #include "ai/AiHub.h"
+#include "android/LogcatPanel.h"
 #include "debug/DebugPanel.h"
 #include "debug/DebugSession.h"
 #include "editor/Document.h"
@@ -204,7 +205,7 @@ QString MainWindow::fixExcerpt(const QString &path, const QList<int> &lines) con
 
 // The chat: `files` are pointed at (chips in the bubble) and those with a line get their excerpt in the request.
 void MainWindow::startFixChat(const QString &display, const QString &intro, const QString &quote, const QString &quoteLead,
-                              const QList<QPair<QString, int>> &spots)
+                              const QList<QPair<QString, int>> &spots, const QJsonArray &images)
 {
     QStringList files;
     QHash<QString, QList<int>> lines;
@@ -230,7 +231,7 @@ void MainWindow::startFixChat(const QString &display, const QString &intro, cons
     if (!excerpts.isEmpty())
         request += QStringLiteral("\n\nThe files' current text around the error spots (no need to read these lines again):\n\n") + excerpts.join(QStringLiteral("\n\n"));
     setAgentVisible(true);
-    m_ai->startFix(display, request, files, quote, quoteLead);
+    m_ai->startFix(display, request, files, quote, quoteLead, images);
 }
 
 void MainWindow::fixFailedCommand(const FailedCommand &failure)
@@ -313,7 +314,7 @@ void MainWindow::fixProblems(const QList<BuildProblem> &problems)
 }
 
 // An uncaught exception of the Android app, from the Logcat panel: the trace quoted, the frames in project code pointed at.
-void MainWindow::fixAndroidCrash(const QString &trace)
+void MainWindow::fixAndroidCrash(const QString &trace, qint64 seq)
 {
     if (!m_projects->hasProject() || trace.isEmpty())
         return;
@@ -349,10 +350,26 @@ void MainWindow::fixAndroidCrash(const QString &trace)
     }
     const QString where = spots.isEmpty() ? QString() : QStringLiteral(" (%1:%2)").arg(QFileInfo(spots.first().first).fileName()).arg(spots.first().second);
     const QString display = summary.isEmpty() ? tr("Fix this crash of the Android app.") : tr("Fix this crash: %1%2").arg(summary.left(100), where);
-    const QString intro = tr("The Android app crashed on the device with the uncaught exception quoted above (from the device log). "
-                             "Find the cause and fix it in the project's code; when a \"Caused by\" is listed, the last one is usually the root. "
-                             "Then check that the app still builds. The user runs it again on the device to confirm.");
-    startFixChat(display, intro, lines.join(QLatin1Char('\n')), QStringLiteral("The crash in the device log (Logcat):"), spots);
+    QString intro = tr("The Android app crashed on the device with the uncaught exception quoted above (from the device log). "
+                       "Find the cause and fix it in the project's code; when a \"Caused by\" is listed, the last one is usually the root. "
+                       "Then check that the app still builds. The user runs it again on the device to confirm.");
+    // What led up to it: the app's log in the 30 s before (what the user did, what the app reported), then what the
+    // screen showed right after (taken when the crash was announced). The request is masked by startFix.
+    const QStringList before = m_logcatPanel ? m_logcatPanel->logcat()->before(seq, 30, 60) : QStringList();
+    if (!before.isEmpty())
+        intro += tr("\n\nThe app's log in the 30 s before the crash (level I and up, oldest first):\n") + before.join(QLatin1Char('\n'));
+    QJsonArray images;
+    if (m_androidCrashScreen.seq == seq && seq >= 0) {
+        if (!m_androidCrashScreen.activity.isEmpty())
+            intro += tr("\n\nResumed activity right after the crash: %1").arg(m_androidCrashScreen.activity);
+        if (!m_androidCrashScreen.window.isEmpty())
+            intro += tr("\nFocused window: %1").arg(m_androidCrashScreen.window);
+        if (!m_androidCrashScreen.png.isEmpty()) {
+            intro += tr("\nThe attached picture is the device's screen right after the crash.");
+            images.append(QJsonObject{{"mimeType", "image/png"}, {"data", QString::fromLatin1(m_androidCrashScreen.png.toBase64())}});
+        }
+    }
+    startFixChat(display, intro, lines.join(QLatin1Char('\n')), QStringLiteral("The crash in the device log (Logcat):"), spots, images);
 }
 
 // An error the web preview shows (the framework's overlay, a hydration mismatch, a page that went blank): the report

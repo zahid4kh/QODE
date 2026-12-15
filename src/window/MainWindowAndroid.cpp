@@ -1225,7 +1225,8 @@ LogcatPanel *MainWindow::logcatPanel()
             showInRightPanel(m_logcatPanel);
         }
     };
-    connect(m_logcatPanel->logcat(), &LogcatView::crashed, this, [this, reveal](const QString &summary) {
+    connect(m_logcatPanel->logcat(), &LogcatView::crashed, this, [this, reveal](const QString &summary, qint64 seq) {
+        captureAndroidCrashScreen(seq);
         statusBar()->showMessage(summary.isEmpty() ? tr("The app crashed: the Logcat panel shows the exception (Fix with QODE is next to it)")
                                                    : tr("The app crashed: %1 (the Logcat panel shows it; Fix with QODE is next to it)").arg(summary),
                                  15000);

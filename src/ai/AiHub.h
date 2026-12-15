@@ -2,6 +2,7 @@
 
 #include "ai/AiEnv.h"
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QStringList>
 #include <QWidget>
@@ -48,7 +49,8 @@ public:
     void editApiKeyFor(AiEnv::Provider provider);
     void showMcpServers(); // the QODE chat's MCP servers dialog
     // "Fix with QODE" (AgentPanel::startFix), on the QODE chat page.
-    void startFix(const QString &display, const QString &request, const QStringList &files, const QString &quote, const QString &quoteLead);
+    void startFix(const QString &display, const QString &request, const QStringList &files, const QString &quote, const QString &quoteLead,
+                  const QJsonArray &images = {});
 
 signals:
     void openFileRequested(const QString &absolute, int line = 0);

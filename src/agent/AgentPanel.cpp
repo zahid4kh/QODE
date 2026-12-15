@@ -1560,7 +1560,8 @@ void AgentPanel::askAbout(const QString &text)
     m_input->moveCursor(QTextCursor::End);
 }
 
-void AgentPanel::startFix(const QString &display, const QString &request, const QStringList &files, const QString &quote, const QString &quoteLead)
+void AgentPanel::startFix(const QString &display, const QString &request, const QStringList &files, const QString &quote, const QString &quoteLead,
+                          const QJsonArray &images)
 {
     cancelEdit();
     updateNotice();
@@ -1571,6 +1572,11 @@ void AgentPanel::startFix(const QString &display, const QString &request, const 
             draft += QStringLiteral(" @") + f;
         setQuote(shown);
         m_quoteLead = quoteLead;
+        QList<QImage> pictures;
+        for (const QJsonValue &v : images)
+            pictures << QImage::fromData(QByteArray::fromBase64(v.toObject().value("data").toString().toLatin1()));
+        if (!pictures.isEmpty())
+            addImages(pictures);
         m_input->setPlainText(draft);
         m_input->moveCursor(QTextCursor::End);
         m_input->setFocus();
@@ -1578,7 +1584,7 @@ void AgentPanel::startFix(const QString &display, const QString &request, const 
     }
     if (!m_session.messages.isEmpty())
         startNewChat();
-    startRun(display, maskSecrets(request), files, shown, quoteLead);
+    startRun(display, maskSecrets(request), files, shown, quoteLead, images);
 }
 
 void AgentPanel::setQuote(const QString &text)

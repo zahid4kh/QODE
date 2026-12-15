@@ -76,8 +76,9 @@ public:
     // "Fix with QODE": a new chat (this one when it is empty) about an error. `quote` is the error as the user sees it in
     // their bubble (`quoteLead` tells the model where it is from), `files` the project-relative files it names (pointed
     // at), `request` the text the model gets after the quote (the lines around the error included). While a run is going
-    // it waits in the input instead.
-    void startFix(const QString &display, const QString &request, const QStringList &files, const QString &quote, const QString &quoteLead);
+    // it waits in the input instead. `images` ({"mimeType", "data"}: a device screenshot) go with it.
+    void startFix(const QString &display, const QString &request, const QStringList &files, const QString &quote, const QString &quoteLead,
+                  const QJsonArray &images = {});
     // Code from other files that matches `query` (the codebase index's keyword ranking, no network, no waiting): at most
     // `maxSections` sections and `maxChars` characters, as "== path:first-last  symbol" and the lines. For the inline edit.
     QString relatedCode(const QString &query, const QString &excludeAbs, int maxSections, int maxChars) const;

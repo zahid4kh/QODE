@@ -1,5 +1,6 @@
 #pragma once
 
+#include "android/LaunchDialog.h"
 #include "android/PreviewRenderer.h"
 #include "debug/DebugTypes.h"
 #include "git/GitTypes.h"
@@ -598,6 +599,17 @@ private:
     QToolButton *m_agpBtn = nullptr, *m_androidApiBtn = nullptr, *m_androidVariantBtn = nullptr;
     QPointer<QDialog> m_androidSdkDialog;
     QPointer<QDialog> m_avdDialog;
+    // Launch Activity or Deep Link… (MainWindowAndroidLaunch.cpp, android/LaunchDialog) and the chat's android_launch.
+    void showAndroidLaunch();
+    LaunchDialog::Targets androidLaunchTargets() const;
+    void launchAndroid(const AppLaunch::Request &request, const std::function<void(const AppLaunch::Outcome &)> &done);
+    QJsonObject ideAndroidLaunch(const QJsonObject &args); // state: true asks how the last one went
+    QPointer<QDialog> m_androidLaunchDialog;
+    struct {
+        bool running = false;
+        QJsonObject result;
+        qint64 logSeq = -1; // the log's last entry when it was sent
+    } m_androidLaunchRun;
 
     // Java / Kotlin editing: Copy Reference, New Kotlin / Java class, Kotlin scratch files, completion of gradle.properties /
     // local.properties / gradle-wrapper.properties keys and of @file: annotations (MainWindowJvmEdit.cpp)

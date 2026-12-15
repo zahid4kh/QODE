@@ -78,6 +78,9 @@ void MainWindow::androidDeviceAction(int actionValue, const QString &serial)
     };
 
     switch (action) {
+    case AndroidBar::DeviceAction::Launch:
+        showAndroidLaunch();
+        return;
     case AndroidBar::DeviceAction::InstallApk: {
         const QStringList built = androidOutputs();
         QString dir = m_projects->hasProject() ? m_projects->root() : QDir::homePath();

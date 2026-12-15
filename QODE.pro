@@ -199,6 +199,7 @@ SOURCES += \
     src/window/MainWindowCompose.cpp \
     src/window/MainWindowComposePreview.cpp \
     src/window/MainWindowAndroidDevices.cpp \
+    src/window/MainWindowAndroidLaunch.cpp \
     src/window/MainWindowJvmEdit.cpp \
     src/window/MainWindowMaven.cpp \
     src/window/MainWindowUi.cpp \
@@ -253,6 +254,8 @@ SOURCES += \
     src/android/AndroidEmulators.cpp \
     src/android/AndroidSdkDialog.cpp \
     src/android/AvdDialog.cpp \
+    src/android/AppLaunch.cpp \
+    src/android/LaunchDialog.cpp \
     src/android/AndroidSdkInstaller.cpp \
     src/android/LogCalls.cpp \
     src/android/PermissionCheck.cpp \
@@ -587,6 +590,8 @@ HEADERS += \
     src/android/AndroidEmulators.h \
     src/android/AndroidSdkDialog.h \
     src/android/AvdDialog.h \
+    src/android/AppLaunch.h \
+    src/android/LaunchDialog.h \
     src/android/AndroidSdkInstaller.h \
     src/android/LogCalls.h \
     src/android/PermissionCheck.h \

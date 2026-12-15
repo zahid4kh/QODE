@@ -4,6 +4,7 @@
 // it waits. Answers are short: relative paths, one line per problem or log entry.
 #include "MainWindow.h"
 
+#include "android/AppLaunch.h"
 #include "android/AndroidBar.h"
 #include "android/AndroidCheck.h"
 #include "android/AndroidDevices.h"
@@ -119,6 +120,8 @@ QJsonObject MainWindow::ideAndroid(const QString &action, const QJsonObject &arg
         return ideAndroidScreenshot(args.value("show").toBool());
     if (action == QLatin1String("android_screen"))
         return ideAndroidScreen();
+    if (action == QLatin1String("android_launch"))
+        return ideAndroidLaunch(args);
 
     if (action == QLatin1String("android_run")) {
         const QString what = args.value("action").toString();
@@ -272,6 +275,22 @@ QJsonObject MainWindow::ideAndroidStatus() const
         o.insert("activity", a->name);
     else
         o.insert("activity", QStringLiteral("none (Run only installs)"));
+    // What android_launch can start: the exported activities with the links their filters take, and the navigation's
+    // deep-link patterns.
+    QStringList launchable;
+    const QString appId = m->applicationIdOf(variant);
+    for (const AndroidProject::Activity &a : m->manifest.activities) {
+        if (!a.isExported() || !a.enabled || launchable.size() >= 15)
+            continue;
+        const QStringList uris = AppLaunch::exampleUris(a, appId, 3);
+        launchable << AppLaunch::shortName(a.name, m->effectiveNamespace()) + (a.launcher ? QStringLiteral(" (launcher)") : QString())
+                          + (uris.isEmpty() ? QString() : QStringLiteral(" · links: ") + uris.join(QStringLiteral(", ")));
+    }
+    if (!launchable.isEmpty())
+        o.insert("activities", launchable.join(QLatin1Char('\n')));
+    const QStringList nav = AppLaunch::navDeepLinks(*m, appId).mid(0, 10);
+    if (!nav.isEmpty())
+        o.insert("deep_links", nav.join(QStringLiteral(", ")));
     const QString inUse = androidDeviceSerial();
     QStringList devices, running;
     for (const AndroidDevices::Device &d : m_androidDevices->devices()) {

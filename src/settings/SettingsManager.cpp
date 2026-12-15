@@ -357,6 +357,17 @@ void SettingsManager::setAndroidVariant(const QString &variant)
     saveProject();
 }
 
+QJsonObject SettingsManager::androidLaunch() const
+{
+    return m_data.value(QStringLiteral("androidLaunch")).toObject();
+}
+
+void SettingsManager::setAndroidLaunch(const QJsonObject &state)
+{
+    m_data.insert(QStringLiteral("androidLaunch"), state);
+    saveProject();
+}
+
 QJsonObject SettingsManager::debugProgram() const
 {
     return m_data.value(QStringLiteral("debugProgram")).toObject();

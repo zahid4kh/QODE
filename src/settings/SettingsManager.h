@@ -102,6 +102,9 @@ public:
     void setAndroidSigning(const QJsonObject &choices);
     // What Debug starts in a native project: {"program", "args", "cwd"} (program and cwd relative to the project when
     // inside it). Per project.
+    // Device menu > Launch Activity or Deep Link…: {last: the last request, links: recent deep links, newest first}.
+    QJsonObject androidLaunch() const;
+    void setAndroidLaunch(const QJsonObject &state);
     QJsonObject debugProgram() const;
     void setDebugProgram(const QJsonObject &program);
     // What the breakpoints do beyond stopping, and the exception breakpoints (kept apart from "breakpoints", which stays

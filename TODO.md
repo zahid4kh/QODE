@@ -682,7 +682,7 @@ All of these are also in `plans/new-android-ideas-not-done-yet.md`. Remove them 
 
 **Do:** read `gradle.properties` (`org.gradle.configuration-cache`, `org.gradle.caching`, `org.gradle.parallel`, `org.gradle.jvmargs` -Xmx), the build scripts (kapt plugin while KSP is available for that processor: Room, Hilt, Moshi), the task timings (`GradleTasks` timings: tasks that never report UP-TO-DATE across two runs, the slowest tasks). A report dialog with findings + "Fix" where the edit is safe (gradle.properties line; journaled when done by the chat). Chat tool `gradle_doctor` (group `jvm_debug` or a new `gradle` group; check the token cost).
 
-### 36. Deep-link launcher
+### 36. Deep-link launcher — ✅ DONE (device menu > Launch Activity or Deep Link…; navigation deep links from res/navigation and uriPattern too; extras in the chat tool as name=value strings)
 **Verdict:** Valid.
 
 **Do:** parse the merged or main manifest (the `AndroidProject` manifest reader): activities, exported flags, intent filters (actions, categories, data scheme/host/path). A dialog: pick an activity or deep link, fill the extras form (string/int/bool), launch with `adb shell am start -n pkg/.Activity --es k v` or `-a android.intent.action.VIEW -d "scheme://host/path"`. A chat tool `android_launch {activity|uri, extras}` (Dangerous).

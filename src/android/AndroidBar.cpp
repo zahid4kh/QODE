@@ -359,6 +359,8 @@ void AndroidBar::fillDeviceActions(const QString &serial)
         connect(a, &QAction::triggered, this, [this, serial, action] { emit deviceActionRequested(action, serial); });
         return a;
     };
+    add(QStringLiteral(":/new-icons/external-link.svg"), tr("Launch Activity or Deep Link…"),
+        tr("Start one of the app's activities or open a deep link in it on %1, with extras").arg(name), DeviceAction::Launch);
     add(QStringLiteral(":/new-icons/package.svg"), tr("Install APK…"), tr("Install an APK file on %1").arg(name), DeviceAction::InstallApk);
     add(QStringLiteral(":/new-icons/trash-2.svg"), tr("Uninstall the App"), tr("Remove the app and its data from %1").arg(name), DeviceAction::Uninstall);
     add(QStringLiteral(":/new-icons/circle-x.svg"), tr("Clear App Data"), tr("Delete the app's data and cache on %1, as a fresh install").arg(name),

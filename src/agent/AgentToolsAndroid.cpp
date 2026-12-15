@@ -93,6 +93,43 @@ ToolResult AgentTools::androidTool(const QString &action, const QJsonObject &a)
         return answer(r);
     }
 
+    if (action == QLatin1String("android_launch")) {
+        QJsonObject r = ide(QStringLiteral("android_launch"), a);
+        if (r.contains("error"))
+            return fail(r.value("error").toString());
+        const bool done = waitUntil([&] {
+            r = ide(QStringLiteral("android_launch"), QJsonObject{{"state", true}});
+            return !r.value("running").toBool();
+        }, 60000, m_cancelled, 300);
+        if (!done)
+            return fail(m_cancelled ? QStringLiteral("stopped waiting for am start") : QStringLiteral("am start did not answer within a minute"));
+        r.remove("running");
+        if (r.contains("error")) {
+            ToolResult out = success(r, r.value("summary").toString());
+            out.ok = false;
+            return out;
+        }
+        // A crash in the first seconds (a missing extra, a bad argument in the link) comes with its trace.
+        if (waitUntil([&] { return ide(QStringLiteral("android_launch"), QJsonObject{{"state", true}}).value("crashed").toBool(); }, 3000, m_cancelled))
+            waitUntil([] { return false; }, 800, m_cancelled); // the rest of the stack trace
+        r = ide(QStringLiteral("android_launch"), QJsonObject{{"state", true}, {"log", true}});
+        r.remove("running");
+        if (r.value("crashed").toBool() || a.value("screenshot").toBool()) {
+            const QJsonObject screen = ide(QStringLiteral("android_screen"));
+            for (auto it = screen.begin(); it != screen.end(); ++it)
+                if (it.key() != QLatin1String("error"))
+                    r.insert(it.key(), it.value());
+            QJsonObject shot = ide(QStringLiteral("android_screenshot"), QJsonObject{{"show", false}});
+            const QJsonObject image = shot.take("image").toObject();
+            r.insert("screenshot", shot.contains("error") ? shot.value("error").toString() : shot.value("picture").toString());
+            ToolResult out = success(r, r.value("summary").toString());
+            if (!image.isEmpty())
+                out.images.append(image);
+            return out;
+        }
+        return answer(r);
+    }
+
     if (action == QLatin1String("android_check")) {
         const bool lint = a.value("lint").toBool();
         flushEdits();
@@ -186,6 +223,7 @@ void AgentTools::registerAndroidTools()
                                       "- After edits, android_check compiles the app (errors only). The Kotlin language server does not know new "
                                       "resources or R and misreads some Compose code: trust android_check over get_diagnostics there.\n"
                                       "- After a change the user should see, android_run with screenshot: true (a crash brings its trace and the screen by itself).\n"
+                                      "- A screen that is not the first one: android_launch starts an activity or a deep link, with extras.\n"
                                       "- Strings, colours and other values: android_resources (set escapes text and finds the file; "
                                       "missing_translations lists what each language lacks)."));
     auto add2 = [this](Spec s) {
@@ -221,6 +259,29 @@ void AgentTools::registerAndroidTools()
               return what == QLatin1String("stop") ? QStringLiteral("Stop the app on %1.").arg(on)
                      : what == QLatin1String("restart") ? QStringLiteral("Restart the installed app on %1.").arg(on)
                                                         : QStringLiteral("Build the app, install it on %1 and start it.").arg(on);
+          }});
+    add2({"android_launch", "Start one of the app's activities, or open a deep link in it, on the device in use (am start; the "
+                            "installed build: android_run first after changes). android_status lists the exported activities and "
+                            "deep links. Answers with the activity that came up and its start time, or why Android refused; a crash "
+                            "in the first seconds brings its trace and the screen. The user approves it.",
+          makeSchema({{"activity", "string", "Activity class: .DetailActivity, DetailActivity or the full name.", false},
+                      {"uri", "string", "Deep link (myapp://item/42, https://example.com/x), {placeholders} filled in.", false},
+                      {"extras", "array", "Intent extras as name=value: id=42 (int; a number past int: long), ratio=1.5 (float), "
+                                          "debug=true (boolean), name=Ada (string); name=\"42\" keeps a number a string.", false},
+                      {"intent_action", "string", "Intent action. Default: VIEW for a uri, none for an activity.", false},
+                      {"only_app", "boolean", "uri: only this app may open it (default true).", false},
+                      {"stop_first", "boolean", "Force-stop the app first (a cold start).", false},
+                      {"screenshot", "boolean", "Also the resumed activity and a picture of the screen.", false}}),
+          Risk::Dangerous, [this](const QJsonObject &a) { return androidTool(QStringLiteral("android_launch"), a); },
+          [](const QJsonObject &a) {
+              return str(a, "uri").isEmpty() ? QStringLiteral("Launch %1").arg(str(a, "activity")) : QStringLiteral("Open %1").arg(shorten(str(a, "uri"), 50));
+          },
+          [](const QJsonObject &a) {
+              const QString what = str(a, "uri").isEmpty() ? QStringLiteral("the activity %1").arg(str(a, "activity"))
+                                                           : QStringLiteral("the link %1").arg(str(a, "uri"));
+              return QStringLiteral("Start %1 of the installed app on the device in use%2.")
+                  .arg(what, a.value("extras").toArray().isEmpty() ? QString() : QStringLiteral(" with ") + shorten(
+                      [&] { QStringList l; for (const QJsonValue &v : a.value("extras").toArray()) l << v.toString(); return l.join(QStringLiteral(", ")); }(), 120));
           }});
     add2({"android_check", "Compile the app now as its build does (Kotlin, Java, Compose, resources, manifest) and list the errors. lint: run "
                            "Android lint instead (slow) and list its findings, which get_problems then has too.",

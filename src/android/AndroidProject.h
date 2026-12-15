@@ -51,11 +51,28 @@ public:
         JvmTools::Found where;
         JvmTools::Found applicationId, applicationIdSuffix;
     };
+    // An <intent-filter>'s <data> element: one URI part each in most manifests (Android combines a filter's schemes,
+    // hosts and paths with each other).
+    struct IntentData {
+        QString scheme, host, port, path, pathPrefix, pathPattern, mimeType;
+    };
+    struct IntentFilter {
+        QStringList actions, categories;
+        QList<IntentData> data;
+        bool autoVerify = false; // android:autoVerify="true": an App Link
+        int line = 0;
+    };
     struct Activity {
         QString name; // fully qualified (".MainActivity" resolved against the namespace)
         int line = 0;
         bool alias = false;    // <activity-alias>
         bool launcher = false; // MAIN + LAUNCHER (or LEANBACK_LAUNCHER)
+        int exported = -1;     // android:exported: 1 true, 0 false, -1 not written
+        bool enabled = true;   // android:enabled
+        QList<IntentFilter> filters;
+        // Whether other apps (and adb's am start) may start it: android:exported, else true when it has an intent filter
+        // (the rule before API 31, which makes AGP require the attribute there).
+        bool isExported() const { return exported >= 0 ? exported == 1 : !filters.isEmpty(); }
     };
     struct Manifest {
         QString file;    // the main manifest (it may not exist)

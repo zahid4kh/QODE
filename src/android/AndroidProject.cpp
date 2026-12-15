@@ -863,15 +863,42 @@ void AndroidProjectReader::readManifest(AndroidProject::Module &m)
                 m.manifest.activities << act;
                 current = int(m.manifest.activities.size()) - 1;
                 disabled = a.value(android, QStringLiteral("enabled")) == QLatin1String("false");
+                AndroidProject::Activity &cur = m.manifest.activities[current];
+                cur.enabled = !disabled;
+                const QStringView exported = a.value(android, QStringLiteral("exported"));
+                if (exported == QLatin1String("true"))
+                    cur.exported = 1;
+                else if (exported == QLatin1String("false"))
+                    cur.exported = 0;
             } else if (name == QLatin1String("intent-filter") && current >= 0) {
                 inFilter = true;
                 main = launcher = leanback = false;
+                AndroidProject::IntentFilter f;
+                f.line = int(x.lineNumber());
+                f.autoVerify = a.value(android, QStringLiteral("autoVerify")) == QLatin1String("true");
+                m.manifest.activities[current].filters << f;
             } else if (inFilter && name == QLatin1String("action")) {
-                main = main || a.value(android, QStringLiteral("name")) == QLatin1String("android.intent.action.MAIN");
+                const QString act = a.value(android, QStringLiteral("name")).toString();
+                main = main || act == QLatin1String("android.intent.action.MAIN");
+                m.manifest.activities[current].filters.last().actions << act;
             } else if (inFilter && name == QLatin1String("category")) {
                 const QStringView c = a.value(android, QStringLiteral("name"));
                 launcher = launcher || c == QLatin1String("android.intent.category.LAUNCHER");
                 leanback = leanback || c == QLatin1String("android.intent.category.LEANBACK_LAUNCHER");
+                m.manifest.activities[current].filters.last().categories << c.toString();
+            } else if (inFilter && name == QLatin1String("data")) {
+                AndroidProject::IntentData d;
+                auto v = [&](const char *key) { return a.value(android, QLatin1String(key)).toString(); };
+                d.scheme = v("scheme");
+                d.host = v("host");
+                d.port = v("port");
+                d.path = v("path");
+                d.pathPrefix = v("pathPrefix");
+                d.pathPattern = v("pathPattern");
+                if (d.pathPattern.isEmpty())
+                    d.pathPattern = v("pathAdvancedPattern");
+                d.mimeType = v("mimeType");
+                m.manifest.activities[current].filters.last().data << d;
             } else if (name == QLatin1String("uses-permission") || name == QLatin1String("uses-permission-sdk-23")) {
                 const QString perm = a.value(android, QStringLiteral("name")).toString();
                 if (!perm.isEmpty() && !m.manifest.permissions.contains(perm))

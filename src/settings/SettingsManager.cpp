@@ -357,6 +357,17 @@ void SettingsManager::setAndroidVariant(const QString &variant)
     saveProject();
 }
 
+QJsonObject SettingsManager::composePreview() const
+{
+    return m_data.value(QStringLiteral("composePreview")).toObject();
+}
+
+void SettingsManager::setComposePreview(const QJsonObject &options)
+{
+    m_data.insert(QStringLiteral("composePreview"), options);
+    saveProject();
+}
+
 QJsonObject SettingsManager::androidLaunch() const
 {
     return m_data.value(QStringLiteral("androidLaunch")).toObject();

@@ -2,6 +2,7 @@
 
 #include "android/LaunchDialog.h"
 #include "gradle/BuildDoctor.h"
+#include "android/PreviewGallery.h"
 #include "android/PreviewRenderer.h"
 #include "debug/DebugTypes.h"
 #include "git/GitTypes.h"
@@ -384,15 +385,18 @@ private:
     void showComposePreview(const QString &focusKey = QString());
     bool composePreviewShown() const;
     void updateComposePreviewCards();   // the editor's file → cards (after edits, a switch of file)
-    void refreshComposePreview();       // build, then draw
+    void refreshComposePreview(bool force = true); // build, then draw (force: every preview, cached or not)
     QStringList composePreviewCheckArgs(const QString &root); // for the build check while the panel shows
     void composePreviewBuilt(bool compiled, bool failedToRun, const QString &reason);
     void renderComposePreviews();
     void composePreviewRendered(const PreviewRenderer::Result &result);
     void composePreviewNoticeAction();
     QString composePreviewInfoFile(const QString &root, const QString &module) const;
+    void composePreviewSnapshot();      // the module's sources as the build starting now compiles them
+    void composePreviewFailed(const QString &why); // the chat's compose_previews waits no longer
+    QJsonObject ideComposePreviews(const QJsonObject &args);
     struct PreviewItem {
-        QString key, composable, provider, title;
+        QString key, composable, provider, title, file;
         int providerIndex = 0, line = 0;
         ComposePreview::Config config;
     };
@@ -406,6 +410,22 @@ private:
     QString m_previewFile, m_previewModule, m_previewVariant;
     int m_previewNotice = 0;             // what the notice's button does (PreviewNotice in the .cpp)
     bool m_previewBuildPending = false;  // a build for the previews is wanted (runs when the check may)
+    bool m_previewGallery = false, m_previewDark = false, m_previewLargeFont = false; // the panel's options (per project)
+    bool m_previewForce = false;         // the next render draws every preview (Refresh)
+    int m_previewGeneration = 0;         // renderComposePreviews calls (a newer one ends an older one's loop)
+    // Drawn previews by hash: the dependency closure of the preview's file as the classes were compiled from it (a
+    // snapshot taken when the build check starts, made current when it compiles) plus the module's shared stamp.
+    PreviewGallery::Cache m_previewCache;
+    QHash<QString, QString> m_previewSnapshot, m_previewCompiled; // file → text (pending build / last compiled)
+    QString m_previewSnapshotModule, m_previewCompiledModule;
+    QHash<QString, QByteArray> m_previewHashes; // key → the hash its render is stored under ("" = not stored)
+    struct {
+        bool active = false, building = false;
+        QStringList files;     // the previews of these files
+        QSet<QString> waiting; // keys not drawn yet
+        QHash<QString, PreviewRenderer::Result> results;
+        QString error;
+    } m_previewTool;
     void setupAndroidRunner();
     void pollAndroidApp();     // pidof the app on the device: Stop / Restart, the log's pids
     void updateAndroidLogcat(); // the log follows the device

@@ -103,6 +103,8 @@ public:
     // What Debug starts in a native project: {"program", "args", "cwd"} (program and cwd relative to the project when
     // inside it). Per project.
     // Device menu > Launch Activity or Deep Link…: {last: the last request, links: recent deep links, newest first}.
+    QJsonObject composePreview() const; // the Compose Preview panel's options: {gallery, dark, largeFont}
+    void setComposePreview(const QJsonObject &options);
     QJsonObject androidLaunch() const;
     void setAndroidLaunch(const QJsonObject &state);
     QJsonObject debugProgram() const;

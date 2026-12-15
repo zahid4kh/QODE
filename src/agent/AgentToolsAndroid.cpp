@@ -130,6 +130,39 @@ ToolResult AgentTools::androidTool(const QString &action, const QJsonObject &a)
         return answer(r);
     }
 
+    if (action == QLatin1String("compose_previews")) {
+        flushEdits();
+        QJsonObject start;
+        if (!str(a, "file").isEmpty()) {
+            start.insert("file", str(a, "file"));
+        } else { // the Kotlin files this chat edited
+            QJsonArray files;
+            for (const QString &f : touchedFiles())
+                if (f.endsWith(QLatin1String(".kt")))
+                    files.append(f);
+            start.insert("files", files);
+        }
+        QJsonObject r = ide(QStringLiteral("compose_previews"), start);
+        if (r.contains("error"))
+            return fail(r.value("error").toString());
+        const QString skipped = r.value("skipped").toString();
+        const bool done = waitUntil([&] {
+            r = ide(QStringLiteral("compose_previews"), QJsonObject{{"state", true}});
+            return !r.value("running").toBool();
+        }, 600000, m_cancelled, 500);
+        if (!done)
+            return fail(m_cancelled ? QStringLiteral("stopped waiting for the previews") : QStringLiteral("the previews were not drawn within 10 minutes"));
+        if (r.contains("error"))
+            return fail(r.value("error").toString());
+        const QJsonArray images = r.take("images").toArray();
+        if (!skipped.isEmpty())
+            r.insert("skipped", skipped);
+        ToolResult out = success(r, r.value("summary").toString());
+        for (const QJsonValue &v : images)
+            out.images.append(v.toObject());
+        return out;
+    }
+
     if (action == QLatin1String("android_check")) {
         const bool lint = a.value("lint").toBool();
         flushEdits();
@@ -224,6 +257,7 @@ void AgentTools::registerAndroidTools()
                                       "resources or R and misreads some Compose code: trust android_check over get_diagnostics there.\n"
                                       "- After a change the user should see, android_run with screenshot: true (a crash brings its trace and the screen by itself).\n"
                                       "- A screen that is not the first one: android_launch starts an activity or a deep link, with extras.\n"
+                                      "- A composable's look: compose_previews draws its @Preview functions without a device (small pictures).\n"
                                       "- Strings, colours and other values: android_resources (set escapes text and finds the file; "
                                       "missing_translations lists what each language lacks)."));
     auto add2 = [this](Spec s) {
@@ -328,6 +362,16 @@ void AgentTools::registerAndroidTools()
           makeSchema({{"show", "boolean", "Also open it in QODE for the user. Only when they ask to see it.", false}}), Risk::ReadOnly,
           [this](const QJsonObject &a) { return androidTool(QStringLiteral("android_screenshot"), a); },
           [](const QJsonObject &a) { return a.value("show").toBool() ? QStringLiteral("Show the device's screen") : QStringLiteral("Look at the device's screen"); }, {}});
+    add2({"compose_previews", "Draws the @Preview functions of a Kotlin file without a device (QODE's Compose Preview: builds the module, "
+                              "then renders with layoutlib) and returns small pictures (at most 8) with each preview's size or error. "
+                              "Default: the Kotlin files you edited in this chat, else the file in the editor. Use it to see a composable "
+                              "you changed; a function without @Preview is not drawn.",
+          makeSchema({{"file", "string", "Kotlin file with @Preview functions (relative to the project).", false}}), Risk::ReadOnly,
+          [this](const QJsonObject &a) { return androidTool(QStringLiteral("compose_previews"), a); },
+          [](const QJsonObject &a) {
+              return str(a, "file").isEmpty() ? QStringLiteral("Draw the Compose previews") : QStringLiteral("Draw the previews of %1").arg(str(a, "file"));
+          },
+          {}});
 }
 
 // Group "gradle" (any Gradle build): one tool, no group text (its description says it all).

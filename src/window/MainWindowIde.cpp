@@ -184,6 +184,8 @@ QJsonObject MainWindow::ideAction(const QString &action, const QJsonObject &args
         return ideAndroid(action, args);
     if (action == QLatin1String("gradle_doctor"))
         return ideGradleDoctor(args);
+    if (action == QLatin1String("compose_previews"))
+        return ideComposePreviews(args);
     if (action == QLatin1String("problems"))
         return ideProblems(args.value("path").toString());
     if (action == QLatin1String("summary"))

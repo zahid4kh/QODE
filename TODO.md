@@ -687,7 +687,7 @@ All of these are also in `plans/new-android-ideas-not-done-yet.md`. Remove them 
 
 **Do:** parse the merged or main manifest (the `AndroidProject` manifest reader): activities, exported flags, intent filters (actions, categories, data scheme/host/path). A dialog: pick an activity or deep link, fill the extras form (string/int/bool), launch with `adb shell am start -n pkg/.Activity --es k v` or `-a android.intent.action.VIEW -d "scheme://host/path"`. A chat tool `android_launch {activity|uri, extras}` (Dangerous).
 
-### 37. Preview gallery for @Preview
+### 37. Preview gallery for @Preview — ✅ DONE (Whole module scope with a grid under file headings; Dark / 150% variant toggles in both scopes, no helper change needed: the request already carried uiMode / fontScale; cache keyed by the file's dependency closure; chat tool compose_previews in group android)
 **Verdict:** Valid.
 
 **Do:** `PreviewRenderer` renders all `@Preview` functions of a module (it renders one today). A grid page in the Compose Preview panel with variants (default / dark `uiMode` / fontScale 1.5) as extra render parameters in `QodePreview.java`. A cache per function + source hash. A chat tool `compose_previews {file?}` returns the images, scaled small (token budget!), for the screens the chat touched.

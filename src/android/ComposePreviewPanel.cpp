@@ -7,6 +7,7 @@
 
 #include <QComboBox>
 #include <QFileInfo>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLocale>
@@ -15,6 +16,8 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSet>
+#include <QSignalBlocker>
 #include <QToolButton>
 #include <QToolTip>
 #include <QUrl>
@@ -240,6 +243,32 @@ ComposePreviewPanel::ComposePreviewPanel(QWidget *parent)
     hl->addWidget(m_close);
     v->addWidget(head);
 
+    auto *opts = new QWidget(this);
+    auto *ol = new QHBoxLayout(opts);
+    ol->setContentsMargins(8, 0, 4, 4);
+    ol->setSpacing(4);
+    m_scope = new QComboBox(this);
+    m_scope->addItem(tr("This file"));
+    m_scope->addItem(tr("Whole module"));
+    m_scope->setToolTip(tr("The previews of the Kotlin file in the editor, or every preview of its module in a grid"));
+    m_scope->setMinimumContentsLength(6);
+    m_scope->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    ol->addWidget(m_scope);
+    auto toggle = [this, ol](const QString &text, const QString &tip) {
+        auto *b = new QToolButton(this);
+        b->setText(text);
+        b->setCheckable(true);
+        b->setAutoRaise(true);
+        b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        b->setToolTip(tip);
+        ol->addWidget(b);
+        return b;
+    };
+    m_dark = toggle(tr("Dark"), tr("Also draw each preview in dark mode (night uiMode)"));
+    m_largeFont = toggle(QStringLiteral("150%"), tr("Also draw each preview with the font scale at 150%"));
+    ol->addStretch(1);
+    v->addWidget(opts);
+
     m_status = new ElidedLabel(this, Qt::ElideRight);
     m_status->setContentsMargins(8, 0, 8, 4);
     v->addWidget(m_status);
@@ -277,15 +306,15 @@ ComposePreviewPanel::ComposePreviewPanel(QWidget *parent)
     m_scroll->setFrameShape(QFrame::NoFrame);
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // Fit; a zoom shows it
     m_cardsHost = new QWidget(m_scroll);
-    m_cards = new QVBoxLayout(m_cardsHost);
+    m_cards = new QGridLayout(m_cardsHost);
     m_cards->setContentsMargins(8, 4, 8, 8);
-    m_cards->setSpacing(12);
+    m_cards->setHorizontalSpacing(10);
+    m_cards->setVerticalSpacing(12);
     m_empty = new QLabel(m_cardsHost);
     m_empty->setWordWrap(true);
     m_empty->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
     m_empty->setContentsMargins(12, 24, 12, 12);
-    m_cards->addWidget(m_empty);
-    m_cards->addStretch(1);
+    m_empty->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_scroll->setWidget(m_cardsHost);
     v->addWidget(m_scroll, 1);
 
@@ -293,9 +322,113 @@ ComposePreviewPanel::ComposePreviewPanel(QWidget *parent)
     connect(m_refresh, &QToolButton::clicked, this, &ComposePreviewPanel::refreshRequested);
     connect(m_noticeButton, &QPushButton::clicked, this, &ComposePreviewPanel::noticeActionRequested);
     connect(m_zoom, &QComboBox::currentIndexChanged, this, &ComposePreviewPanel::applyZoom);
+    auto options = [this] { emit optionsChanged(gallery(), m_dark->isChecked(), m_largeFont->isChecked()); };
+    connect(m_scope, &QComboBox::currentIndexChanged, this, [this, options] {
+        relayout();
+        options();
+    });
+    connect(m_dark, &QToolButton::toggled, this, options);
+    connect(m_largeFont, &QToolButton::toggled, this, options);
     connect(&SettingsManager::instance(), &SettingsManager::themeChanged, this, &ComposePreviewPanel::updateColors);
     updateColors();
     setEmptyText(tr("Open a Kotlin file with @Preview functions."));
+    relayout();
+}
+
+void ComposePreviewPanel::setOptions(bool gallery, bool dark, bool largeFont)
+{
+    const QSignalBlocker b1(m_scope), b2(m_dark), b3(m_largeFont);
+    m_scope->setCurrentIndex(gallery ? 1 : 0);
+    m_dark->setChecked(dark);
+    m_largeFont->setChecked(largeFont);
+    relayout();
+}
+
+bool ComposePreviewPanel::gallery() const
+{
+    return m_scope->currentIndex() == 1;
+}
+
+int ComposePreviewPanel::columns() const
+{
+    if (!gallery())
+        return 1;
+    return qBound(1, (m_scroll->viewport()->width() - 16) / 230, 6); // cards about 230 px wide at least
+}
+
+int ComposePreviewPanel::fitHeight() const
+{
+    const int h = qMax(120, m_scroll->viewport()->height() - 56); // room for the card's title
+    return gallery() ? qMin(h, 360) : h;
+}
+
+// The cards in m_order: one column for a file, a grid under a heading per file for the module.
+void ComposePreviewPanel::relayout()
+{
+    while (m_cards->count() > 0)
+        m_cards->takeAt(0); // the widgets stay; only their places go
+    for (int c = 0; c < m_cards->columnCount(); ++c)
+        m_cards->setColumnStretch(c, 0);
+    for (int r = 0; r < m_cards->rowCount(); ++r)
+        m_cards->setRowStretch(r, 0);
+    m_columns = columns();
+    const bool grid = gallery();
+    int row = 0, col = 0;
+    QString section;
+    QSet<QString> usedHeadings;
+    if (m_order.isEmpty()) {
+        m_cards->addWidget(m_empty, row++, 0, 1, m_columns);
+    } else {
+        for (const QString &key : std::as_const(m_order)) {
+            const CardWidgets &w = m_widgets[key];
+            if (grid && w.file != section) {
+                section = w.file;
+                if (col > 0) {
+                    ++row;
+                    col = 0;
+                }
+                QLabel *h = m_headings.value(section);
+                if (!h) {
+                    h = new QLabel(m_cardsHost);
+                    h->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+                    h->setCursor(Qt::PointingHandCursor);
+                    h->setToolTip(section);
+                    QFont f = h->font();
+                    f.setBold(true);
+                    h->setFont(f);
+                    h->setText(QFileInfo(section).fileName().toHtmlEscaped());
+                    h->installEventFilter(this);
+                    m_headings.insert(section, h);
+                }
+                usedHeadings.insert(section);
+                m_cards->addWidget(h, row++, 0, 1, m_columns);
+            }
+            m_cards->addWidget(w.frame, row, col, Qt::AlignTop);
+            if (++col >= m_columns) {
+                col = 0;
+                ++row;
+            }
+        }
+        if (col > 0)
+            ++row;
+    }
+    for (auto it = m_headings.begin(); it != m_headings.end();) {
+        if (usedHeadings.contains(it.key())) {
+            it.value()->show();
+            ++it;
+        } else {
+            it.value()->deleteLater();
+            it = m_headings.erase(it);
+        }
+    }
+    m_empty->setVisible(m_order.isEmpty());
+    for (int c = 0; c < m_columns; ++c)
+        m_cards->setColumnStretch(c, 1);
+    m_cards->setRowStretch(row, 1);
+    const int fit = fitHeight();
+    for (const CardWidgets &w : std::as_const(m_widgets))
+        w.image->setFitHeight(fit);
+    updateColors();
 }
 
 void ComposePreviewPanel::updateColors()
@@ -324,6 +457,7 @@ ComposePreviewPanel::CardWidgets ComposePreviewPanel::makeCard(const Card &c)
 {
     CardWidgets w;
     w.line = c.line;
+    w.file = c.file;
     w.frame = new QFrame(m_cardsHost);
     auto *v = new QVBoxLayout(w.frame);
     v->setContentsMargins(0, 0, 0, 0);
@@ -357,7 +491,7 @@ ComposePreviewPanel::CardWidgets ComposePreviewPanel::makeCard(const Card &c)
     w.image = new PreviewImage(w.frame);
     w.image->setResolver(m_viewResolver);
     w.image->setZoom(m_zoom->currentData().toDouble());
-    w.image->setFitHeight(qMax(120, m_scroll->viewport()->height() - 56));
+    w.image->setFitHeight(fitHeight());
     connect(w.image, &PreviewImage::sourceRequested, this, &ComposePreviewPanel::sourceRequested);
     v->addWidget(w.image);
     w.error = new QLabel(w.frame);
@@ -381,7 +515,13 @@ bool ComposePreviewPanel::eventFilter(QObject *watched, QEvent *event)
     if (event->type() == QEvent::MouseButtonRelease)
         for (const CardWidgets &w : std::as_const(m_widgets))
             if (w.title == watched) {
-                emit functionRequested(w.line);
+                emit functionRequested(w.file, w.line);
+                return true;
+            }
+    if (event->type() == QEvent::MouseButtonRelease)
+        for (auto it = m_headings.cbegin(); it != m_headings.cend(); ++it)
+            if (it.value() == watched) {
+                emit functionRequested(it.key(), -1);
                 return true;
             }
     return QWidget::eventFilter(watched, event);
@@ -390,7 +530,7 @@ bool ComposePreviewPanel::eventFilter(QObject *watched, QEvent *event)
 void ComposePreviewPanel::setCards(const QString &file, const QList<Card> &cards)
 {
     m_file = file;
-    m_title->setFullText(file.isEmpty() ? tr("Compose Preview") : QFileInfo(file).fileName());
+    m_title->setFullText(file.isEmpty() ? tr("Compose Preview") : gallery() ? file : QFileInfo(file).fileName());
     QHash<QString, CardWidgets> keep;
     QList<QString> order;
     for (const Card &c : cards) {
@@ -398,6 +538,7 @@ void ComposePreviewPanel::setCards(const QString &file, const QList<Card> &cards
         if (!w.frame)
             w = makeCard(c);
         w.line = c.line;
+        w.file = c.file;
         w.title->setText(c.title.toHtmlEscaped());
         w.detail->setText(c.detail);
         w.detail->setVisible(!c.detail.isEmpty());
@@ -408,14 +549,7 @@ void ComposePreviewPanel::setCards(const QString &file, const QList<Card> &cards
         w.frame->deleteLater();
     m_widgets = keep;
     m_order = order;
-    // In order, before the empty label and the stretch.
-    for (int i = 0; i < order.size(); ++i) {
-        QFrame *f = m_widgets.value(order.at(i)).frame;
-        m_cards->removeWidget(f);
-        m_cards->insertWidget(i, f);
-    }
-    m_empty->setVisible(cards.isEmpty());
-    updateColors();
+    relayout();
 }
 
 void ComposePreviewPanel::setEmptyText(const QString &text)
@@ -521,7 +655,11 @@ void ComposePreviewPanel::setProgress(qint64 done, qint64 total)
 void ComposePreviewPanel::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
-    const int h = qMax(120, m_scroll->viewport()->height() - 56); // room for the card's title
+    if (columns() != m_columns) {
+        relayout();
+        return;
+    }
+    const int h = fitHeight();
     for (const CardWidgets &w : std::as_const(m_widgets))
         w.image->setFitHeight(h);
 }

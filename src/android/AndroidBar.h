@@ -62,6 +62,7 @@ signals:
     void logcatRequested();
     void lintRequested();
     void wirelessRequested(); // Pair Devices Using Wi-Fi…
+    void emulatorsRequested(bool create); // Manage Emulators… / New Emulator…
     void recordStopRequested();
 
 private:

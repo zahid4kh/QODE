@@ -287,6 +287,8 @@ QJsonObject MainWindow::ideAndroidStatus() const
             avds << avd;
     if (!avds.isEmpty())
         o.insert("emulators", avds.join(QStringLiteral(", ")));
+    else if (running.isEmpty() && m_androidEmulators->listed() && m_androidEmulators->avds().isEmpty())
+        o.insert("emulators", QStringLiteral("none exist: ask the user to create one (Android bar's device menu > Emulators > New Emulator…)"));
     o.insert("app_running", m_androidBar->appRunning());
     QString run;
     switch (m_androidRunner->state()) {

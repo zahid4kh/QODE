@@ -484,7 +484,8 @@ void MainWindow::setupAndroidBar(QToolBar *tb)
     connect(m_androidBar, &AndroidBar::sdkRequested, this, &MainWindow::showAndroidSdk);
     connect(m_androidBar, &AndroidBar::deviceActionRequested, this,
             [this](AndroidBar::DeviceAction action, const QString &serial) { androidDeviceAction(int(action), serial); });
-    connect(m_androidBar, &AndroidBar::emulatorRequested, this, &MainWindow::startAndroidEmulator);
+    connect(m_androidBar, &AndroidBar::emulatorRequested, this, [this](const QString &avd) { startAndroidEmulator(avd); });
+    connect(m_androidBar, &AndroidBar::emulatorsRequested, this, &MainWindow::showAndroidEmulators);
     connect(m_androidBar, &AndroidBar::wirelessRequested, this, &MainWindow::pairAndroidWireless);
     connect(m_androidEmulators, &AndroidEmulators::failed, this, [this](const QString &avd, const QString &message) {
         if (m_androidPendingAvd == avd)
@@ -796,6 +797,10 @@ void MainWindow::withAndroidTarget(bool needDevice, const std::function<void(con
             }
             if (online.isEmpty()) {
                 QString why = tr("No device or emulator connected: plug in a phone with USB debugging on, or start an emulator");
+                // No AVD either: creating one is the user's choice (it downloads a system image when none is installed).
+                if (m_androidEmulators->listed() && m_androidEmulators->avds().isEmpty() && m_androidEmulators->error().isEmpty())
+                    why = tr("No device connected and no emulator exists: plug in a phone with USB debugging on, or create an emulator "
+                             "(the Android bar's device menu > Emulators > New Emulator…)");
                 QString hint = Platform::androidNoDeviceHint();
                 for (const AndroidDevices::Device &x : m_androidDevices->devices())
                     if (x.state == QLatin1String("unauthorized")) {

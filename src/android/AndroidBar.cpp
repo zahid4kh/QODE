@@ -20,7 +20,7 @@
 
 AndroidBar::AndroidBar(AndroidDevices *devices, AndroidEmulators *emulators, QWidget *parent)
     : QWidget(parent), m_devices(devices), m_emulators(emulators), m_moduleMenu(new QMenu(this)), m_variantMenu(new QMenu(this)), m_deviceMenu(new QMenu(this)),
-      m_outputsMenu(new QMenu(this)), m_emulatorMenu(new QMenu(tr("Start Emulator"), this))
+      m_outputsMenu(new QMenu(this)), m_emulatorMenu(new QMenu(tr("Emulators"), this))
 {
     auto *l = new QHBoxLayout(this);
     l->setContentsMargins(4, 0, 4, 0);
@@ -420,10 +420,19 @@ void AndroidBar::fillEmulatorMenu()
         menu->addAction(m_emulators->error())->setEnabled(false);
         return;
     }
+    auto addManage = [this, menu] {
+        menu->addSeparator();
+        QAction *add = menu->addAction(tr("New Emulator…"));
+        Icons::bind(add, QStringLiteral(":/new-icons/plus.svg"));
+        add->setToolTip(tr("Create an Android Virtual Device from an installed system image"));
+        connect(add, &QAction::triggered, this, [this] { emit emulatorsRequested(true); });
+        QAction *manage = menu->addAction(tr("Manage Emulators…"));
+        manage->setToolTip(tr("Start, wipe or delete the virtual devices"));
+        connect(manage, &QAction::triggered, this, [this] { emit emulatorsRequested(false); });
+    };
     if (m_emulators->avds().isEmpty()) {
-        QAction *none = menu->addAction(tr("No virtual devices yet"));
-        none->setEnabled(false);
-        none->setToolTip(tr("Create one with Android Studio's Device Manager or avdmanager"));
+        menu->addAction(tr("No virtual devices yet"))->setEnabled(false);
+        addManage();
         return;
     }
     QStringList running;
@@ -445,6 +454,7 @@ void AndroidBar::fillEmulatorMenu()
             connect(a, &QAction::triggered, this, [this, avd] { emit emulatorRequested(avd); });
         }
     }
+    addManage();
 }
 
 void AndroidBar::fillOutputsMenu()

@@ -5,10 +5,13 @@
 #include "android/AndroidDevices.h"
 #include "android/AndroidEmulators.h"
 #include "android/AndroidRunner.h"
+#include "android/AndroidSdk.h"
 #include "android/AppDataDialog.h"
+#include "android/AvdDialog.h"
 #include "android/ScreenRecorder.h"
 #include "android/WirelessDebugDialog.h"
 #include "dialogs/FileDialogs.h"
+#include "jvm/JdkScanner.h"
 #include "jvm/JvmTools.h"
 #include "platform/AppPaths.h"
 #include "platform/Platform.h"
@@ -252,13 +255,61 @@ void MainWindow::pairAndroidWireless()
     dialog->open();
 }
 
-void MainWindow::startAndroidEmulator(const QString &avd)
+void MainWindow::startAndroidEmulator(const QString &avd, bool wipeData)
 {
     m_androidPendingAvd = avd;
-    m_androidEmulators->start(avd);
+    m_androidEmulators->start(avd, wipeData ? QStringList{QStringLiteral("-wipe-data")} : QStringList());
     if (m_androidEmulators->isStarting(avd))
-        statusBar()->showMessage(tr("Starting the %1 emulator: Run uses it once it is up").arg(QString(avd).replace(QLatin1Char('_'), QLatin1Char(' '))),
+        statusBar()->showMessage((wipeData ? tr("Wiping and starting the %1 emulator: Run uses it once it is up") : tr("Starting the %1 emulator: Run uses it once it is up"))
+                                     .arg(QString(avd).replace(QLatin1Char('_'), QLatin1Char(' '))),
                                  15000);
+}
+
+void MainWindow::showAndroidEmulators(bool create)
+{
+    if (auto *open = qobject_cast<AvdDialog *>(m_avdDialog.data())) {
+        open->raise();
+        open->activateWindow();
+        if (create)
+            open->showNew();
+        return;
+    }
+    const QString root = m_projects->hasProject() ? m_projects->root() : QString();
+    AvdTools tools;
+    tools.sdk = AndroidSdk::root(root);
+    tools.avdmanager = AndroidSdk::tool(tools.sdk, QStringLiteral("avdmanager"));
+    tools.emulator = m_androidEmulators->emulator();
+    // avdmanager (the Command-line Tools') runs on Java 17 or newer: the project's Gradle JDK, else the system default,
+    // else the newest installed one.
+    const QList<JdkScanner::Jdk> all = JdkScanner::scan();
+    JdkScanner::Jdk jdk;
+    if (!root.isEmpty())
+        jdk = JdkScanner::needsOf(root, all, SettingsManager::instance().projectJdk()).runner;
+    if (!jdk.isValid() || jdk.major < 17)
+        jdk = JdkScanner::defaultJdk(all);
+    if ((!jdk.isValid() || jdk.major < 17) && !all.isEmpty() && all.first().major >= 17)
+        jdk = all.first();
+    tools.javaHome = jdk.isValid() && jdk.major >= 17 ? jdk.home : QString();
+    tools.running = [this](const QString &avd) {
+        if (m_androidEmulators->isStarting(avd))
+            return true;
+        for (const AndroidDevices::Device &d : m_androidDevices->devices())
+            if (d.emulator && d.avd == avd)
+                return true;
+        return false;
+    };
+    auto *dlg = new AvdDialog(tools, this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dlg, &AvdDialog::startRequested, this, &MainWindow::startAndroidEmulator);
+    connect(dlg, &AvdDialog::changed, m_androidEmulators, &AndroidEmulators::refresh);
+    connect(dlg, &AvdDialog::runCommand, this, [this](const QString &line) { runInTerminal(line); });
+    connect(dlg, &AvdDialog::sdkRequested, this, &MainWindow::showAndroidSdk);
+    connect(m_androidEmulators, &AndroidEmulators::changed, dlg, &AvdDialog::refresh);
+    connect(m_androidDevices, &AndroidDevices::changed, dlg, &AvdDialog::refresh);
+    m_avdDialog = dlg;
+    dlg->show();
+    if (create)
+        dlg->showNew();
 }
 
 // Screenshots are kept in QODE's cache (the media panel's Show in Folder finds them); the newest 30 stay.

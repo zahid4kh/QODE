@@ -565,7 +565,8 @@ private:
     void toggleLogcat();
     // The device menu's actions and emulators (MainWindowAndroidDevices.cpp). `action` is an AndroidBar::DeviceAction.
     void androidDeviceAction(int action, const QString &serial);
-    void startAndroidEmulator(const QString &avd);
+    void startAndroidEmulator(const QString &avd, bool wipeData = false);
+    void showAndroidEmulators(bool create); // Manage Emulators… / New Emulator… (android/AvdDialog)
     void pairAndroidWireless(); // the device menu's Pair Devices Using Wi-Fi…
     void recordAndroidScreen(const QString &serial, const QString &label);
     void takeAndroidScreenshot(const QString &serial, const QString &label);
@@ -596,6 +597,7 @@ private:
     QAction *m_androidSdkAct = nullptr;
     QToolButton *m_agpBtn = nullptr, *m_androidApiBtn = nullptr, *m_androidVariantBtn = nullptr;
     QPointer<QDialog> m_androidSdkDialog;
+    QPointer<QDialog> m_avdDialog;
 
     // Java / Kotlin editing: Copy Reference, New Kotlin / Java class, Kotlin scratch files, completion of gradle.properties /
     // local.properties / gradle-wrapper.properties keys and of @file: annotations (MainWindowJvmEdit.cpp)

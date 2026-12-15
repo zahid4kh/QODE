@@ -252,6 +252,7 @@ SOURCES += \
     src/android/AndroidDevices.cpp \
     src/android/AndroidEmulators.cpp \
     src/android/AndroidSdkDialog.cpp \
+    src/android/AvdDialog.cpp \
     src/android/AndroidSdkInstaller.cpp \
     src/android/LogCalls.cpp \
     src/android/PermissionCheck.cpp \
@@ -585,6 +586,7 @@ HEADERS += \
     src/android/AndroidDevices.h \
     src/android/AndroidEmulators.h \
     src/android/AndroidSdkDialog.h \
+    src/android/AvdDialog.h \
     src/android/AndroidSdkInstaller.h \
     src/android/LogCalls.h \
     src/android/PermissionCheck.h \

@@ -640,7 +640,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 All of these are also in `plans/new-android-ideas-not-done-yet.md`. Remove them from that list when done.
 
-### 31. AVD manager
+### 31. AVD manager — ✅ DONE (no chat tool: creating stays a user action; android_run / android_status say none exist)
 **Verdict:** Valid. `AndroidSdk` already locates `avdmanager` and `sdkmanager`; the bar's tooltip says "Create one with Android Studio's Device Manager or avdmanager".
 
 **Do:**

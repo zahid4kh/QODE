@@ -692,7 +692,7 @@ All of these are also in `plans/new-android-ideas-not-done-yet.md`. Remove them 
 
 **Do:** `PreviewRenderer` renders all `@Preview` functions of a module (it renders one today). A grid page in the Compose Preview panel with variants (default / dark `uiMode` / fontScale 1.5) as extra render parameters in `QodePreview.java`. A cache per function + source hash. A chat tool `compose_previews {file?}` returns the images, scaled small (token budget!), for the screens the chat touched.
 
-### 38. Strings filled in, then marked for review
+### 38. Strings filled in, then marked for review — ✅ DONE (Translate Missing… in the strings table with the inline edit's model, one request per language; plural forms of the target language; plain text asked for and escaped by QODE; placeholder check; review marks per project with Mark Reviewed, a filter, and hand edits counting as review)
 **Verdict:** Valid. `ValuesTable` has missing-translation marks and Add Language.
 
 **Do:** "Translate missing" in the strings table: one request to the chat provider with the default strings + the target language (aapt2 escaping rules in the prompt; placeholders `%1$s` must survive, so validate them). Write through `ResourceXml` (the existing edit path, undoable). Mark the new rows "needs review" (stored per project in QODE's config, not in the XML), shown as a badge and a filter in the table. "Mark reviewed" clears it.

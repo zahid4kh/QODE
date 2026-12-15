@@ -19,6 +19,7 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
@@ -149,12 +150,21 @@ ValuesTable::ValuesTable(Mode mode, const QString &resDir, Hooks hooks, QWidget 
     if (mode == Mode::Strings) {
         m_missingOnly = new QCheckBox(tr("Missing translations only"), this);
         bar->addWidget(m_missingOnly);
+        m_reviewOnly = new QCheckBox(tr("Needs review only"), this);
+        m_reviewOnly->setToolTip(tr("Translations QODE filled in that nobody has checked yet"));
+        m_reviewOnly->hide();
+        bar->addWidget(m_reviewOnly);
         m_addLanguage = button(QStringLiteral(":/new-icons/globe.svg"), tr("Add a Language…"));
+        m_translate = button(QStringLiteral(":/new-icons/sparkles.svg"), tr("Translate Missing…"));
         connect(m_missingOnly, &QCheckBox::toggled, this, &ValuesTable::applyFilter);
+        connect(m_reviewOnly, &QCheckBox::toggled, this, &ValuesTable::applyFilter);
         connect(m_addLanguage, &QToolButton::clicked, this, &ValuesTable::addLanguage);
+        connect(m_translate, &QToolButton::clicked, this, &ValuesTable::translateMissing);
     }
     bar->addWidget(m_summary);
     bar->addStretch();
+    if (m_translate)
+        bar->addWidget(m_translate);
     if (m_addLanguage)
         bar->addWidget(m_addLanguage);
     bar->addWidget(m_addRow);
@@ -176,6 +186,14 @@ ValuesTable::ValuesTable(Mode mode, const QString &resDir, Hooks hooks, QWidget 
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(0);
     lay->addLayout(bar);
+    if (mode == Mode::Strings) {
+        m_status = new QLabel(this);
+        m_status->setWordWrap(true);
+        m_status->setContentsMargins(10, 0, 10, 4);
+        m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        m_status->hide();
+        lay->addWidget(m_status);
+    }
     lay->addWidget(m_table, 1);
 
     m_poll = new QTimer(this);
@@ -403,6 +421,30 @@ void ValuesTable::rebuild()
             r.translatable = m_files[w.file].parsed.entries[w.entry].translatable();
     }
 
+    // "Needs review" marks of names that still have a text in their folder (the others are dropped for good).
+    m_review.clear();
+    int toReview = 0;
+    if (m_mode == Mode::Strings && m_hooks.review) {
+        for (int c = 1; c < m_folders.size(); ++c) {
+            const QStringList marked = m_hooks.review(m_folders[c]);
+            if (marked.isEmpty())
+                continue;
+            QStringList kept;
+            for (const QString &name : marked)
+                for (const FileData &fd : std::as_const(m_files))
+                    if (fd.folder == m_folders[c] && (fd.parsed.find(QStringLiteral("string"), name) || fd.parsed.find(QStringLiteral("plurals"), name))) {
+                        kept << name;
+                        break;
+                    }
+            if (kept.size() != marked.size() && m_hooks.setReview)
+                m_hooks.setReview(m_folders[c], kept);
+            m_review.insert(m_folders[c], QSet<QString>(kept.begin(), kept.end()));
+        }
+    }
+    QColor reviewBg = t.accent;
+    reviewBg.setAlpha(t.dark ? 48 : 36);
+    const QIcon reviewIcon = Icons::tinted(QStringLiteral(":/new-icons/eye.svg"), t.accent);
+
     m_filling = true;
     const int fc = m_mode == Mode::Strings ? 2 : 1;
     m_table->clear();
@@ -458,8 +500,19 @@ void ValuesTable::rebuild()
                 cell->setFont(f);
                 cell->setToolTip(tr("Has markup (<b>, <xliff:g> …): edit it in the XML"));
             }
+            if (m_mode == Mode::Strings && present && c > 0 && needsReview(folder, row.name)) {
+                cell->setBackground(reviewBg);
+                cell->setIcon(reviewIcon);
+                cell->setToolTip(tr("Filled in by QODE: needs review (right-click > Mark Reviewed; editing it also counts)"));
+                ++toReview;
+            }
             if (m_mode == Mode::Strings && !present) {
-                if (c == 0) {
+                if (c == 0 && !row.quantity.isEmpty() && row.quantity != QLatin1String("other")) {
+                    // A plural form another language needs (Polish "few"): the default language uses "other" there.
+                    cell->setText(QStringLiteral("—"));
+                    cell->setForeground(t.textMuted);
+                    cell->setToolTip(tr("The default language has no \"%1\" form (\"other\" applies)").arg(row.quantity));
+                } else if (c == 0) {
                     cell->setBackground(errBg);
                     cell->setToolTip(tr("No default text: the app fails for languages without this key"));
                 } else if (row.translatable) {
@@ -504,6 +557,13 @@ void ValuesTable::rebuild()
         if (missing[c] > 0)
             parts << tr("%1: %n missing", nullptr, missing[c]).arg(h);
     }
+    if (toReview > 0)
+        parts << tr("%n to review", nullptr, toReview);
+    if (m_reviewOnly) {
+        m_reviewOnly->setVisible(toReview > 0 || m_reviewOnly->isChecked());
+        if (toReview == 0)
+            m_reviewOnly->setChecked(false);
+    }
     m_table->setHorizontalHeaderLabels(headers);
     for (int c = 0; c < m_folders.size(); ++c)
         if (QTableWidgetItem *h = m_table->horizontalHeaderItem(fc + c))
@@ -524,10 +584,14 @@ void ValuesTable::applyFilter()
 {
     const QString f = m_filter->text().trimmed();
     const bool missingOnly = m_missingOnly && m_missingOnly->isChecked();
+    const bool reviewOnly = m_reviewOnly && m_reviewOnly->isChecked();
     const int fc = m_mode == Mode::Strings ? 2 : 1;
     for (int r = 0; r < m_table->rowCount(); ++r) {
         bool match = f.isEmpty();
         bool missing = false;
+        bool review = false;
+        for (int c = 1; reviewOnly && c < m_folders.size(); ++c)
+            review = review || needsReview(m_folders[c], m_rows.value(r).name);
         for (int c = 0; c < m_table->columnCount(); ++c) {
             QTableWidgetItem *it = m_table->item(r, c);
             if (!it)
@@ -537,7 +601,7 @@ void ValuesTable::applyFilter()
             if (c >= fc && it->text().isEmpty())
                 missing = true;
         }
-        m_table->setRowHidden(r, !match || (missingOnly && (!missing || !m_rows.value(r).translatable)));
+        m_table->setRowHidden(r, !match || (missingOnly && (!missing || !m_rows.value(r).translatable)) || (reviewOnly && !review));
     }
 }
 
@@ -608,6 +672,8 @@ void ValuesTable::writeCell(int row, int column, const QString &typed)
             return;
         }
     }
+    if (m_mode == Mode::Strings && needsReview(folder, r.name))
+        setReviewed(folder, {r.name}, false); // written by hand: reviewed
     QString inner = m_mode == Mode::Strings ? ResourceXml::escape(value) : value;
     if (m_mode != Mode::Strings)
         inner.replace(QLatin1Char('&'), QStringLiteral("&amp;")).replace(QLatin1Char('<'), QStringLiteral("&lt;"));
@@ -759,6 +825,24 @@ void ValuesTable::showMenu(const QPoint &pos)
             connect(menu.addAction(tr("Clear (Use the Default)")), &QAction::triggered, this, [this, row, column] { writeCell(row, column, QString()); });
         if (m_mode == Mode::Strings) {
             menu.addSeparator();
+            // The selected cells that need review (the clicked one at least).
+            QHash<QString, QStringList> marked;
+            QList<QModelIndex> cells = m_table->selectionModel()->selectedIndexes();
+            cells << m_table->indexFromItem(it);
+            for (const QModelIndex &i : std::as_const(cells)) {
+                const QString f = i.column() >= fc ? m_folders.value(i.column() - fc) : QString();
+                const QString name = m_rows.value(i.row()).name;
+                if (!f.isEmpty() && needsReview(f, name) && !marked.value(f).contains(name))
+                    marked[f] << name;
+            }
+            if (!marked.isEmpty())
+                connect(menu.addAction(tr("Mark Reviewed")), &QAction::triggered, this, [this, marked] {
+                    for (auto m = marked.begin(); m != marked.end(); ++m)
+                        setReviewed(m.key(), m.value(), false);
+                });
+            if (column > fc && !m_review.value(folder).isEmpty())
+                connect(menu.addAction(tr("Mark All of %1 Reviewed").arg(folderTitle(folder))), &QAction::triggered, this,
+                        [this, folder] { setReviewed(folder, m_review.value(folder).values(), false); });
             connect(menu.addAction(r.translatable ? tr("Mark as Not Translated") : tr("Mark as Translatable")), &QAction::triggered, this,
                     [this, row, on = !r.translatable] { setTranslatable(row, on); });
         }
@@ -775,5 +859,214 @@ void ValuesTable::showMenu(const QPoint &pos)
     connect(menu.addAction(m_addRow->toolTip() + QStringLiteral("…")), &QAction::triggered, m_addRow, &QToolButton::click);
     if (m_addLanguage)
         connect(menu.addAction(m_addLanguage->toolTip()), &QAction::triggered, this, &ValuesTable::addLanguage);
+    if (m_translate)
+        connect(menu.addAction(m_translate->toolTip()), &QAction::triggered, this, &ValuesTable::translateMissing);
     menu.exec(m_table->viewport()->mapToGlobal(pos));
+}
+
+// --- Translate Missing ------------------------------------------------------------------------------------------------
+
+QList<StringTranslate::Item> ValuesTable::missingItems(const QString &folder) const
+{
+    QList<StringTranslate::Item> out;
+    QSet<QString> seen;
+    for (const Row &r : m_rows) {
+        if (!r.translatable || seen.contains(r.name))
+            continue;
+        const Where def = find(QStringLiteral("values"), r);
+        if (def.file < 0)
+            continue;
+        const FileData &fd = m_files[def.file];
+        const ResourceXml::Entry &e = fd.parsed.entries[def.entry];
+        if (find(folder, Row{r.type, r.name, QString(), true}).file >= 0)
+            continue; // the folder has it (a plural: some of its forms; those are left to the user)
+        seen.insert(r.name);
+        StringTranslate::Item item;
+        item.name = r.name;
+        bool markup = false, any = false;
+        if (r.type == QLatin1String("plurals")) {
+            for (const ResourceXml::Item &i : e.items) {
+                bool m = false;
+                const QString text = ResourceXml::unescape(fd.text.mid(i.innerStart, i.innerEnd - i.innerStart), &m);
+                markup = markup || m;
+                any = any || !text.isEmpty();
+                item.quantities << i.quantity;
+                item.texts.insert(i.quantity, text);
+            }
+        } else {
+            const QString text = ResourceXml::unescape(fd.text.mid(e.innerStart, e.innerEnd - e.innerStart), &markup);
+            any = !text.isEmpty();
+            item.texts.insert(QString(), text);
+        }
+        if (!markup && any) // markup (<b>, <xliff:g>) is edited in the XML
+            out << item;
+    }
+    return out;
+}
+
+void ValuesTable::translateMissing()
+{
+    if (!m_translating.isEmpty())
+        return;
+    QList<QPair<QString, int>> languages; // folder, missing
+    for (int c = 1; c < m_folders.size(); ++c)
+        if (isLocaleFolder(m_folders[c]))
+            if (const int n = int(missingItems(m_folders[c]).size()))
+                languages.append({m_folders[c], n});
+    const QString model = m_hooks.translator ? m_hooks.translator() : QString();
+    if (!m_hooks.translate || model.isEmpty()) {
+        QMessageBox::information(this, tr("Translate Missing"),
+                                 tr("Filling translations in uses the model of the QODE chat's inline edit, which needs an API key. "
+                                    "Add one in the QODE chat first."));
+        return;
+    }
+    if (languages.isEmpty()) {
+        QMessageBox::information(this, tr("Translate Missing"),
+                                 m_folders.size() > 1 ? tr("No language lacks a translatable text (texts with markup are left to the XML).")
+                                                      : tr("Add a language first (the globe button)."));
+        return;
+    }
+    // The language of the current cell, else a choice.
+    const int fc = 2;
+    if (QTableWidgetItem *cur = m_table->currentItem(); cur && cur->column() > fc && languages.size() > 1) {
+        const QString folder = m_folders.value(cur->column() - fc);
+        for (const auto &l : std::as_const(languages))
+            if (l.first == folder) {
+                languages = {l};
+                break;
+            }
+    }
+    QMenu menu(this);
+    QAction *head = menu.addAction(tr("Fill in with %1, marked for review:").arg(model));
+    head->setEnabled(false);
+    for (const auto &l : std::as_const(languages)) {
+        const int n = qMin(l.second, StringTranslate::kMaxItems);
+        QString text = tr("%1: %n text(s)", nullptr, n).arg(folderTitle(l.first));
+        if (l.second > n)
+            text += tr(" (of %1; again for the rest)").arg(l.second);
+        connect(menu.addAction(text), &QAction::triggered, this, [this, folder = l.first] { startTranslation(folder); });
+    }
+    menu.exec(m_translate->mapToGlobal(QPoint(0, m_translate->height())));
+}
+
+void ValuesTable::startTranslation(const QString &folder)
+{
+    QList<StringTranslate::Item> items = missingItems(folder);
+    if (items.isEmpty())
+        return;
+    if (items.size() > StringTranslate::kMaxItems)
+        items = items.mid(0, StringTranslate::kMaxItems);
+    QString appName;
+    if (const Where w = find(QStringLiteral("values"), Row{QStringLiteral("string"), QStringLiteral("app_name"), QString(), true}); w.file >= 0) {
+        const ResourceXml::Entry &e = m_files[w.file].parsed.entries[w.entry];
+        appName = ResourceXml::unescape(m_files[w.file].text.mid(e.innerStart, e.innerEnd - e.innerStart));
+    }
+    const QLocale loc(localeName(folder));
+    const QString language = loc.language() != QLocale::C ? QLocale::languageToString(loc.language())
+                                                          + (loc.territory() != QLocale::AnyTerritory && folder.contains(QLatin1String("-r"))
+                                                                 ? QStringLiteral(" (%1)").arg(QLocale::territoryToString(loc.territory()))
+                                                                 : QString())
+                                                          : folder.section(QLatin1Char('-'), 1);
+    m_translating = folder;
+    m_translate->setEnabled(false);
+    m_status->setText(tr("Translating %n text(s) into %1…", nullptr, int(items.size())).arg(language));
+    m_status->setStyleSheet(QString());
+    m_status->show();
+    QPointer<ValuesTable> self(this);
+    m_hooks.translate(StringTranslate::systemPrompt(), StringTranslate::userPrompt(language, folder.section(QLatin1Char('-'), 1), appName, items),
+                      [self, folder, items](const QString &reply, const QString &error) {
+                          if (self)
+                              self->writeTranslations(folder, items, reply, error);
+                      });
+}
+
+void ValuesTable::writeTranslations(const QString &folder, const QList<StringTranslate::Item> &items, const QString &reply, const QString &error)
+{
+    m_translating.clear();
+    m_translate->setEnabled(true);
+    const Theme t = Theme::byName(SettingsManager::instance().theme());
+    auto fail = [this, &t](const QString &why) {
+        m_status->setText(why);
+        m_status->setStyleSheet(QStringLiteral("color: %1;").arg(t.danger.name()));
+        m_status->show();
+    };
+    if (!error.isEmpty() && reply.isEmpty()) {
+        fail(tr("Nothing was translated: %1").arg(error));
+        return;
+    }
+    QString parseError;
+    const StringTranslate::Answer answer = StringTranslate::parse(reply, items, &parseError);
+    if (!parseError.isEmpty()) {
+        fail(tr("Nothing was translated: %1%2").arg(parseError, error.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(error)));
+        return;
+    }
+    // What the folder still lacks now (the user may have typed some meanwhile), in the default's order.
+    m_signature = 0;
+    reload();
+    const QString path = fileFor(folder);
+    const QString text = m_hooks.text ? m_hooks.text(path) : QString();
+    const ResourceXml::File f = ResourceXml::parse(text);
+    QStringList elements, names;
+    for (const StringTranslate::Item &item : items) {
+        if (find(folder, Row{item.plural() ? QStringLiteral("plurals") : QStringLiteral("string"), item.name, QString(), true}).file >= 0)
+            continue;
+        if (item.plural()) {
+            const auto forms = answer.plurals.value(item.name);
+            if (forms.isEmpty())
+                continue;
+            QList<QPair<QString, QString>> escaped;
+            for (const auto &q : forms)
+                escaped.append({q.first, ResourceXml::escape(q.second)});
+            elements << ResourceXml::pluralsElement(f.valid ? f : ResourceXml::File(), item.name, escaped);
+        } else {
+            if (!answer.strings.contains(item.name))
+                continue;
+            elements << ResourceXml::element(QStringLiteral("string"), item.name, ResourceXml::escape(answer.strings.value(item.name)));
+        }
+        names << item.name;
+    }
+    bool written = false;
+    if (!elements.isEmpty()) {
+        // One change to the file (one undo step): the new elements after its last string.
+        if (f.valid)
+            written = applyEdits(path, ResourceXml::add(text, f, QStringLiteral("string"), elements.join(QLatin1Char('\n'))));
+        else if (text.trimmed().isEmpty())
+            written = applyEdits(path, {{0, int(text.size()), ResourceXml::newFile(elements)}});
+        else
+            fail(tr("%1 has no <resources> element.").arg(QDir::toNativeSeparators(path)));
+        if (!written)
+            return;
+        setReviewed(folder, names, true);
+    }
+    QStringList lines;
+    lines << tr("%1: %n text(s) filled in and marked for review.", nullptr, int(names.size())).arg(folderTitle(folder));
+    const int notAnswered = int(items.size() - names.size() - answer.rejected.size());
+    if (!answer.rejected.isEmpty())
+        lines << tr("Not written (the check failed): %1").arg(answer.rejected.join(QStringLiteral("; ")));
+    if (notAnswered > 0)
+        lines << tr("%n text(s) not answered.", nullptr, notAnswered);
+    if (!error.isEmpty())
+        lines << error;
+    m_status->setText(lines.join(QLatin1Char(' ')));
+    m_status->setStyleSheet(answer.rejected.isEmpty() && notAnswered <= 0 ? QStringLiteral("color: %1;").arg(t.textMuted.name())
+                                                                          : QStringLiteral("color: %1;").arg(t.warning.name()));
+    m_status->show();
+}
+
+void ValuesTable::setReviewed(const QString &folder, const QStringList &names, bool review)
+{
+    QSet<QString> &set = m_review[folder];
+    for (const QString &n : names) {
+        if (review)
+            set.insert(n);
+        else
+            set.remove(n);
+    }
+    if (m_hooks.setReview) {
+        QStringList list(set.begin(), set.end());
+        std::sort(list.begin(), list.end());
+        m_hooks.setReview(folder, list);
+    }
+    m_signature = 0;
+    reload();
 }

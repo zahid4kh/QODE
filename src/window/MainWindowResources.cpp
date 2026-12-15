@@ -12,6 +12,9 @@
 #include "android/ResourceBrowser.h"
 #include "android/ResourceXml.h"
 #include "android/ValuesTable.h"
+#include "ai/AiEnv.h"
+#include "ai/AiModels.h"
+#include "ai/InlineClient.h"
 #include "dialogs/FileDialogs.h"
 #include "explorer/ProjectExplorer.h"
 #include "editor/CodeEditor.h"
@@ -20,14 +23,19 @@
 #include "filesystem/FileManager.h"
 #include "history/LocalHistory.h"
 #include "project/ProjectManager.h"
+#include "settings/SettingsManager.h"
 
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QStatusBar>
 #include <QTextCursor>
 #include <QTextDocument>
+
+#include <memory>
 
 QString MainWindow::resourceText(const QString &path) const
 {
@@ -307,6 +315,39 @@ void MainWindow::setupValuesTables()
                                     hooks.add = [this, module](const QString &type) { addAndroidResource(type, module); };
                                     if (m_renameResource)
                                         hooks.rename = m_renameResource;
+                                    // Translate Missing: the inline edit's model, one request without tools.
+                                    hooks.translator = [this]() -> QString {
+                                        const QString model = SettingsManager::instance().inlineModel();
+                                        if (AiEnv::apiKey(AiEnv::providerForModel(model), m_projects->root()).isEmpty())
+                                            return {};
+                                        return AiModels::label(model);
+                                    };
+                                    hooks.translate = [this](const QString &system, const QString &prompt,
+                                                             std::function<void(const QString &, const QString &)> done) {
+                                        translateStrings(system, prompt, std::move(done));
+                                    };
+                                    const QString resKey = QDir(m_projects->root()).relativeFilePath(resDir);
+                                    hooks.review = [resKey](const QString &folder) {
+                                        QStringList names;
+                                        const QJsonArray a = SettingsManager::instance().stringsReview().value(resKey).toObject().value(folder).toArray();
+                                        for (const QJsonValue &v : a)
+                                            names << v.toString();
+                                        return names;
+                                    };
+                                    hooks.setReview = [resKey](const QString &folder, const QStringList &names) {
+                                        QJsonObject all = SettingsManager::instance().stringsReview();
+                                        QJsonObject dir = all.value(resKey).toObject();
+                                        if (names.isEmpty())
+                                            dir.remove(folder);
+                                        else
+                                            dir.insert(folder, QJsonArray::fromStringList(names));
+                                        if (dir.isEmpty())
+                                            all.remove(resKey);
+                                        else
+                                            all.insert(resKey, dir);
+                                        if (all != SettingsManager::instance().stringsReview())
+                                            SettingsManager::instance().setStringsReview(all);
+                                    };
                                     return new ValuesTable(ValuesTable::Mode(mode), resDir, hooks, parent);
                                 });
 }
@@ -478,4 +519,28 @@ void MainWindow::importAndroidDrawable(const QString &kind, const QString &modul
         QMessageBox::warning(owner, tr("Resources"), tr("Not everything was written:\n%1").arg(failed.join(QLatin1Char('\n'))));
     else
         statusBar()->showMessage(done, 6000);
+}
+
+// One request to the inline edit's model (Gemini or Claude, no tools) for the strings table's Translate Missing; the
+// whole reply goes to `done`.
+void MainWindow::translateStrings(const QString &system, const QString &prompt, std::function<void(const QString &, const QString &)> done)
+{
+    const QString model = SettingsManager::instance().inlineModel();
+    const AiEnv::Provider provider = AiEnv::providerForModel(model);
+    const QString key = AiEnv::apiKey(provider, m_projects->root());
+    if (key.isEmpty()) {
+        done(QString(), tr("no %1 API key (add one in the QODE chat, or set %2)").arg(AiEnv::providerName(provider), AiEnv::keyVariable(provider)));
+        return;
+    }
+    auto *client = new InlineClient(this);
+    auto text = std::make_shared<QString>();
+    connect(client, &InlineClient::textDelta, client, [text](const QString &delta) { *text += delta; });
+    connect(client, &InlineClient::retrying, this, [this](const QString &reason, int seconds) {
+        statusBar()->showMessage(tr("Translate Missing: %1, trying again in %2 s").arg(reason).arg(seconds), seconds * 1000);
+    });
+    connect(client, &InlineClient::finished, this, [client, text, done = std::move(done)](bool ok, const QString &error, const QString &note) {
+        client->deleteLater();
+        done(*text, ok ? note : error);
+    });
+    client->start(key, model, system, QJsonArray{QJsonObject{{"role", "user"}, {"parts", QJsonArray{QJsonObject{{"text", prompt}}}}}});
 }

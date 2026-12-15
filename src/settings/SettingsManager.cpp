@@ -357,6 +357,20 @@ void SettingsManager::setAndroidVariant(const QString &variant)
     saveProject();
 }
 
+QJsonObject SettingsManager::stringsReview() const
+{
+    return m_data.value(QStringLiteral("stringsReview")).toObject();
+}
+
+void SettingsManager::setStringsReview(const QJsonObject &review)
+{
+    if (review.isEmpty())
+        m_data.remove(QStringLiteral("stringsReview"));
+    else
+        m_data.insert(QStringLiteral("stringsReview"), review);
+    saveProject();
+}
+
 QJsonObject SettingsManager::composePreview() const
 {
     return m_data.value(QStringLiteral("composePreview")).toObject();

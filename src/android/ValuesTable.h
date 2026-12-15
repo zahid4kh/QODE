@@ -1,9 +1,11 @@
 #pragma once
 
 #include "android/ResourceXml.h"
+#include "android/StringTranslate.h"
 
 #include <QColor>
 #include <QHash>
+#include <QSet>
 #include <QWidget>
 
 #include <functional>
@@ -21,7 +23,10 @@ class QToolButton;
 // switch).
 //
 //   strings   strings and plurals (a row per quantity); a column per language; untranslatable keys (translatable="false")
-//             and missing translations marked, a filter for the missing ones; Add Language creates values-xx/strings.xml
+//             and missing translations marked, a filter for the missing ones; Add Language creates values-xx/strings.xml;
+//             Translate Missing fills a language's missing texts in with one request to the chat's model (Hooks::translate)
+//             and marks them "needs review" (kept per project by MainWindow, not in the XML) until Mark Reviewed or an
+//             edit of the cell
 //   colors    a swatch per cell, the colour picker; an empty cell shows what the default folder gives
 //   dimens    plain values
 //
@@ -39,6 +44,12 @@ public:
         std::function<QColor(const QString &value)> color;    // resolves @color/ references (colors)
         std::function<void(const QString &type)> add;         // a new resource of the type (NewResourceDialog)
         std::function<void(const QString &type, const QString &name)> rename; // everywhere, references too (may be empty)
+        // Strings: the model that fills translations in ("" when none can: no key), the request (the answer comes to
+        // `done` later: the reply's text, or an error), and the names marked "needs review" per language folder.
+        std::function<QString()> translator;
+        std::function<void(const QString &system, const QString &prompt, std::function<void(const QString &reply, const QString &error)> done)> translate;
+        std::function<QStringList(const QString &folder)> review;
+        std::function<void(const QString &folder, const QStringList &names)> setReview;
     };
 
     ValuesTable(Mode mode, const QString &resDir, Hooks hooks, QWidget *parent = nullptr);
@@ -78,6 +89,14 @@ private:
     void removeRows();
     void pickColor(int row, int column);
     void setTranslatable(int row, bool on);
+    // Translate Missing: the items a language folder lacks (translatable, default text without markup; a plural only
+    // when the folder has none of its forms).
+    QList<StringTranslate::Item> missingItems(const QString &folder) const;
+    void translateMissing();
+    void startTranslation(const QString &folder);
+    void writeTranslations(const QString &folder, const QList<StringTranslate::Item> &items, const QString &reply, const QString &error);
+    void setReviewed(const QString &folder, const QStringList &names, bool review);
+    bool needsReview(const QString &folder, const QString &name) const { return m_review.value(folder).contains(name); }
     bool applyEdits(const QString &path, const QList<ResourceXml::Edit> &edits);
     Where find(const QString &folder, const Row &row) const;
     QString fileFor(const QString &folder) const; // where a new value of this kind goes in a folder
@@ -95,7 +114,12 @@ private:
     bool m_filling = false;
     QLineEdit *m_filter;
     QCheckBox *m_missingOnly = nullptr;
+    QCheckBox *m_reviewOnly = nullptr;
     QToolButton *m_addLanguage = nullptr;
+    QToolButton *m_translate = nullptr;
+    QLabel *m_status = nullptr;            // the last translation's outcome
+    QString m_translating;                 // the folder being filled in, "" when none
+    QHash<QString, QSet<QString>> m_review; // folder → names that need review
     QToolButton *m_addRow;
     QToolButton *m_removeRow;
     QLabel *m_summary;

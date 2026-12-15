@@ -253,6 +253,7 @@ SOURCES += \
     src/android/ComposePreviewPanel.cpp \
     src/android/LayoutlibSetup.cpp \
     src/android/PreviewGallery.cpp \
+    src/android/StringTranslate.cpp \
     src/android/PreviewRenderer.cpp \
     src/android/AndroidDevices.cpp \
     src/android/AndroidEmulators.cpp \
@@ -592,6 +593,7 @@ HEADERS += \
     src/android/ComposePreviewPanel.h \
     src/android/LayoutlibSetup.h \
     src/android/PreviewGallery.h \
+    src/android/StringTranslate.h \
     src/android/PreviewRenderer.h \
     src/android/AndroidDevices.h \
     src/android/AndroidEmulators.h \

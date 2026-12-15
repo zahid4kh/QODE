@@ -392,6 +392,7 @@ private:
     void composePreviewRendered(const PreviewRenderer::Result &result);
     void composePreviewNoticeAction();
     QString composePreviewInfoFile(const QString &root, const QString &module) const;
+    void translateStrings(const QString &system, const QString &prompt, std::function<void(const QString &reply, const QString &error)> done);
     void composePreviewSnapshot();      // the module's sources as the build starting now compiles them
     void composePreviewFailed(const QString &why); // the chat's compose_previews waits no longer
     QJsonObject ideComposePreviews(const QJsonObject &args);

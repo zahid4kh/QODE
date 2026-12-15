@@ -188,6 +188,7 @@ SOURCES += \
     src/window/MainWindowFix.cpp \
     src/window/MainWindowJvm.cpp \
     src/window/MainWindowAndroid.cpp \
+    src/window/MainWindowAndroidChanges.cpp \
     src/window/MainWindowAndroidCheck.cpp \
     src/window/MainWindowAndroidLint.cpp \
     src/window/MainWindowAndroidPermissions.cpp \
@@ -344,6 +345,7 @@ SOURCES += \
     src/editor/CodeEditorLinks.cpp \
     src/editor/CodeEditorLens.cpp \
     src/editor/EditorConfig.cpp \
+    src/history/ChangesDialog.cpp \
     src/history/LocalHistory.cpp \
     src/history/LocalHistoryDialog.cpp \
     src/game/GameArt.cpp \
@@ -667,6 +669,7 @@ HEADERS += \
     src/editor/CodeEditor.h \
     src/editor/CodeEditorText.h \
     src/editor/EditorConfig.h \
+    src/history/ChangesDialog.h \
     src/history/LocalHistory.h \
     src/history/LocalHistoryDialog.h \
     src/game/GameArt.h \

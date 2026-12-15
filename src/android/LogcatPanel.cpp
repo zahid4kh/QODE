@@ -411,6 +411,13 @@ void LogcatView::render(const Logcat::Entry &e, QTextCursor &c)
         fix.setToolTip(tr("Ask QODE to find and fix the cause of this crash"));
         c.insertText(QStringLiteral("  "), msg);
         c.insertText(tr("Fix with QODE"), fix);
+        if (const auto ch = m_changes.constFind(e.seq); ch != m_changes.cend()) {
+            QTextCharFormat changes = fix;
+            changes.setAnchorHref(QStringLiteral("qode-changes:%1").arg(e.seq));
+            changes.setToolTip(*ch);
+            c.insertText(QStringLiteral("  "), msg);
+            c.insertText(tr("Show changes"), changes);
+        }
         if (!dec.isEmpty() && !Retrace::suggestedRule(dec.first()).isEmpty()) {
             QTextCharFormat keep = fix;
             keep.setAnchorHref(QStringLiteral("qode-keep:%1").arg(e.seq));
@@ -555,6 +562,12 @@ void LogcatView::requestFix(qint64 seq)
     emit fixRequested(dec.isEmpty() ? m_all.at(i).message : dec.first(), seq);
 }
 
+void LogcatView::setChanges(qint64 seq, const QString &toolTip)
+{
+    m_changes.insert(seq, toolTip);
+    refreshLinks();
+}
+
 void LogcatView::setRetracer(const Retracer &r)
 {
     m_retracer = r;
@@ -622,6 +635,7 @@ void LogcatView::setPaused(bool paused)
 void LogcatView::clearLog()
 {
     m_all.clear();
+    m_changes.clear();
     m_pending.clear();
     m_lastCrash = 0;
     m_resolved.clear();
@@ -648,6 +662,8 @@ void LogcatView::mouseReleaseEvent(QMouseEvent *event)
     const QString href = anchorAt(event->pos());
     if (href.startsWith(QLatin1String("qode-fix:"))) {
         requestFix(href.mid(9).toLongLong());
+    } else if (href.startsWith(QLatin1String("qode-changes:"))) {
+        emit changesRequested(href.mid(13).toLongLong());
     } else if (href.startsWith(QLatin1String("qode-keep:"))) {
         const int i = indexOf(href.mid(10).toLongLong());
         const QStringList dec = i >= 0 ? decoded(m_all.at(i)) : QStringList();

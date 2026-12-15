@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QHash>
 #include <QString>
 #include <QVector>
 
@@ -14,7 +15,7 @@
 // skipped; a file keeps its newest 100 versions, and versions older than 30 days go at startup (prune()).
 namespace LocalHistory {
 
-enum class Kind { Saved, AutoSaved, QodeEdit, Refactor, BeforeDelete, BeforeRestore, OnDisk };
+enum class Kind { Saved, AutoSaved, QodeEdit, Refactor, BeforeDelete, BeforeRestore, OnDisk, Run };
 
 struct Version {
     QString file; // the stored copy
@@ -51,6 +52,12 @@ void record(const QString &path, const QByteArray &content, Kind kind);
 void recordDisk(const QString &path, Kind kind);
 // Around a write: the disk version first (only stored when it is new), then the content written.
 void recordWrite(const QString &path, const QByteArray &written, Kind kind = currentReason());
+// A snapshot of a folder: every text file under it (as recordDisk walks it) recorded, the result as absolute path ->
+// content hash, files whose content is already the newest version included. Two snapshots tell which files changed
+// between them; contentWithHash gives each side back.
+using Snapshot = QHash<QString, QString>;
+Snapshot recordTree(const QString &folder, Kind kind);
+QByteArray contentWithHash(const QString &path, const QString &hash, bool *found = nullptr);
 
 QVector<Version> versions(const QString &path); // newest first
 QByteArray content(const Version &version);

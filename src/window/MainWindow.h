@@ -8,6 +8,7 @@
 #include "project/Project.h"
 
 #include <QHash>
+#include <QPair>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMainWindow>
@@ -813,6 +814,22 @@ private:
         QByteArray png;
     } m_androidCrashScreen;
     void captureAndroidCrashScreen(qint64 seq);
+    // What changed since it last worked (MainWindowAndroidChanges.cpp): each Android build of Run snapshots the project's
+    // text files into the local history; the deployed one becomes the run's snapshot, and a run that stays up 10 s
+    // without a crash the last good one. A crash after that links "Show changes" (the two snapshots compared), and Fix
+    // with QODE on it gets the diff.
+    struct AndroidRunSnapshot {
+        qint64 time = 0; // when it was taken (ms); 0: none
+        QHash<QString, QString> files; // LocalHistory::Snapshot
+        bool crashed = false;
+    };
+    AndroidRunSnapshot m_androidBuildSnapshot, m_androidRunSnapshot, m_androidGoodRun;
+    QHash<qint64, QPair<AndroidRunSnapshot, AndroidRunSnapshot>> m_androidCrashChanges; // crash seq -> (good, crashing)
+    void androidSnapshotBuild();
+    void androidRunDeployed();
+    void androidCrashChanges(qint64 seq);
+    void showAndroidCrashChanges(qint64 seq);
+    QString androidCrashDiff(qint64 seq, int limit, int *files = nullptr) const;
     // The chat's run_tests (MainWindowIdeTests.cpp): the runner and command for the asked tests; failures into Problems.
     QJsonObject ideTestCommand(const QJsonObject &args);
     QJsonObject ideTestFailures(const QJsonObject &args);

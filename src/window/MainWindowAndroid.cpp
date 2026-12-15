@@ -948,6 +948,7 @@ void MainWindow::setupAndroidRunner()
         m_androidInstallFailure.clear();
         if (!afterChange)
             m_androidInstallFailureShown = false;
+        androidSnapshotBuild(); // what this build runs, for a later crash's "Show changes"
         // The code about to run: read the Log calls again, so ones changed outside QODE (another editor, git) link too.
         if (m_logCalls && androidAvailable())
             m_logCalls->rebuild(m_projectFiles->files());
@@ -971,6 +972,7 @@ void MainWindow::setupAndroidRunner()
         if (m_logcatPanel && m_logcatPanel->showsRun())
             m_logcatPanel->showLogcat(); // built and started: now the app's log matters
         pollAndroidApp();
+        androidRunDeployed();
     });
     auto state = [this] {
         const AndroidRunner::State st = m_androidRunner->state();
@@ -1227,6 +1229,7 @@ LogcatPanel *MainWindow::logcatPanel()
     };
     connect(m_logcatPanel->logcat(), &LogcatView::crashed, this, [this, reveal](const QString &summary, qint64 seq) {
         captureAndroidCrashScreen(seq);
+        androidCrashChanges(seq);
         statusBar()->showMessage(summary.isEmpty() ? tr("The app crashed: the Logcat panel shows the exception (Fix with QODE is next to it)")
                                                    : tr("The app crashed: %1 (the Logcat panel shows it; Fix with QODE is next to it)").arg(summary),
                                  15000);
@@ -1239,6 +1242,7 @@ LogcatPanel *MainWindow::logcatPanel()
         reveal();
     });
     connect(m_logcatPanel->logcat(), &LogcatView::fixRequested, this, &MainWindow::fixAndroidCrash);
+    connect(m_logcatPanel->logcat(), &LogcatView::changesRequested, this, &MainWindow::showAndroidCrashChanges);
     m_logcatPanel->logcat()->setRetracer([this](const QString &message) { return androidRetrace(message); });
     connect(m_logcatPanel->logcat(), &LogcatView::keepRuleRequested, this, [this](const QString &rule, const QString &summary) {
         const AndroidProject p = AndroidProject::detect(m_projects->root());

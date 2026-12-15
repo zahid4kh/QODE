@@ -667,7 +667,7 @@ All of these are also in `plans/new-android-ideas-not-done-yet.md`. Remove them 
 
 **Do:** `fixAndroidCrash` adds: the app's log for the 30 s before the crash (from `LogcatView`, I and up, masked), the resumed activity at crash time (#15's helper), the screenshot after the crash, and "just before" only when the mirror's ring buffer has one.
 
-### 34. What changed since it last worked
+### 34. What changed since it last worked — ✅ DONE (Local History only: no `git stash create`, nothing written into `.git`)
 **Verdict:** Valid.
 
 **Do:**

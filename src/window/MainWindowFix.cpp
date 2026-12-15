@@ -369,6 +369,12 @@ void MainWindow::fixAndroidCrash(const QString &trace, qint64 seq)
             images.append(QJsonObject{{"mimeType", "image/png"}, {"data", QString::fromLatin1(m_androidCrashScreen.png.toBase64())}});
         }
     }
+    // What changed since the last run that stayed up (the local history's snapshots of both builds).
+    int changed = 0;
+    const QString diff = androidCrashDiff(seq, 12000, &changed);
+    if (!diff.isEmpty())
+        intro += tr("\n\nThis is the first crash since the last run that stayed up; %n file(s) changed in the project since then "
+                    "(the likely cause; from QODE's local history):\n", nullptr, changed) + diff;
     startFixChat(display, intro, lines.join(QLatin1Char('\n')), QStringLiteral("The crash in the device log (Logcat):"), spots, images);
 }
 

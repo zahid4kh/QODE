@@ -12,6 +12,8 @@
 #include <QSet>
 #include <QStandardPaths>
 
+#include <functional>
+
 namespace LocalHistory {
 namespace {
 
@@ -32,13 +34,14 @@ const char *kindToken(Kind k)
     case Kind::BeforeDelete: return "delete";
     case Kind::BeforeRestore: return "restore";
     case Kind::OnDisk: return "disk";
+    case Kind::Run: return "run";
     }
     return "save";
 }
 
 Kind kindFromToken(const QString &t)
 {
-    for (Kind k : {Kind::Saved, Kind::AutoSaved, Kind::QodeEdit, Kind::Refactor, Kind::BeforeDelete, Kind::BeforeRestore, Kind::OnDisk})
+    for (Kind k : {Kind::Saved, Kind::AutoSaved, Kind::QodeEdit, Kind::Refactor, Kind::BeforeDelete, Kind::BeforeRestore, Kind::OnDisk, Kind::Run})
         if (t == QLatin1String(kindToken(k)))
             return k;
     return Kind::Saved;
@@ -70,8 +73,29 @@ bool isSkippedFolder(const QString &name)
 {
     static const QSet<QString> skip{QStringLiteral(".git"), QStringLiteral("node_modules"), QStringLiteral("build"), QStringLiteral("dist"),
                                     QStringLiteral("target"), QStringLiteral(".gradle"), QStringLiteral("venv"), QStringLiteral(".venv"),
-                                    QStringLiteral("__pycache__"), QStringLiteral(".idea"), QStringLiteral(".next"), QStringLiteral("out")};
+                                    QStringLiteral("__pycache__"), QStringLiteral(".idea"), QStringLiteral(".next"), QStringLiteral("out"),
+                                    QStringLiteral(".kotlin"), QStringLiteral(".cxx")};
     return skip.contains(name);
+}
+
+// Every file under `folder` (skipped folders left out, at most kMaxFolderFiles, none over kMaxBytes) with its bytes.
+void walk(const QString &folder, const std::function<void(const QString &, const QByteArray &)> &visit)
+{
+    int count = 0;
+    QStringList stack{folder};
+    while (!stack.isEmpty() && count < kMaxFolderFiles) {
+        const QDir dir(stack.takeLast());
+        for (const QFileInfo &e : dir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::NoSymLinks)) {
+            if (e.isDir()) {
+                if (!isSkippedFolder(e.fileName()))
+                    stack.append(e.absoluteFilePath());
+            } else if (e.isFile() && e.size() <= kMaxBytes && ++count <= kMaxFolderFiles) {
+                QFile f(e.absoluteFilePath());
+                if (f.open(QIODevice::ReadOnly))
+                    visit(e.absoluteFilePath(), f.readAll());
+            }
+        }
+    }
 }
 
 } // namespace
@@ -91,6 +115,7 @@ QString label(Kind kind)
     case Kind::BeforeDelete: return QCoreApplication::translate("LocalHistory", "Before delete");
     case Kind::BeforeRestore: return QCoreApplication::translate("LocalHistory", "Before restore");
     case Kind::OnDisk: return QCoreApplication::translate("LocalHistory", "On disk");
+    case Kind::Run: return QCoreApplication::translate("LocalHistory", "Run");
     }
     return {};
 }
@@ -160,23 +185,8 @@ void recordDisk(const QString &path, Kind kind)
             record(fi.absoluteFilePath(), f.readAll(), kind);
         return;
     }
-    if (!fi.isDir())
-        return;
-    int count = 0;
-    QStringList stack{fi.absoluteFilePath()};
-    while (!stack.isEmpty() && count < kMaxFolderFiles) {
-        const QDir dir(stack.takeLast());
-        for (const QFileInfo &e : dir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::NoSymLinks)) {
-            if (e.isDir()) {
-                if (!isSkippedFolder(e.fileName()))
-                    stack.append(e.absoluteFilePath());
-            } else if (e.isFile() && e.size() <= kMaxBytes && ++count <= kMaxFolderFiles) {
-                QFile f(e.absoluteFilePath());
-                if (f.open(QIODevice::ReadOnly))
-                    record(e.absoluteFilePath(), f.readAll(), kind);
-            }
-        }
-    }
+    if (fi.isDir())
+        walk(fi.absoluteFilePath(), [kind](const QString &file, const QByteArray &data) { record(file, data, kind); });
 }
 
 void recordWrite(const QString &path, const QByteArray &written, Kind kind)
@@ -194,6 +204,38 @@ void recordWrite(const QString &path, const QByteArray &written, Kind kind)
         }
     }
     record(path, written, kind);
+}
+
+Snapshot recordTree(const QString &folder, Kind kind)
+{
+    Snapshot out;
+    if (!QFileInfo(folder).isDir())
+        return out;
+    walk(QFileInfo(folder).absoluteFilePath(), [&out, kind](const QString &file, const QByteArray &data) {
+        if (!storable(data))
+            return;
+        record(file, data, kind); // stores nothing when the newest version already has this content
+        out.insert(QDir::cleanPath(file), contentHash(data));
+    });
+    return out;
+}
+
+QByteArray contentWithHash(const QString &path, const QString &hash, bool *found)
+{
+    const QString folder = folderFor(path);
+    const QStringList files = versionFiles(folder);
+    for (auto it = files.crbegin(); it != files.crend(); ++it)
+        if (it->endsWith(QLatin1Char('-') + hash + QStringLiteral(".z"))) {
+            QFile f(folder + QLatin1Char('/') + *it);
+            if (f.open(QIODevice::ReadOnly)) {
+                if (found)
+                    *found = true;
+                return qUncompress(f.readAll());
+            }
+        }
+    if (found)
+        *found = false;
+    return {};
 }
 
 QVector<Version> versions(const QString &path)

@@ -20,4 +20,8 @@ QStringList splitLines(const QString &text);
 
 QVector<Hunk> compute(const QStringList &oldLines, const QStringList &newLines);
 
+// The change as unified-diff hunks ("@@ -a,b +c,d @@" and the -/+/space lines, `context` lines around each), without
+// file headers; "" when the texts have the same lines.
+QString unified(const QString &oldText, const QString &newText, int context = 3);
+
 } // namespace GitDiff

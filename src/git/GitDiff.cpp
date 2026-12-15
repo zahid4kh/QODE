@@ -113,4 +113,41 @@ QVector<Hunk> compute(const QStringList &a, const QStringList &b)
     return out;
 }
 
+QString unified(const QString &oldText, const QString &newText, int context)
+{
+    QStringList a = splitLines(oldText), b = splitLines(newText);
+    if (!a.isEmpty() && a.last().isEmpty()) // the trailing empty entry after a final newline is not a line
+        a.removeLast();
+    if (!b.isEmpty() && b.last().isEmpty())
+        b.removeLast();
+    const QVector<Hunk> hunks = compute(a, b);
+    QString out;
+    for (int k = 0; k < hunks.size();) {
+        // Hunks closer than two contexts apart share one block.
+        int last = k;
+        while (last + 1 < hunks.size() && hunks.at(last + 1).oldStart - (hunks.at(last).oldStart + hunks.at(last).oldCount) <= 2 * context)
+            ++last;
+        const Hunk &h0 = hunks.at(k), &h1 = hunks.at(last);
+        const int oldFrom = qMax(0, h0.oldStart - context), oldTo = qMin(int(a.size()), h1.oldStart + h1.oldCount + context);
+        const int newFrom = h0.newStart - (h0.oldStart - oldFrom);
+        const int newTo = h1.newStart + h1.newCount + (oldTo - (h1.oldStart + h1.oldCount));
+        out += QStringLiteral("@@ -%1,%2 +%3,%4 @@\n").arg(oldFrom + 1).arg(oldTo - oldFrom).arg(newFrom + 1).arg(newTo - newFrom);
+        int i = oldFrom;
+        for (int m = k; m <= last; ++m) {
+            const Hunk &h = hunks.at(m);
+            for (; i < h.oldStart; ++i)
+                out += QLatin1Char(' ') + a.at(i) + QLatin1Char('\n');
+            for (int d = 0; d < h.oldCount; ++d)
+                out += QLatin1Char('-') + a.at(h.oldStart + d) + QLatin1Char('\n');
+            for (int n = 0; n < h.newCount; ++n)
+                out += QLatin1Char('+') + b.at(h.newStart + n) + QLatin1Char('\n');
+            i = h.oldStart + h.oldCount;
+        }
+        for (; i < oldTo; ++i)
+            out += QLatin1Char(' ') + a.at(i) + QLatin1Char('\n');
+        k = last + 1;
+    }
+    return out;
+}
+
 } // namespace GitDiff

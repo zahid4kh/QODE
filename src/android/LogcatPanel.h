@@ -68,6 +68,9 @@ public:
     // oldest first, as recent() writes them; at most `max`, a long message cut to its first lines.
     QStringList before(qint64 seq, int seconds, int max) const;
     bool crashedAfter(qint64 seq) const { return m_lastCrash > seq; }
+    // A crash after a change: "Show changes" next to its Fix with QODE (tooltip `toolTip`), sends changesRequested.
+    void setChanges(qint64 seq, const QString &toolTip);
+    void requestFix(qint64 seq); // as the crash's Fix with QODE link
 
     // "java.lang.IllegalStateException: boom" out of a FATAL EXCEPTION message; "" when there is none.
     static QString crashSummary(const QString &message);
@@ -80,6 +83,7 @@ signals:
     void anrNoticed(const QString &reason); // the app does not respond
     void fixRequested(const QString &trace, qint64 seq); // "Fix with QODE" on a crash (entry `seq`)
     void keepRuleRequested(const QString &rule, const QString &summary); // "Add Keep Rule" on a decoded release crash
+    void changesRequested(qint64 seq); // "Show changes" on a crash
     void processesWanted();                  // the query names a package: the device's process list helps
 
 protected:
@@ -101,13 +105,13 @@ private:
     void notice(Logcat::Entry &e); // the app's new pids, process names, its ANR
     void announce();               // crashes and ANRs whose lines are all in
     int indexOf(qint64 seq) const;
-    void requestFix(qint64 seq);
     QStringList decoded(const Logcat::Entry &e) const; // the Retracer's answer, cached per entry
     QString callOf(const Logcat::Entry &e) const; // "path\nline" of the Log call that printed it
     const Logcat::Entry *entryAt(const QPoint &pos) const;
     void openLocation(const QString &href);
 
     QList<Logcat::Entry> m_all;
+    QHash<qint64, QString> m_changes; // crash seq -> the Show changes link's tooltip
     QSet<int> m_pids;
     QHash<int, QString> m_processes; // pid → process name, from "Start proc" lines
     QString m_app;

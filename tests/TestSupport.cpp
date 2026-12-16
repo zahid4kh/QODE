@@ -502,7 +502,7 @@ QString QodeTest::rulesFile(AgentPanel *chat)
     return chat->rulesFile();
 }
 
-QHash<qint64, QPair<qreal, qreal>> QodeTest::selectionSpans(CodeEditor *ed)
+QHash<qint64, QPair<qreal, qreal>> QodeTest::selectionSpans(SmoothTextEdit *ed)
 {
     QHash<qint64, QPair<qreal, qreal>> out;
     for (auto it = ed->m_selSpans.cbegin(); it != ed->m_selSpans.cend(); ++it)
@@ -510,17 +510,17 @@ QHash<qint64, QPair<qreal, qreal>> QodeTest::selectionSpans(CodeEditor *ed)
     return out;
 }
 
-bool QodeTest::selectionMoving(CodeEditor *ed)
+bool QodeTest::selectionMoving(SmoothTextEdit *ed)
 {
     return ed->m_selTimer->isActive();
 }
 
-qreal QodeTest::selectionFade(CodeEditor *ed)
+qreal QodeTest::selectionFade(SmoothTextEdit *ed)
 {
     return ed->m_fadeAlpha;
 }
 
 qint64 QodeTest::selectionKey(int blockNumber, int line)
 {
-    return CodeEditor::lineKey(blockNumber, line);
+    return SmoothTextEdit::lineKey(blockNumber, line);
 }

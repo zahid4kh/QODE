@@ -12,6 +12,7 @@ class MainWindow;
 class QTimer;
 class EditorManager;
 class CodeEditor;
+class SmoothTextEdit;
 class Document;
 namespace agent {
 class AgentPanel;
@@ -52,9 +53,9 @@ class QodeTest
 {
 public:
     // The editor's selection painting (CodeEditorSelection.cpp): eased spans by visual line, in layout x.
-    static QHash<qint64, QPair<qreal, qreal>> selectionSpans(CodeEditor *ed);
-    static bool selectionMoving(CodeEditor *ed); // the easing timer runs (spans moving or a selection fading)
-    static qreal selectionFade(CodeEditor *ed);  // 1 → 0 while a cleared selection fades out
+    static QHash<qint64, QPair<qreal, qreal>> selectionSpans(SmoothTextEdit *ed);
+    static bool selectionMoving(SmoothTextEdit *ed); // the easing timer runs (spans moving or a selection fading)
+    static qreal selectionFade(SmoothTextEdit *ed);  // 1 → 0 while a cleared selection fades out
     static qint64 selectionKey(int blockNumber, int line); // the key of selectionSpans()
     static agent::AgentPanel *chat(MainWindow *window);
     // Types `text` into the chat's input and sends it as the Send button would.

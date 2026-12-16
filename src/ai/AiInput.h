@@ -2,13 +2,13 @@
 
 #include <QFrame>
 #include <QImage>
-#include <QPlainTextEdit>
+#include "editor/SmoothTextEdit.h"
 
 class QListWidget;
 
 // The prompt box of the AI chat: grows with its text, Enter sends (Shift+Enter breaks the line), typing `@` starts a
 // file mention whose query is reported to the panel, and Up / Down in an empty input recall earlier prompts.
-class AiInput : public QPlainTextEdit
+class AiInput : public SmoothTextEdit
 {
     Q_OBJECT
 public:

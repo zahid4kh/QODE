@@ -18,7 +18,7 @@
 #include <QVBoxLayout>
 
 AiInput::AiInput(QWidget *parent)
-    : QPlainTextEdit(parent)
+    : SmoothTextEdit(parent)
 {
     setObjectName(QStringLiteral("aiInput"));
     setFrameShape(QFrame::NoFrame);

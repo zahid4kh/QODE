@@ -1,11 +1,10 @@
-// CodeEditor's text painting and its selection. paintText() is a port of QPlainTextEdit::paintEvent that leaves the
-// selection out of the text pass: the current line and the selections are painted first, under the text, so syntax
-// colours stay visible inside a selection. The main selection is one shape with every corner rounded, inner corners
-// too, and each visual line's span eases toward its target: a new selection grows out of its anchor, lines added to it
-// grow from the side it came from, and a cleared selection fades out instead of vanishing. Extra carets' selections
-// get the same shape without the easing.
+// SmoothTextEdit's painting: a port of QPlainTextEdit::paintEvent that leaves the selection out of the text pass. The
+// selections are painted first, under the text, so the text's own colours stay visible inside them. The main selection
+// is one shape with every corner rounded, inner corners too, and each visual line's span eases toward its target: a new
+// selection grows out of its anchor, lines added to it grow from the side it came from, and a cleared selection fades
+// out instead of vanishing. Ranges a subclass adds (a code editor's extra carets) get the same shape without easing.
 
-#include "editor/CodeEditor.h"
+#include "editor/SmoothTextEdit.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QPaintEvent>
@@ -124,15 +123,16 @@ bool spanFor(const QTextBlock &block, const QTextLine &line, bool lastLine, int 
 
 } // namespace
 
-void CodeEditor::setupSelection()
+SmoothTextEdit::SmoothTextEdit(QWidget *parent)
+    : QPlainTextEdit(parent)
 {
     m_selTimer = new QTimer(this);
     m_selTimer->setInterval(8);
-    connect(m_selTimer, &QTimer::timeout, this, &CodeEditor::tickSelection);
-    connect(this, &QPlainTextEdit::selectionChanged, this, &CodeEditor::onSelectionChanged);
+    connect(m_selTimer, &QTimer::timeout, this, &SmoothTextEdit::tickSelection);
+    connect(this, &QPlainTextEdit::selectionChanged, this, &SmoothTextEdit::onSelectionChanged);
 }
 
-void CodeEditor::forEachVisibleLine(const std::function<void(const QTextBlock &, const QTextLine &, int, const QPointF &)> &fn) const
+void SmoothTextEdit::forEachVisibleLine(const std::function<void(const QTextBlock &, const QTextLine &, int, const QPointF &)> &fn) const
 {
     const int height = viewport()->height();
     QPointF offset = contentOffset();
@@ -151,14 +151,14 @@ void CodeEditor::forEachVisibleLine(const std::function<void(const QTextBlock &,
     }
 }
 
-qreal CodeEditor::newlineWidth() const
+qreal SmoothTextEdit::newlineWidth() const
 {
     return QFontMetricsF(font()).horizontalAdvance(QLatin1Char(' '));
 }
 
 // --- easing ----------------------------------------------------------------------------------------------------------
 
-void CodeEditor::onSelectionChanged()
+void SmoothTextEdit::onSelectionChanged()
 {
     const QTextCursor c = textCursor();
     const int start = c.selectionStart();
@@ -194,7 +194,7 @@ void CodeEditor::onSelectionChanged()
     viewport()->update();
 }
 
-bool CodeEditor::stepSelection(qreal k)
+bool SmoothTextEdit::stepSelection(qreal k)
 {
     const qreal nl = newlineWidth();
     SelSpans next;
@@ -243,7 +243,7 @@ bool CodeEditor::stepSelection(qreal k)
     return moving;
 }
 
-void CodeEditor::tickSelection()
+void SmoothTextEdit::tickSelection()
 {
     const qreal dt = qMax<qint64>(1, m_selClock.restart());
     const bool moving = stepSelection(1.0 - std::exp(-dt / kSettleMs));
@@ -262,18 +262,19 @@ void CodeEditor::tickSelection()
 
 // --- painting --------------------------------------------------------------------------------------------------------
 
-CodeEditor::SelSpans CodeEditor::cursorSpans() const
+SmoothTextEdit::SelSpans SmoothTextEdit::extraSpans() const
 {
     SelSpans spans;
-    if (m_extraCursors.isEmpty())
+    const QList<QPair<int, int>> ranges = extraSelectionRanges();
+    if (ranges.isEmpty())
         return spans;
     const qreal nl = newlineWidth();
     forEachVisibleLine([&](const QTextBlock &block, const QTextLine &line, int index, const QPointF &) {
         const bool last = index == block.layout()->lineCount() - 1;
-        for (const QTextCursor &c : m_extraCursors) {
+        for (const QPair<int, int> &r : ranges) {
             SelSpan s{0, 0};
-            if (c.hasSelection() && spanFor(block, line, last, c.selectionStart(), c.selectionEnd(), nl, &s.x1, &s.x2)) {
-                // Two carets' selections on one line (rare) merge into their hull.
+            if (spanFor(block, line, last, r.first, r.second, nl, &s.x1, &s.x2)) {
+                // Two ranges on one line (rare) merge into their hull.
                 const qint64 key = lineKey(block.blockNumber(), index);
                 const auto it = spans.constFind(key);
                 if (it != spans.cend())
@@ -285,7 +286,7 @@ CodeEditor::SelSpans CodeEditor::cursorSpans() const
     return spans;
 }
 
-void CodeEditor::paintSelectionShape(QPainter &painter, const SelSpans &spans, const QColor &color) const
+void SmoothTextEdit::paintSelectionShape(QPainter &painter, const SelSpans &spans, const QColor &color) const
 {
     if (spans.isEmpty())
         return;
@@ -323,22 +324,14 @@ void CodeEditor::paintSelectionShape(QPainter &painter, const SelSpans &spans, c
     painter.restore();
 }
 
-void CodeEditor::paintText(QPaintEvent *event)
+void SmoothTextEdit::paintEvent(QPaintEvent *event)
 {
     QPainter painter(viewport());
     QRect er = event->rect();
     const QTextCursor cursor = textCursor();
 
-    // Under the text: the current line, then the selections.
-    if (cursor.block().isVisible()) {
-        const QTextBlock block = cursor.block();
-        const QTextLayout *layout = block.layout();
-        const QTextLine line = layout->lineForTextPosition(cursor.positionInBlock());
-        if (line.isValid()) {
-            const qreal top = blockBoundingGeometry(block).translated(contentOffset()).top() + layout->position().y() + line.y();
-            painter.fillRect(QRectF(0, top, viewport()->width(), line.height()), m_currentLine);
-        }
-    }
+    // Under the text: what the subclass paints there (a code editor's current line), then the selections.
+    paintUnderSelection(painter);
     if (!m_selTimer->isActive())
         stepSelection(1.0); // settled: follow scrolling, edits and relayout directly
     QColor selection = palette().color(QPalette::Highlight);
@@ -349,7 +342,7 @@ void CodeEditor::paintText(QPaintEvent *event)
         fade.setAlphaF(selection.alphaF() * m_fadeAlpha);
         paintSelectionShape(painter, m_fadeSpans, fade);
     }
-    paintSelectionShape(painter, cursorSpans(), selection);
+    paintSelectionShape(painter, extraSpans(), selection);
     paintSelectionShape(painter, m_selSpans, selection);
 
     // The text, as QPlainTextEdit::paintEvent draws it.
@@ -420,6 +413,13 @@ void CodeEditor::paintText(QPaintEvent *event)
                 o.format.setForeground(palette().base());
                 o.format.setBackground(palette().text());
                 selections.append(o);
+            }
+            if (!placeholderText().isEmpty() && document()->isEmpty() && layout->preeditAreaText().isEmpty()) {
+                painter.save();
+                painter.setPen(palette().placeholderText().color());
+                const int margin = int(document()->documentMargin());
+                painter.drawText(QRectF(viewportRect).adjusted(margin, margin, 0, 0), Qt::AlignTop | Qt::TextWordWrap, placeholderText());
+                painter.restore();
             }
             layout->draw(&painter, offset, selections, er);
             if ((drawCursor && !drawCursorAsBlock) || (editable && context.cursorPosition < -1 && !layout->preeditAreaText().isEmpty())) {

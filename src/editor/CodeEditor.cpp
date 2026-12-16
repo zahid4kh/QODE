@@ -139,7 +139,7 @@ QVector<bool> CodeEditorText::protectedMask(const QTextBlock &block)
 }
 
 CodeEditor::CodeEditor(QWidget *parent)
-    : QPlainTextEdit(parent)
+    : SmoothTextEdit(parent)
 {
     m_lineArea = new LineNumberArea(this);
     m_minimap = new MiniMap(this);
@@ -154,7 +154,6 @@ CodeEditor::CodeEditor(QWidget *parent)
     setupAssists();
     setupPredictions();
     setupGhost();
-    setupSelection();
 
     setFrameShape(QFrame::NoFrame);
     setStyleSheet(QStringLiteral("QPlainTextEdit { border: none; border-radius: 0; }")); // no focus ring inside the island
@@ -990,9 +989,24 @@ void CodeEditor::updateGuideScope()
     viewport()->update();
 }
 
+// Under the selection (SmoothTextEdit): the caret's visual line, the whole width.
+void CodeEditor::paintUnderSelection(QPainter &painter)
+{
+    const QTextCursor cursor = textCursor();
+    const QTextBlock block = cursor.block();
+    if (!block.isVisible())
+        return;
+    const QTextLayout *layout = block.layout();
+    const QTextLine line = layout->lineForTextPosition(cursor.positionInBlock());
+    if (!line.isValid())
+        return;
+    const qreal top = blockBoundingGeometry(block).translated(contentOffset()).top() + layout->position().y() + line.y();
+    painter.fillRect(QRectF(0, top, viewport()->width(), line.height()), m_currentLine);
+}
+
 void CodeEditor::paintEvent(QPaintEvent *event)
 {
-    paintText(event); // QPlainTextEdit::paintEvent, with the selections painted under the text
+    SmoothTextEdit::paintEvent(event); // the text, with the current line and the selections under it
     if (m_indentGuides)
         paintIndentGuides();
     paintFoldMarkers();

@@ -8,8 +8,7 @@
 #include "refactor/MoveRefactor.h"
 
 #include <QElapsedTimer>
-#include <QHash>
-#include <QPlainTextEdit>
+#include "editor/SmoothTextEdit.h"
 #include <QPointer>
 #include <QVariantMap>
 #include <QVector>
@@ -20,15 +19,11 @@ class HoverPopup;
 class SignaturePopup;
 class MiniMap;
 class QTextBlock;
-class QTextLine;
-class QPainter;
 class QTimer;
-class QodeTest; // tests/: reads the selection's painting state
 
-class CodeEditor : public QPlainTextEdit
+class CodeEditor : public SmoothTextEdit
 {
     Q_OBJECT
-    friend class ::QodeTest;
 public:
     explicit CodeEditor(QWidget *parent = nullptr);
     ~CodeEditor() override;
@@ -703,30 +698,9 @@ private:
     void toggleCursorAt(const QPoint &viewportPos);
     void paintExtraCursors();
 
-    // Text and selection painting (CodeEditorSelection.cpp): the selections are rounded shapes under the text, and the
-    // main one eases into place. A span is the selected part of one visual line, in layout x coordinates.
-    struct SelSpan {
-        qreal x1, x2;
-    };
-    using SelSpans = QHash<qint64, SelSpan>; // by lineKey()
-    static qint64 lineKey(int blockNumber, int line) { return (qint64(blockNumber) << 20) | line; }
-    void setupSelection();
-    void paintText(QPaintEvent *event);
-    void forEachVisibleLine(const std::function<void(const QTextBlock &, const QTextLine &, int lineIndex, const QPointF &blockOffset)> &fn) const;
-    qreal newlineWidth() const;
-    void onSelectionChanged();
-    bool stepSelection(qreal k); // true while some line is still moving
-    void tickSelection();
-    SelSpans cursorSpans() const; // the extra carets' selections, not eased
-    void paintSelectionShape(QPainter &painter, const SelSpans &spans, const QColor &color) const;
-    SelSpans m_selSpans;
-    SelSpans m_fadeSpans; // a cleared selection, fading out
-    qreal m_fadeAlpha = 0;
-    int m_selStart = 0, m_selEnd = 0;
-    int m_prevStart = 0, m_prevEnd = 0; // the selection before the last change; new lines grow from it
-    int m_selRevision = 0;
-    QTimer *m_selTimer = nullptr;
-    QElapsedTimer m_selClock;
+    // SmoothTextEdit hooks: the current line under the selection, the extra carets' selections in its shape.
+    void paintUnderSelection(QPainter &painter) override;
+    QList<QPair<int, int>> extraSelectionRanges() const override;
 
     // Links
     struct LinkMark {

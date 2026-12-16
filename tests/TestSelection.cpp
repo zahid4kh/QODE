@@ -1,6 +1,8 @@
 #include "Suites.h"
 #include "TestSupport.h"
 
+#include "agent/AgentPanel.h"
+#include "ai/AiInput.h"
 #include "editor/CodeEditor.h"
 #include "editor/Document.h"
 #include "editor/EditorManager.h"
@@ -215,4 +217,83 @@ void TestSelection::extraCaretsSelectionsArePainted()
         const QColor px = img.pixelColor(r.left() + 1, r.top() + 1);
         QVERIFY2(distance(px, bg) > 12, qPrintable(QStringLiteral("no selection at %1: %2 on %3").arg(pos).arg(px.name(), bg.name())));
     }
+}
+
+namespace {
+
+AiInput *chatInput(MainWindow *window)
+{
+    AiInput *input = QodeTest::chat(window)->findChild<AiInput *>();
+    if (input) {
+        input->activateWindow();
+        input->setFocus();
+    }
+    return input;
+}
+
+} // namespace
+
+void TestSelection::chatInputSelectionEases()
+{
+    const QString root = makeProject({{QStringLiteral("README.md"), QStringLiteral("hi\n")}}, true);
+    MainWindow *window = openWindow(root);
+    AiInput *input = chatInput(window);
+    QVERIFY(input);
+    input->setPlainText(QStringLiteral("fix the login bug please"));
+    QTextCursor c(input->document());
+    c.setPosition(8);
+    c.setPosition(13, QTextCursor::KeepAnchor); // "login"
+    input->setTextCursor(c);
+    QVERIFY(QodeTest::selectionMoving(input));
+    QVERIFY(waitFor([&] { return !QodeTest::selectionMoving(input); }, 2000));
+    const auto spans = QodeTest::selectionSpans(input);
+    QCOMPARE(spans.size(), 1);
+    const QTextLine line = input->document()->firstBlock().layout()->lineAt(0);
+    const auto s = spans.value(QodeTest::selectionKey(0, 0));
+    QVERIFY(qAbs(s.first - line.cursorToX(8)) < 0.01 && qAbs(s.second - line.cursorToX(13)) < 0.01);
+    // Cleared: it fades.
+    c.clearSelection();
+    input->setTextCursor(c);
+    QVERIFY(QodeTest::selectionFade(input) > 0.9);
+    QVERIFY(waitFor([&] { return QodeTest::selectionFade(input) <= 0; }, 2000));
+    input->clear();
+    closeWindow(window);
+}
+
+void TestSelection::chatInputWrappedLinesEachGetASpan()
+{
+    const QString root = makeProject({{QStringLiteral("README.md"), QStringLiteral("hi\n")}}, true);
+    MainWindow *window = openWindow(root);
+    AiInput *input = chatInput(window);
+    QVERIFY(input);
+    input->setPlainText(QStringLiteral("word ").repeated(80).trimmed()); // wraps over several visual lines
+    settle(100);
+    const int lines = input->document()->firstBlock().layout()->lineCount();
+    QVERIFY2(lines >= 3, qPrintable(QString::number(lines)));
+    input->selectAll();
+    QVERIFY(waitFor([&] { return !QodeTest::selectionMoving(input); }, 2000));
+    // Every visible visual line of the block has its span (the input shows at most 8 lines).
+    QVERIFY(QodeTest::selectionSpans(input).size() >= qMin(lines, 3));
+    input->clear();
+    closeWindow(window);
+}
+
+void TestSelection::chatInputPlaceholderStillShows()
+{
+    const QString root = makeProject({{QStringLiteral("README.md"), QStringLiteral("hi\n")}}, true);
+    MainWindow *window = openWindow(root);
+    AiInput *input = chatInput(window);
+    QVERIFY(input);
+    input->clear();
+    QVERIFY(!input->placeholderText().isEmpty());
+    input->viewport()->repaint();
+    const QImage img = input->viewport()->grab().toImage();
+    const QColor base = img.pixelColor(img.width() - 2, img.height() - 2);
+    int differing = 0;
+    for (int y = 0; y < img.height(); ++y)
+        for (int xx = 0; xx < img.width() / 2; ++xx)
+            if (distance(img.pixelColor(xx, y), base) > 40)
+                ++differing;
+    QVERIFY2(differing > 30, qPrintable(QStringLiteral("no placeholder text drawn (%1 pixels)").arg(differing)));
+    closeWindow(window);
 }

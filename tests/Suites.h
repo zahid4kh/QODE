@@ -168,4 +168,7 @@ private slots:
     void selectedTextKeepsSyntaxColours();
     void cornersAreRounded();
     void extraCaretsSelectionsArePainted();
+    void chatInputSelectionEases();
+    void chatInputWrappedLinesEachGetASpan();
+    void chatInputPlaceholderStillShows();
 };

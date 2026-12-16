@@ -650,6 +650,15 @@ void CodeEditor::columnSelect(const QPoint &viewportPos)
 
 // --- Painting --------------------------------------------------------------------------------------------
 
+QList<QPair<int, int>> CodeEditor::extraSelectionRanges() const
+{
+    QList<QPair<int, int>> out;
+    for (const QTextCursor &c : m_extraCursors)
+        if (c.hasSelection())
+            out.append({c.selectionStart(), c.selectionEnd()});
+    return out;
+}
+
 void CodeEditor::paintExtraCursors()
 {
     if (m_extraCursors.isEmpty())

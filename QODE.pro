@@ -348,7 +348,7 @@ SOURCES += \
     src/editor/CodeEditorAssist.cpp \
     src/editor/CodeEditorPredict.cpp \
     src/editor/CodeEditorGhost.cpp \
-    src/editor/CodeEditorSelection.cpp \
+    src/editor/SmoothTextEdit.cpp \
     src/editor/GhostText.cpp \
     src/editor/CodeEditorFold.cpp \
     src/editor/CodeEditorTyping.cpp \
@@ -688,6 +688,7 @@ HEADERS += \
     src/editor/CsvData.h \
     src/editor/CsvTable.h \
     src/editor/CodeEditor.h \
+    src/editor/SmoothTextEdit.h \
     src/editor/CodeEditorText.h \
     src/editor/EditorConfig.h \
     src/history/ChangesDialog.h \

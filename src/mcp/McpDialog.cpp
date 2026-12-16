@@ -9,9 +9,11 @@
 
 #include <QButtonGroup>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
+#include <QUrl>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -31,6 +33,8 @@
 #include <QRegularExpression>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStyledItemDelegate>
+#include <QTableWidget>
 #include <QTextCursor>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -74,6 +78,22 @@ QString dot(const QColor &c)
 {
     return QStringLiteral("<span style='color:%1'>●</span>").arg(c.name());
 }
+
+// The headers table shows a value as dots unless it only names variables ("Bearer ${GITHUB_TOKEN}"): the value is the
+// token itself. Editing a cell shows it.
+class MaskedDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QString displayText(const QVariant &value, const QLocale &locale) const override
+    {
+        static const QRegularExpression onlyVars(QStringLiteral("^\\s*(\\w+\\s+)?(\\$\\{[^}]+\\}\\s*)+$"));
+        const QString v = value.toString();
+        if (v.isEmpty() || onlyVars.match(v).hasMatch())
+            return QStyledItemDelegate::displayText(value, locale);
+        return QString(qMin(int(v.size()), 16), QChar(0x2022));
+    }
+};
 
 QLabel *hint(const QString &text, QWidget *parent)
 {
@@ -130,8 +150,8 @@ void McpDialog::buildUi()
     titles->setSpacing(2);
     m_title = new QLabel(tr("MCP Servers"), this);
     m_title->setObjectName(QStringLiteral("mcpTitle"));
-    m_subtitle = hint(tr("Programs that give QODE more tools: Blender, databases, browsers, issue trackers… They run on this computer "
-                         "and the QODE chat calls their tools when a request needs them."),
+    m_subtitle = hint(tr("Servers that give QODE more tools: Blender, databases, browsers, issue trackers… They run on this computer "
+                         "or are reached by URL, and the QODE chat calls their tools when a request needs them."),
                       this);
     titles->addWidget(m_title);
     titles->addWidget(m_subtitle);
@@ -186,8 +206,9 @@ void McpDialog::buildUi()
     emptyTitle->setObjectName(QStringLiteral("mcpEmptyTitle"));
     el->addWidget(emptyTitle);
     el->addWidget(hint(tr("A server is a command that QODE starts, for example <b>uvx blender-mcp</b> or "
-                          "<b>npx -y @modelcontextprotocol/server-github</b>. Its README shows the command, often as a JSON "
-                          "snippet you can paste here."),
+                          "<b>npx -y @modelcontextprotocol/server-github</b>, or the URL of a server that runs elsewhere, "
+                          "for example <b>https://mcp.example.com/mcp</b>. Its README shows how, often as a JSON snippet you "
+                          "can paste here."),
                        m_emptyPage));
     auto *eb = new QHBoxLayout;
     eb->setSpacing(8);
@@ -210,7 +231,7 @@ void McpDialog::buildUi()
     auto *fl = new QVBoxLayout(m_formPage);
     fl->setContentsMargins(16, 0, 0, 0);
     fl->setSpacing(10);
-    auto *form = new QFormLayout;
+    auto *form = m_form = new QFormLayout;
     form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
     form->setHorizontalSpacing(12);
     form->setVerticalSpacing(8);
@@ -231,6 +252,34 @@ void McpDialog::buildUi()
     scopeRow->addStretch(1);
     form->addRow(tr("Use in"), scopeRow);
 
+    m_type = new QComboBox(m_formPage);
+    m_type->addItem(tr("Command: a program QODE starts on this computer"));
+    m_type->addItem(tr("URL: a server reached over HTTP"));
+    m_type->setToolTip(tr("Local servers talk over standard input and output; remote ones over Streamable HTTP "
+                          "(or the older HTTP + SSE, found by itself)"));
+    form->addRow(tr("Type"), m_type);
+    connect(m_type, &QComboBox::currentIndexChanged, this, &McpDialog::showTypeRows);
+
+    m_remoteRows << form->rowCount();
+    m_url = new QLineEdit(m_formPage);
+    m_url->setPlaceholderText(tr("https://mcp.example.com/mcp"));
+    m_url->setToolTip(tr("The server's MCP endpoint, often ending in /mcp (or /sse for older servers). ${VAR} is expanded."));
+    form->addRow(tr("URL"), m_url);
+
+    m_remoteRows << form->rowCount();
+    m_headers = new QTableWidget(0, 2, m_formPage);
+    m_headers->setHorizontalHeaderLabels({tr("Header"), tr("Value")});
+    m_headers->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
+    m_headers->horizontalHeader()->setStretchLastSection(true);
+    m_headers->setColumnWidth(0, SettingsManager::instance().scaled(150));
+    m_headers->verticalHeader()->hide();
+    m_headers->setItemDelegateForColumn(1, new MaskedDelegate(m_headers));
+    m_headers->setFixedHeight(SettingsManager::instance().scaled(124)); // the column titles and three rows
+    m_headers->setToolTip(tr("Sent with every request, for example Authorization: Bearer ${GITHUB_TOKEN}. "
+                             "${VAR} is read from QODE's environment. Stored only on this computer (mode 0600); "
+                             "never shown to the model or written to the log."));
+    form->addRow(tr("Headers"), m_headers);
+
     auto *cmdRow = new QHBoxLayout;
     cmdRow->setSpacing(6);
     m_command = new QLineEdit(m_formPage);
@@ -243,6 +292,7 @@ void McpDialog::buildUi()
     });
     cmdRow->addWidget(m_command, 1);
     cmdRow->addWidget(browse);
+    m_stdioRows << form->rowCount();
     form->addRow(tr("Command"), cmdRow);
     // A whole command line typed or pasted into Command is split into the program and its arguments.
     connect(m_command, &QLineEdit::editingFinished, this, [this] {
@@ -255,6 +305,7 @@ void McpDialog::buildUi()
 
     m_args = new QLineEdit(m_formPage);
     m_args->setPlaceholderText(tr("blender-mcp   (quote arguments with spaces: \"my folder\")"));
+    m_stdioRows << form->rowCount();
     form->addRow(tr("Arguments"), m_args);
 
     m_env = new QPlainTextEdit(m_formPage);
@@ -262,6 +313,7 @@ void McpDialog::buildUi()
                                  "Stored only on this computer (mode 0600), never shown to the model."));
     m_env->setFixedHeight(SettingsManager::instance().scaled(64));
     m_env->setTabChangesFocus(true);
+    m_stdioRows << form->rowCount();
     form->addRow(tr("Environment"), m_env);
 
     auto *cwdRow = new QHBoxLayout;
@@ -276,6 +328,7 @@ void McpDialog::buildUi()
     });
     cwdRow->addWidget(m_cwd, 1);
     cwdRow->addWidget(cwdBrowse);
+    m_stdioRows << form->rowCount();
     form->addRow(tr("Run in"), cwdRow);
 
     m_enabled = new QCheckBox(tr("Enabled"), m_formPage);
@@ -367,8 +420,15 @@ void McpDialog::buildUi()
         updateStatus();
         updateButtons();
     };
-    for (QLineEdit *e : {m_name, m_command, m_args, m_cwd})
+    for (QLineEdit *e : {m_name, m_command, m_args, m_cwd, m_url})
         connect(e, &QLineEdit::textChanged, this, edited);
+    connect(m_type, &QComboBox::currentIndexChanged, this, edited);
+    connect(m_headers, &QTableWidget::itemChanged, this, [this, edited] {
+        if (m_loading)
+            return;
+        ensureBlankHeaderRow();
+        edited();
+    });
     connect(m_env, &QPlainTextEdit::textChanged, this, edited);
     for (QAbstractButton *b : std::initializer_list<QAbstractButton *>{m_project, m_global, m_enabled, m_trusted})
         connect(b, &QAbstractButton::toggled, this, edited);
@@ -468,7 +528,7 @@ void McpDialog::showCurrent()
         l->setSpacing(6);
         int shown = 0;
         for (const Found &f : claudeCodeServers(m_manager->projectRoot())) {
-            if (f.type != QLatin1String("stdio") || shown >= 8)
+            if (!supportedType(f.type) || shown >= 8)
                 continue;
             if (!shown++) {
                 auto *h = new QLabel(tr("Found in Claude Code"), m_found);
@@ -502,15 +562,74 @@ void McpDialog::showCurrent()
     m_name->setText(s.name);
     m_project->setEnabled(m_manager->hasProject());
     (s.global || !m_manager->hasProject() ? m_global : m_project)->setChecked(true);
+    m_type->setCurrentIndex(s.remote() ? 1 : 0);
     m_command->setText(s.command);
     m_args->setText(joinArgs(s.args));
     m_env->setPlainText(envText(s.env));
     m_cwd->setText(s.cwd);
+    m_url->setText(s.url);
+    setHeaders(s.headers);
     m_enabled->setChecked(s.enabled);
     m_trusted->setChecked(s.trusted);
+    showTypeRows();
     m_loading = false;
     updateStatus();
     updateButtons();
+}
+
+void McpDialog::showTypeRows()
+{
+    const bool remote = m_type->currentIndex() == 1;
+    for (int row : std::as_const(m_stdioRows))
+        m_form->setRowVisible(row, !remote);
+    for (int row : std::as_const(m_remoteRows))
+        m_form->setRowVisible(row, remote);
+}
+
+void McpDialog::setHeaders(const QMap<QString, QString> &headers)
+{
+    const bool loading = std::exchange(m_loading, true);
+    m_headers->setRowCount(0);
+    for (auto it = headers.cbegin(); it != headers.cend(); ++it) {
+        const int row = m_headers->rowCount();
+        m_headers->insertRow(row);
+        m_headers->setItem(row, 0, new QTableWidgetItem(it.key()));
+        m_headers->setItem(row, 1, new QTableWidgetItem(it.value()));
+    }
+    ensureBlankHeaderRow();
+    m_loading = loading;
+}
+
+QMap<QString, QString> McpDialog::headers() const
+{
+    QMap<QString, QString> out;
+    for (int r = 0; r < m_headers->rowCount(); ++r) {
+        const QTableWidgetItem *k = m_headers->item(r, 0), *v = m_headers->item(r, 1);
+        QString name = k ? k->text().trimmed() : QString();
+        if (name.endsWith(QLatin1Char(':')))
+            name.chop(1);
+        if (!name.isEmpty())
+            out.insert(name, v ? v->text().trimmed() : QString());
+    }
+    return out;
+}
+
+void McpDialog::ensureBlankHeaderRow()
+{
+    // Always one empty row at the end to type a new header into; empty rows above it go.
+    const bool loading = std::exchange(m_loading, true);
+    auto blank = [this](int r) {
+        for (int c = 0; c < 2; ++c)
+            if (m_headers->item(r, c) && !m_headers->item(r, c)->text().trimmed().isEmpty())
+                return false;
+        return true;
+    };
+    for (int r = m_headers->rowCount() - 2; r >= 0; --r)
+        if (blank(r) && !(m_headers->currentRow() == r && m_headers->isPersistentEditorOpen(m_headers->currentIndex())))
+            m_headers->removeRow(r);
+    if (m_headers->rowCount() == 0 || !blank(m_headers->rowCount() - 1))
+        m_headers->insertRow(m_headers->rowCount());
+    m_loading = loading;
 }
 
 void McpDialog::readForm()
@@ -520,6 +639,12 @@ void McpDialog::readForm()
     ServerConfig &s = m_list[m_row];
     s.name = m_name->text().trimmed();
     s.global = m_global->isChecked();
+    if (m_type->currentIndex() == 0)
+        s.type = QStringLiteral("stdio");
+    else if (!s.remote())
+        s.type = QStringLiteral("http"); // "sse" from an import stays
+    s.url = m_url->text().trimmed();
+    s.headers = headers();
     s.command = m_command->text().trimmed();
     s.args = QProcess::splitCommand(m_args->text());
     s.env = parseEnv(m_env->toPlainText());
@@ -554,7 +679,7 @@ void McpDialog::updateStatus()
             break;
         case Client::State::Starting:
             head = dot(t.warning) + QLatin1Char(' ') + tr("Connecting…");
-            detail = tr("The first start can take a while when uvx or npx downloads the server.");
+            detail = s.remote() ? tr("Connecting to %1…").arg(s.url) : tr("The first start can take a while when uvx or npx downloads the server.");
             break;
         case Client::State::Failed:
             head = dot(t.danger) + QLatin1Char(' ') + tr("Failed");
@@ -569,7 +694,9 @@ void McpDialog::updateStatus()
     m_statusDetail->setText(detail);
     m_statusDetail->setVisible(!detail.isEmpty());
     m_logBtn->setEnabled(c && !c->log().trimmed().isEmpty());
-    m_testBtn->setEnabled(!s.command.isEmpty() && !(testing && c->state() == Client::State::Starting));
+    m_logBtn->setToolTip(s.remote() ? tr("The requests sent to the server and their answers' status (header values are never logged)")
+                                    : tr("What the server wrote to its error output"));
+    m_testBtn->setEnabled(!(s.remote() ? s.url : s.command).isEmpty() && !(testing && c->state() == Client::State::Starting));
 
     m_tools->clear();
     if (c && c->state() == Client::State::Connected) {
@@ -595,7 +722,9 @@ void McpDialog::updateButtons()
                                        : tr("“%1”: a name may only have letters, digits, - and _.").arg(s.name);
         else if (names.contains(s.name))
             problem = tr("Two servers are called “%1”.").arg(s.name);
-        else if (s.command.isEmpty())
+        else if (s.remote() && s.url.isEmpty())
+            problem = tr("“%1” has no URL.").arg(s.name);
+        else if (!s.remote() && s.command.isEmpty())
             problem = tr("“%1” has no command.").arg(s.name);
         names << s.name;
         if (!problem.isEmpty())
@@ -638,7 +767,10 @@ QString McpDialog::uniqueName(const QString &base) const
 void McpDialog::addServer(const ServerConfig &config, bool select)
 {
     ServerConfig c = config;
-    c.name = uniqueName(c.name.isEmpty() ? QFileInfo(c.command).baseName() : c.name);
+    QString base = c.name;
+    if (base.isEmpty())
+        base = c.remote() ? QUrl(c.url).host().section(QLatin1Char('.'), -2, -2) : QFileInfo(c.command).baseName();
+    c.name = uniqueName(base);
     if (!m_manager->hasProject())
         c.global = true;
     m_list << c;
@@ -714,7 +846,9 @@ void McpDialog::pasteJson()
     bool ok = false;
     const QString text = QInputDialog::getMultiLineText(this, tr("Paste JSON"),
                                                         tr("The configuration from the server's README, for example:\n"
-                                                           "{ \"mcpServers\": { \"blender\": { \"command\": \"uvx\", \"args\": [\"blender-mcp\"] } } }"),
+                                                           "{ \"mcpServers\": { \"blender\": { \"command\": \"uvx\", \"args\": [\"blender-mcp\"] } } }\n"
+                                                           "{ \"github\": { \"type\": \"http\", \"url\": \"https://…/mcp\", "
+                                                           "\"headers\": { \"Authorization\": \"Bearer ${TOKEN}\" } } }"),
                                                         QString(), &ok);
     if (!ok || text.trimmed().isEmpty())
         return;
@@ -742,7 +876,7 @@ void McpDialog::fillImportMenu()
         menu->addAction(tr("No servers in Claude Code's settings"))->setEnabled(false);
     for (const Found &f : found) {
         QAction *a = menu->addAction(QStringLiteral("%1  —  %2").arg(f.config.name, f.where));
-        if (f.type != QLatin1String("stdio")) {
+        if (!supportedType(f.type)) {
             a->setEnabled(false);
             a->setText(a->text() + tr("  (%1: not supported)").arg(f.type));
             continue;

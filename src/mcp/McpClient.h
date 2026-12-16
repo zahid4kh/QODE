@@ -14,8 +14,11 @@ class QTimer;
 
 namespace mcp {
 
-// One MCP server over stdio: newline-delimited JSON-RPC 2.0 on the program's stdin / stdout (stderr is its log).
-// start() runs `initialize`, `notifications/initialized` and `tools/list`; the server is Connected once the tools are
+class HttpTransport;
+
+// One MCP server: over stdio (newline-delimited JSON-RPC 2.0 on the program's stdin / stdout; stderr is its log) or over
+// HTTP (HttpTransport: Streamable HTTP, or the older HTTP + SSE; its log is the requests' status lines). start() runs
+// `initialize`, `notifications/initialized` and `tools/list`; the server is Connected once the tools are
 // known. A `notifications/tools/list_changed` lists them again.
 class Client : public QObject
 {
@@ -36,7 +39,7 @@ public:
     QJsonArray tools() const { return m_tools; }        // MCP Tool objects: {name, description, inputSchema, annotations}
     QString instructions() const { return m_instructions; }
     QString serverTitle() const { return m_serverTitle; } // "Blender MCP 1.2" from serverInfo
-    QString log() const { return QString::fromUtf8(m_stderr); }
+    QString log() const { return QString::fromUtf8(m_stderr); } // stderr, or the HTTP requests (never their headers)
 
     // Calls a tool and waits for the answer: the agent's tools run one after another on the UI thread (events keep
     // being processed, as for run_command). `cancelled` is polled; a cancelled call is announced to the server.
@@ -53,14 +56,19 @@ private:
     void send(const QJsonObject &message);
     void readOut();
     void handle(const QJsonObject &message);
+    void initialize();
     void listTools(const QString &cursor = QString());
     void fail(const QString &error);
     void setState(State state);
     void failPending(const QString &error);
+    bool startHttp();
+    void endHttp();
+    void appendLog(const QByteArray &text);
 
     ServerConfig m_config;
     QString m_root;
     QProcess *m_proc = nullptr;
+    HttpTransport *m_http = nullptr;
     QTimer *m_startTimer;
     QByteArray m_buffer, m_stderr;
     QList<QByteArray> m_queued; // written before the process was running

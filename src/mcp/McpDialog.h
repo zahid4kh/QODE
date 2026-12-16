@@ -6,6 +6,8 @@
 #include <QPointer>
 
 class QCheckBox;
+class QComboBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -13,6 +15,7 @@ class QPlainTextEdit;
 class QPushButton;
 class QRadioButton;
 class QStackedWidget;
+class QTableWidget;
 class QToolButton;
 class QTreeWidget;
 
@@ -22,8 +25,9 @@ class Client;
 class Manager;
 
 // MCP Servers (View menu, the chat header's MCP button, the /mcp card): the servers the QODE chat can use. A list on the
-// left; on the right the selected server's settings, its live status and its tools. Add one by hand, import one from
-// Claude Code, or paste the JSON snippet a server's README shows. "Test" starts the server as typed without saving.
+// left; on the right the selected server's settings (a command QODE starts, or a URL with request headers), its live
+// status and its tools. Add one by hand, import one from Claude Code, or paste the JSON snippet a server's README shows.
+// "Test" connects to the server as typed without saving.
 class McpDialog : public QDialog
 {
     Q_OBJECT
@@ -55,6 +59,10 @@ private:
     QString uniqueName(const QString &base) const;
     bool dirty() const;
     const Client *liveClient(const ServerConfig &config) const; // the running server the form describes, if any
+    void showTypeRows();
+    void setHeaders(const QMap<QString, QString> &headers);
+    QMap<QString, QString> headers() const;
+    void ensureBlankHeaderRow();
 
     Manager *m_manager;
     QVector<ServerConfig> m_list;
@@ -71,7 +79,11 @@ private:
     QStackedWidget *m_pages;
     QWidget *m_emptyPage, *m_formPage;
     QWidget *m_found;          // empty page: Claude Code's servers, one click each
-    QLineEdit *m_name, *m_command, *m_args, *m_cwd;
+    QFormLayout *m_form;
+    QVector<int> m_stdioRows, m_remoteRows; // form rows shown for each type
+    QComboBox *m_type;
+    QLineEdit *m_name, *m_command, *m_args, *m_cwd, *m_url;
+    QTableWidget *m_headers;
     QPlainTextEdit *m_env;
     QRadioButton *m_project, *m_global;
     QCheckBox *m_enabled, *m_trusted;

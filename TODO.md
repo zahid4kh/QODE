@@ -285,7 +285,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 11. MCP over HTTP as well as stdio
+### 11. MCP over HTTP as well as stdio — ✅ DONE (Streamable HTTP with the older HTTP + SSE as a fallback or `type: sse`; static headers with ${VAR}; Type / URL / masked headers in the dialog; imports from Claude Code and snippets. Phase 2, OAuth sign-in, is item 11b below)
 **Audit:** Improve, Medium. **Verdict:** Valid. Bigger than Medium if OAuth is included.
 
 **Now:** `mcp::Client` is stdio only (QProcess, newline-delimited JSON-RPC). `McpConfig` imports only `stdio` entries, `parseSnippet` handles README shapes, and the config is owner-only.
@@ -713,6 +713,11 @@ All of these are also in `plans/new-android-ideas-not-done-yet.md`. Remove them 
 1. Add `packaging/changelog` to `resources/qode.qrc` (or generate a small `whats-new.md` from it at build time). Copying the file is simplest and keeps one source.
 2. Help > What's New in QODE: parse the Debian changelog entries (`qode (X) …`, `  * …` lines) and show the running version's entry (plus earlier ones below) in a `MarkdownView` dialog. No network.
 3. After an upgrade (the stored last-seen version < `QODE_VERSION`), show a small "QODE was updated to X · What's new" notice once, on all platforms (the Windows installer has no postinst).
+
+---
+
+### 11b. OAuth sign-in for MCP servers over HTTP
+**From #11 step 4, phase 2.** Hosted servers that only sign in with OAuth (a 401 whose `WWW-Authenticate` names `resource_metadata`) cannot be used yet: QODE says so and points to token headers. Do: protected-resource metadata → authorization-server metadata, dynamic client registration, PKCE with a browser round trip to a localhost redirect listener, tokens (and refresh) stored owner-only under QODE's config, a Sign In button on the server's form. **Files:** `mcp/McpHttp.*`, new `mcp/McpOAuth.*`, `mcp/McpDialog.*`, `dev-docs/agent.md`.
 
 ---
 

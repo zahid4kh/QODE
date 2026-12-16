@@ -175,7 +175,7 @@ QJsonArray Manager::status() const
 {
     QJsonArray out;
     for (const ServerConfig &s : m_configs) {
-        QJsonObject o{{"name", s.name}, {"transport", "stdio"}, {"scope", s.global ? tr("all projects") : tr("this project")}};
+        QJsonObject o{{"name", s.name}, {"transport", s.type}, {"scope", s.global ? tr("all projects") : tr("this project")}};
         const Client *c = m_clients.value(s.name);
         QString status = QStringLiteral("disabled");
         if (c) {

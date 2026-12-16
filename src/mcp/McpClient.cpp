@@ -1,5 +1,6 @@
 #include "McpClient.h"
 
+#include "mcp/McpHttp.h"
 #include "platform/Platform.h"
 #include "platform/ProcessTree.h"
 
@@ -9,7 +10,10 @@
 #include <QJsonDocument>
 #include <QPointer>
 #include <QProcess>
+#include <QRegularExpression>
+#include <QTime>
 #include <QTimer>
+#include <QUrl>
 
 namespace mcp {
 
@@ -60,6 +64,72 @@ Client::~Client()
     if (m_proc)
         endProcess(m_proc, this);
     m_proc = nullptr;
+    endHttp();
+}
+
+void Client::appendLog(const QByteArray &text)
+{
+    m_stderr += text;
+    if (m_stderr.size() > 32000)
+        m_stderr = m_stderr.right(16000);
+}
+
+void Client::endHttp()
+{
+    if (!m_http)
+        return;
+    HttpTransport *h = std::exchange(m_http, nullptr);
+    h->disconnect(this);
+    h->close();      // ends the session
+    h->deleteLater(); // may be in one of its own signals
+}
+
+bool Client::startHttp()
+{
+    if (!supportedType(m_config.type)) {
+        fail(tr("QODE cannot use “%1” servers.").arg(m_config.type));
+        return false;
+    }
+    const QProcessEnvironment env = environment(m_config);
+    const QUrl url(expand(m_config.url.trimmed(), env));
+    if (m_config.url.trimmed().isEmpty() || !url.isValid() || (url.scheme() != QLatin1String("http") && url.scheme() != QLatin1String("https"))
+        || url.host().isEmpty()) {
+        fail(m_config.url.trimmed().isEmpty() ? tr("No URL is set.") : tr("“%1” is not an http:// or https:// URL.").arg(m_config.url));
+        return false;
+    }
+    QList<QPair<QByteArray, QByteArray>> headers;
+    static const QRegularExpression ref(QStringLiteral("\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}")); // ${VAR} without a default
+    for (auto it = m_config.headers.cbegin(); it != m_config.headers.cend(); ++it) {
+        const QString name = it.key().trimmed();
+        if (name.isEmpty())
+            continue;
+        // "Bearer ${TOKEN}" with TOKEN unset would send "Bearer": left out, and the log says why.
+        const QRegularExpressionMatch unset = ref.match(it.value());
+        if (unset.hasMatch() && env.value(unset.captured(1)).isEmpty()) {
+            appendLog(QStringLiteral("header %1 left out: %2 is not set\n").arg(name, unset.captured(1)).toUtf8());
+            continue;
+        }
+        headers.append({name.toLatin1(), expand(it.value(), env).trimmed().toUtf8()});
+    }
+    const auto mode = m_config.type == QLatin1String("sse") ? HttpTransport::Mode::Legacy : HttpTransport::Mode::Auto;
+    m_http = new HttpTransport(url, headers, mode, this);
+    connect(m_http, &HttpTransport::message, this, &Client::handle);
+    connect(m_http, &HttpTransport::failed, this, [this](const QString &e) { fail(e); });
+    connect(m_http, &HttpTransport::logLine, this, [this](const QString &line) {
+        appendLog(QTime::currentTime().toString(QStringLiteral("HH:mm:ss ")).toUtf8() + line.toUtf8() + '\n');
+    });
+    connect(m_http, &HttpTransport::sessionExpired, this, [this] {
+        if (m_state != State::Connected)
+            return;
+        // The server forgot the session (it restarted, or it ends idle ones): a new one, and the call that found out
+        // says so.
+        failPending(tr("the MCP server ended its session; QODE is connecting again, so try the call once more"));
+        QTimer::singleShot(0, this, &Client::start);
+    });
+    appendLog(QStringLiteral("%1 %2\n").arg(m_config.type == QLatin1String("sse") ? QStringLiteral("HTTP + SSE") : QStringLiteral("HTTP"),
+                                             url.toString(QUrl::RemoveUserInfo | QUrl::RemoveQuery))
+                  .toUtf8());
+    return true;
 }
 
 void Client::setState(State state)
@@ -79,6 +149,14 @@ void Client::start()
     m_buffer.clear();
     m_stderr.clear();
     m_queued.clear();
+    if (m_config.remote()) {
+        if (!startHttp())
+            return;
+        setState(State::Starting);
+        m_startTimer->start(kStartTimeoutMs);
+        initialize();
+        return;
+    }
     if (m_config.command.trimmed().isEmpty()) {
         fail(tr("No command is set."));
         return;
@@ -102,11 +180,7 @@ void Client::start()
     Platform::setCommand(p, expand(m_config.command, env), args); // Windows: npx -> npx.cmd, through cmd
     ProcessTree::track(p); // own process group: stop() ends what it started too, and so does QODE ending
     connect(p, &QProcess::readyReadStandardOutput, this, &Client::readOut);
-    connect(p, &QProcess::readyReadStandardError, this, [this, p] {
-        m_stderr += p->readAllStandardError();
-        if (m_stderr.size() > 32000)
-            m_stderr = m_stderr.right(16000);
-    });
+    connect(p, &QProcess::readyReadStandardError, this, [this, p] { appendLog(p->readAllStandardError()); });
     connect(p, &QProcess::started, this, [this, p] {
         for (const QByteArray &line : std::as_const(m_queued))
             p->write(line);
@@ -135,6 +209,12 @@ void Client::start()
 
     setState(State::Starting);
     m_startTimer->start(kStartTimeoutMs);
+    initialize();
+    p->start();
+}
+
+void Client::initialize()
+{
     const int gen = m_generation;
     request(QStringLiteral("initialize"),
             QJsonObject{{"protocolVersion", QLatin1String(kProtocol)},
@@ -152,10 +232,13 @@ void Client::start()
                 if (!info.value("version").toString().isEmpty())
                     m_serverTitle += QLatin1Char(' ') + info.value("version").toString();
                 m_instructions = result.value("instructions").toString();
+                if (m_http)
+                    m_http->setProtocolVersion(result.value("protocolVersion").toString(QLatin1String(kProtocol)));
                 notify(QStringLiteral("notifications/initialized"));
+                if (m_http)
+                    m_http->openNotifications();
                 listTools();
             });
-    p->start();
 }
 
 void Client::stop()
@@ -168,6 +251,7 @@ void Client::stop()
         m_proc = nullptr;
         endProcess(p, this);
     }
+    endHttp();
     if (m_state != State::Stopped && m_state != State::Failed) {
         m_state = State::Stopped;
         emit changed();
@@ -186,6 +270,7 @@ void Client::fail(const QString &error)
         m_proc = nullptr;
         endProcess(p, this);
     }
+    endHttp();
     emit changed();
 }
 
@@ -246,6 +331,10 @@ void Client::notify(const QString &method, const QJsonObject &params)
 
 void Client::send(const QJsonObject &message)
 {
+    if (m_http) {
+        m_http->send(message);
+        return;
+    }
     const QByteArray line = QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n';
     if (m_proc && m_proc->state() == QProcess::Running)
         m_proc->write(line);
@@ -340,6 +429,8 @@ QJsonObject Client::callTool(const QString &tool, const QJsonObject &args, int t
     }
     if (!done) {
         m_pending.remove(id);
+        if (m_http)
+            m_http->cancel(id);
         notify(QStringLiteral("notifications/cancelled"),
                QJsonObject{{"requestId", id}, {"reason", timedOut ? QStringLiteral("timed out") : QStringLiteral("cancelled by the user")}});
         *error = timedOut ? QStringLiteral("no answer from the MCP server within %1 s").arg(timeoutMs / 1000) : QStringLiteral("cancelled by the user");

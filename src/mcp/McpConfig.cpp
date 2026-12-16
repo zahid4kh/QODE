@@ -70,22 +70,66 @@ QString typeOf(const QJsonObject &o)
 {
     const QString t = o.value(QStringLiteral("type")).toString();
     if (!t.isEmpty())
-        return t;
-    return o.contains(QStringLiteral("url")) ? QStringLiteral("http") : QStringLiteral("stdio");
+        return normalType(t);
+    return o.contains(QStringLiteral("url")) || o.contains(QStringLiteral("serverUrl")) ? QStringLiteral("http") : QStringLiteral("stdio");
+}
+
+QMap<QString, QString> stringMap(const QJsonValue &v)
+{
+    QMap<QString, QString> out;
+    const QJsonObject o = v.toObject();
+    for (auto it = o.begin(); it != o.end(); ++it)
+        out.insert(it.key(), it.value().toString());
+    return out;
+}
+
+QJsonObject jsonMap(const QMap<QString, QString> &map)
+{
+    QJsonObject o;
+    for (auto it = map.cbegin(); it != map.cend(); ++it)
+        o.insert(it.key(), it.value());
+    return o;
+}
+
+bool isServer(const QJsonObject &o)
+{
+    return o.contains(QStringLiteral("command")) || o.contains(QStringLiteral("url")) || o.contains(QStringLiteral("serverUrl"));
 }
 } // namespace
 
+QString normalType(const QString &type)
+{
+    const QString t = type.trimmed().toLower();
+    if (t == QLatin1String("http") || t == QLatin1String("streamable-http") || t == QLatin1String("streamablehttp")
+        || t == QLatin1String("streamable_http"))
+        return QStringLiteral("http");
+    return t.isEmpty() ? QStringLiteral("stdio") : t;
+}
+
+bool supportedType(const QString &type)
+{
+    return type == QLatin1String("stdio") || type == QLatin1String("http") || type == QLatin1String("sse");
+}
+
 QJsonObject ServerConfig::toJson() const
 {
-    QJsonObject o{{QStringLiteral("command"), command}};
+    QJsonObject o;
+    if (remote()) {
+        o.insert(QStringLiteral("type"), type);
+        o.insert(QStringLiteral("url"), url);
+        if (!headers.isEmpty())
+            o.insert(QStringLiteral("headers"), jsonMap(headers));
+        if (!enabled)
+            o.insert(QStringLiteral("disabled"), true);
+        if (trusted)
+            o.insert(QStringLiteral("trusted"), true);
+        return o;
+    }
+    o.insert(QStringLiteral("command"), command);
     if (!args.isEmpty())
         o.insert(QStringLiteral("args"), QJsonArray::fromStringList(args));
-    if (!env.isEmpty()) {
-        QJsonObject e;
-        for (auto it = env.cbegin(); it != env.cend(); ++it)
-            e.insert(it.key(), it.value());
-        o.insert(QStringLiteral("env"), e);
-    }
+    if (!env.isEmpty())
+        o.insert(QStringLiteral("env"), jsonMap(env));
     if (!cwd.isEmpty())
         o.insert(QStringLiteral("cwd"), cwd);
     if (!enabled)
@@ -99,13 +143,14 @@ ServerConfig ServerConfig::fromJson(const QString &name, const QJsonObject &o)
 {
     ServerConfig s;
     s.name = name;
+    s.type = typeOf(o);
     s.command = o.value(QStringLiteral("command")).toString();
     for (const QJsonValue &v : o.value(QStringLiteral("args")).toArray())
         s.args << v.toString();
-    const QJsonObject env = o.value(QStringLiteral("env")).toObject();
-    for (auto it = env.begin(); it != env.end(); ++it)
-        s.env.insert(it.key(), it.value().toString());
+    s.env = stringMap(o.value(QStringLiteral("env")));
     s.cwd = o.value(QStringLiteral("cwd")).toString();
+    s.url = o.value(QStringLiteral("url")).toString(o.value(QStringLiteral("serverUrl")).toString()); // serverUrl: Windsurf's name
+    s.headers = stringMap(o.value(QStringLiteral("headers")));
     s.enabled = !o.value(QStringLiteral("disabled")).toBool();
     s.trusted = o.value(QStringLiteral("trusted")).toBool();
     return s;
@@ -113,12 +158,16 @@ ServerConfig ServerConfig::fromJson(const QString &name, const QJsonObject &o)
 
 bool ServerConfig::sameLaunch(const ServerConfig &o) const
 {
+    if (type != o.type)
+        return false;
+    if (remote())
+        return url == o.url && headers == o.headers;
     return command == o.command && args == o.args && env == o.env && cwd == o.cwd;
 }
 
 QString ServerConfig::commandLine() const
 {
-    return joinArgs(QStringList{command} + args);
+    return remote() ? url : joinArgs(QStringList{command} + args);
 }
 
 QString joinArgs(const QStringList &args)
@@ -225,19 +274,22 @@ QVector<ServerConfig> parseSnippet(const QString &text, QString *error)
             break;
         }
     QVector<ServerConfig> out;
-    if (root.contains(QStringLiteral("command"))) {
-        out << ServerConfig::fromJson(QString(), root);
+    auto take = [&out, error](const QString &name, const QJsonObject &o) {
+        ServerConfig s = ServerConfig::fromJson(name, o);
+        if (supportedType(s.type))
+            out << s;
+        else
+            *error = QObject::tr("“%1” is a “%2” server, which QODE cannot use.").arg(name, s.type);
+    };
+    if (isServer(root)) {
+        take(QString(), root);
     } else {
-        for (auto it = root.begin(); it != root.end(); ++it) {
-            const QJsonObject o = it.value().toObject();
-            if (o.contains(QStringLiteral("command")))
-                out << ServerConfig::fromJson(it.key(), o);
-            else if (o.contains(QStringLiteral("url")))
-                *error = QObject::tr("“%1” is an HTTP server; QODE runs local (stdio) servers only.").arg(it.key());
-        }
+        for (auto it = root.begin(); it != root.end(); ++it)
+            if (isServer(it.value().toObject()))
+                take(it.key(), it.value().toObject());
     }
     if (out.isEmpty() && error->isEmpty())
-        *error = QObject::tr("No server with a \"command\" was found in the text.");
+        *error = QObject::tr("No server with a \"command\" or a \"url\" was found in the text.");
     return out;
 }
 

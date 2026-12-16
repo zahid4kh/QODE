@@ -347,6 +347,8 @@ SOURCES += \
     src/editor/SignaturePopup.cpp \
     src/editor/CodeEditorAssist.cpp \
     src/editor/CodeEditorPredict.cpp \
+    src/editor/CodeEditorGhost.cpp \
+    src/editor/GhostText.cpp \
     src/editor/CodeEditorFold.cpp \
     src/editor/CodeEditorTyping.cpp \
     src/editor/CodeEditorCompletion.cpp \
@@ -705,6 +707,7 @@ HEADERS += \
     src/editor/SignaturePopup.h \
     src/editor/Snippets.h \
     src/editor/EditPredict.h \
+    src/editor/GhostText.h \
     src/editor/Emmet.h \
     src/editor/HoverPopup.h \
     src/editor/MiniMap.h \

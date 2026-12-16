@@ -153,6 +153,9 @@ public:
     void setStickyScroll(bool on);
     bool editPredictions() const; // Tab applies the edit the last one implies elsewhere
     void setEditPredictions(bool on);
+    // Suggested next lines (ghost text) from a small fast model after a typing pause; off by default (sends code).
+    bool ghostText() const;
+    void setGhostText(bool on);
     bool indentGuides() const;
     void setIndentGuides(bool on);
 

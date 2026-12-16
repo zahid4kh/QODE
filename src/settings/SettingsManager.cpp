@@ -607,6 +607,17 @@ void SettingsManager::setEditPredictions(bool on)
     emit editorSettingsChanged();
 }
 
+bool SettingsManager::ghostText() const
+{
+    return m_settings.value(QStringLiteral("editor/ghostText"), false).toBool();
+}
+
+void SettingsManager::setGhostText(bool on)
+{
+    m_settings.setValue(QStringLiteral("editor/ghostText"), on);
+    emit editorSettingsChanged();
+}
+
 bool SettingsManager::indentGuides() const
 {
     return m_settings.value(QStringLiteral("editor/indentGuides"), true).toBool();

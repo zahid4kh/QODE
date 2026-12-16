@@ -311,6 +311,7 @@ MainWindow::MainWindow(QWidget *parent)
     createMenus();
     createToolBar();
     createStatusBar();
+    createGhostStatus();
     noteUpdate();
     StartupProfile::mark(QStringLiteral("window: menus, toolbar, status bar"));
 

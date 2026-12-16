@@ -556,6 +556,7 @@ void MainWindow::createMenus()
     foldMenu->setToolTipsVisible(true);
     QMenu *code = view->addMenu(tr("Code Insight"));
     code->addAction(m_predictAct);
+    code->addAction(m_ghostAct);
     code->addAction(m_semanticAct);
     code->addAction(m_symbolHighlightAct);
     code->addAction(m_lightBulbAct);

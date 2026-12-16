@@ -24,6 +24,7 @@
 #include <QDialog> // QPointer<QDialog> m_androidSdkDialog needs the full type (Qt 6.4)
 
 class CodeEditor;
+class GhostText;
 class DevServer;
 class DevServerBar;
 class ExpoBar;
@@ -1016,5 +1017,11 @@ private:
 
     QToolButton *m_zoomButton = nullptr;
     void updateZoomButton();
+    // Suggested next lines (MainWindowInline.cpp)
+    GhostText *m_ghost = nullptr;
+    QAction *m_ghostAct = nullptr;
+    QToolButton *m_ghostButton = nullptr;
+    void createGhostStatus();
+    void updateGhostButton();
     QLabel *m_fileLabel, *m_langLabel, *m_encLabel, *m_eolLabel, *m_posLabel, *m_modeLabel;
 };

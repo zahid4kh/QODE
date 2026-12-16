@@ -9,6 +9,8 @@
 #include "editor/CodeEditor.h"
 #include "editor/Document.h"
 #include "editor/EditorManager.h"
+#include "editor/GhostText.h"
+#include "settings/SettingsManager.h"
 #include "project/ProjectManager.h"
 #include "settings/Icons.h"
 
@@ -17,7 +19,9 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QPointer>
+#include <QLocale>
 #include <QStatusBar>
+#include <QToolButton>
 #include <QTextBlock>
 
 void MainWindow::createInlineActions()
@@ -32,11 +36,67 @@ void MainWindow::createInlineActions()
     m_askChangeAct = new QAction(tr("Ask about this to make a change") + QStringLiteral("\tCtrl+K"), this);
     Icons::bind(m_askChangeAct, QStringLiteral(":/new-icons/sparkles.svg"));
     connect(m_askChangeAct, &QAction::triggered, this, [this] { openInlineEdit(m_editors->currentDocument(), m_editors->currentEditor(), -1); });
+
+    m_ghost = new GhostText(this);
+    m_ghost->setRootProvider([this] { return m_projects->hasProject() ? m_projects->root() : QString(); });
+    m_ghostAct = new QAction(tr("Suggest Next Lines as You Type"), this);
+    m_ghostAct->setCheckable(true);
+    m_ghostAct->setChecked(SettingsManager::instance().ghostText());
+    m_ghostAct->setToolTip(tr("After a short pause at the end of a line, sends the file's path and about 80 lines around the caret "
+                              "(never secret files) to Gemini 3.5 Flash-Lite or Claude Haiku 5.5, whichever the inline edit uses, "
+                              "and shows the suggestion in grey. Tab accepts it, Ctrl+Right takes a word, Esc dismisses it. "
+                              "At most %1 requests an hour, billed to your API key.")
+                               .arg(GhostText::kHourlyCap));
+    connect(m_ghostAct, &QAction::toggled, this, [](bool on) { SettingsManager::instance().setGhostText(on); });
+}
+
+void MainWindow::createGhostStatus()
+{
+    m_ghostButton = new QToolButton(this);
+    m_ghostButton->setAutoRaise(true);
+    m_ghostButton->setCursor(Qt::PointingHandCursor);
+    m_ghostButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_ghostButton->setIconSize(QSize(14, 14));
+    m_ghostButton->setStyleSheet(QStringLiteral("QToolButton { padding: 1px 6px; }"));
+    Icons::bind(m_ghostButton, QStringLiteral(":/new-icons/sparkles.svg"));
+    connect(m_ghostButton, &QToolButton::clicked, m_ghostAct, [this] { m_ghostAct->setChecked(false); });
+    connect(m_ghost, &GhostText::statusChanged, this, &MainWindow::updateGhostButton);
+    connect(&SettingsManager::instance(), &SettingsManager::editorSettingsChanged, this, &MainWindow::updateGhostButton);
+    statusBar()->addPermanentWidget(m_ghostButton);
+    updateGhostButton();
+}
+
+// Shown while suggestions are on: the requests of the last hour, the model, the cap and the last error.
+void MainWindow::updateGhostButton()
+{
+    const GhostText::Status st = m_ghost->status();
+    if (m_ghostAct->isChecked() != st.on) {
+        const QSignalBlocker block(m_ghostAct);
+        m_ghostAct->setChecked(st.on);
+    }
+    m_ghostButton->setVisible(st.on);
+    if (!st.on)
+        return;
+    m_ghostButton->setText(st.model.isEmpty() ? tr("no key") : st.capUntil.isValid() ? tr("paused") : QLocale().toString(st.lastHour));
+    QStringList tip{tr("Suggested next lines are on")};
+    if (st.model.isEmpty())
+        tip << tr("No Gemini or Claude API key: nothing is sent.");
+    else
+        tip << tr("Model: %1").arg(st.model) << tr("%1 of %2 requests in the last hour").arg(st.lastHour).arg(GhostText::kHourlyCap);
+    if (st.capUntil.isValid())
+        tip << tr("Hourly limit reached: paused until %1").arg(QLocale().toString(st.capUntil.time(), QLocale::ShortFormat));
+    if (st.lastMs >= 0)
+        tip << tr("Last answer started after %1 ms").arg(st.lastMs);
+    if (!st.error.isEmpty())
+        tip << tr("Last error: %1").arg(st.error);
+    tip << tr("Click to turn suggestions off.");
+    m_ghostButton->setToolTip(tip.join(QLatin1Char('\n')));
 }
 
 void MainWindow::wireInline(Document *doc, CodeEditor *ed)
 {
     ed->setSelectionContextActions({m_askChangeAct});
+    m_ghost->attach(ed, doc);
     QPointer<CodeEditor> guard(ed);
     QPointer<Document> docGuard(doc);
     connect(ed, &CodeEditor::inlineAskRequested, this, [this, guard, docGuard](int position) {

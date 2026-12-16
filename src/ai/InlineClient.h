@@ -20,6 +20,9 @@ public:
     // `contents` is Gemini-shaped: [{role: "user"|"model", parts: [{text}]}].
     void start(const QString &apiKey, const QString &model, const QString &system, const QJsonArray &contents);
     void cancel(); // emits finished(false, "Stopped.")
+    // For short, fast answers (suggested next lines): an output limit and no thinking (Gemini: minimal; Claude:
+    // disabled, which Haiku accepts at low effort). 0 = the defaults. Applies to the next start().
+    void setFast(int maxTokens) { m_fastTokens = maxTokens; }
     bool busy() const { return m_reply || m_retry; }
 
 signals:
@@ -46,4 +49,5 @@ private:
     bool m_gotText = false;
     bool m_cancelled = false;
     int m_attempt = 0;
+    int m_fastTokens = 0;
 };

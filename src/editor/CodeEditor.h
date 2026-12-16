@@ -276,6 +276,16 @@ public:
     void acceptAllPredictions();  // one undo step
     void clearPredictions();
 
+    // --- Suggested next lines (ghost text, CodeEditorGhost.cpp) ----------------------------------------
+    // After a typing pause at the end of a line of code (not in a string or comment), ghostTextWanted() asks for a
+    // suggestion; setGhostText() shows what the answer to that request says so far, grey after the caret, as long as
+    // the caret has not moved. Tab accepts it all, Ctrl+Right a word, Escape drops it; typing what it starts with keeps
+    // the rest. Any other edit or caret move drops it (and ghostTextCancelled() tells the request to stop).
+    void setGhostText(int request, const QString &text);
+    bool hasGhostText() const { return !m_ghost.isEmpty(); }
+    void clearGhostText();
+    bool acceptGhostText(bool wordOnly);
+
     // --- Multiple cursors (CodeEditorMulti.cpp) --------------------------------------------------------
     // Carets beside textCursor(), which stays the main one (the newest). Typing, deleting, moving and copy / cut / paste
     // act at every caret, one undo step per key. Alt+click adds or removes a caret, Alt+drag selects a column; Escape or
@@ -328,6 +338,8 @@ signals:
     void breakpointsChanged();
     void breakpointMenuRequested(int line, const QPoint &globalPos); // right-click on a line number (0-based line)
     void importsFoldedChanged(bool folded); // the user folded/unfolded the import list
+    void ghostTextWanted(int request, int position);
+    void ghostTextCancelled();
     void hoverRequested(int line, int column); // mouse rests on an identifier (0-based line / UTF-16 column)
     void definitionRequested(int line, int column); // Ctrl+click on an identifier
     // triggerKind: 1 invoked / typing, 2 trigger character, 3 the previous list was incomplete (LSP numbering)
@@ -633,6 +645,22 @@ private:
     QMetaObject::Connection m_predictConn;
     QRect m_predictPill; // of the last paint, clickable
     void setupPredictions();
+    // ghost text
+    QString m_ghost;
+    int m_ghostPos = -1;
+    int m_ghostRequest = 0;
+    bool m_ghostPending = false; // a request is out
+    bool m_ghostEnabled = false;
+    bool m_ghostOwnEdit = false; // our own insertion: keeps the ghost
+    QTimer *m_ghostTimer = nullptr;
+    QMetaObject::Connection m_ghostConn;
+    void setupGhost();
+    void ghostChange(int pos, int removed, int added);
+    void ghostTyped(QKeyEvent *event, bool edited);
+    void requestGhost();
+    bool ghostKey(QKeyEvent *event);
+    bool ghostReplacesRest() const;
+    void paintGhostText();
     void resetPredictionText();
     void predictionChange(int pos, int removed, int added);
     void computePredictions();

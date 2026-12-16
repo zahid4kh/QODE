@@ -569,7 +569,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 26. Optional ghost text
+### 26. Optional ghost text — ✅ DONE
 **Audit:** New, Big. **Verdict:** Valid but costly. Lowest priority.
 
 **Now:** `editor/EditPredict` + `CodeEditorPredict.cpp`: local rename / parameter-list predictions, no model, nothing leaves the computer.
@@ -584,6 +584,8 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 **Watch:** Tab is already overloaded (snippets, Emmet, predictions); define the priority order. Latency over 800 ms is useless, so drop late answers.
 
 **Files:** new `editor/GhostText.*`, `ai/InlineClient` (reuse), `CodeEditor*`, `QODE.pro`, `dev-docs/editor.md`.
+
+**Done (December 2026):** `editor/GhostText` + `editor/CodeEditorGhost.cpp`, View > Code Insight > Suggest Next Lines as You Type, the status bar button (requests in the last hour, cap 120). Tab order: completion popup, ghost text, snippet stops, predictions, Emmet. The 800 ms cut was dropped: Flash-Lite's first text takes 2.3–2.6 s here; typing or moving drops a late answer instead. Tried with Gemini only.
 
 ---
 

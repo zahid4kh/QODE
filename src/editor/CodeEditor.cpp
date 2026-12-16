@@ -153,6 +153,7 @@ CodeEditor::CodeEditor(QWidget *parent)
     connect(m_colorTimer, &QTimer::timeout, this, &CodeEditor::colorsRequested);
     setupAssists();
     setupPredictions();
+    setupGhost();
 
     setFrameShape(QFrame::NoFrame);
     setStyleSheet(QStringLiteral("QPlainTextEdit { border: none; border-radius: 0; }")); // no focus ring inside the island
@@ -271,6 +272,9 @@ void CodeEditor::attachDocument(QTextDocument *doc)
     m_blameConn = connect(doc, &QTextDocument::contentsChange, this, &CodeEditor::trackLineEdit);
     disconnect(m_predictConn);
     m_predictConn = connect(doc, &QTextDocument::contentsChange, this, &CodeEditor::predictionChange);
+    disconnect(m_ghostConn);
+    m_ghostConn = connect(doc, &QTextDocument::contentsChange, this, &CodeEditor::ghostChange);
+    clearGhostText();
     resetPredictionText();
     applySettings();
     updateLineNumberAreaWidth();
@@ -307,6 +311,9 @@ void CodeEditor::applySettings()
     m_predictEnabled = s.editPredictions() && !m_largeFile;
     if (!m_predictEnabled)
         clearPredictions();
+    m_ghostEnabled = s.ghostText() && !m_largeFile;
+    if (!m_ghostEnabled)
+        clearGhostText();
     requestInlayHintsSoon(); // the font (and so the room hints need) may have changed
     updateGuideScope();
     viewport()->update();
@@ -998,6 +1005,7 @@ void CodeEditor::paintEvent(QPaintEvent *event)
     paintSwatches();
     paintInlayHints();
     paintPredictions();
+    paintGhostText();
     paintExtraCursors();
 }
 
@@ -1294,6 +1302,8 @@ void CodeEditor::keyPressEvent(QKeyEvent *event)
     if (!isReadOnly()) {
         if (m_completion && m_completion->isVisible() && completionKey(event))
             return;
+        if (hasGhostText() && ghostKey(event))
+            return;
         if (signatureVisible()) {
             const Qt::KeyboardModifiers mods = event->modifiers() & ~Qt::KeypadModifier;
             if (event->key() == Qt::Key_Escape) {
@@ -1334,6 +1344,7 @@ void CodeEditor::keyPressEvent(QKeyEvent *event)
         const bool edited = textRevision() != revision;
         completionTyped(event, edited);
         signatureTyped(event, edited);
+        ghostTyped(event, edited);
     }
 }
 
@@ -1440,6 +1451,7 @@ void CodeEditor::focusOutEvent(QFocusEvent *event)
 {
     QPlainTextEdit::focusOutEvent(event);
     updateLink(false);
+    clearGhostText();
     hideCompletion();
     hideSignatureHelp();
 }

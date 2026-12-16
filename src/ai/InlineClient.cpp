@@ -71,7 +71,7 @@ void InlineClient::send()
     QJsonObject body;
     if (claude()) {
         body = QJsonObject{{"model", m_model},
-                           {"max_tokens", 16000},
+                           {"max_tokens", m_fastTokens > 0 ? m_fastTokens : 16000},
                            {"stream", true},
                            {"system", m_system},
                            {"messages", ClaudeClient::messagesFromContents(m_contents)}};
@@ -79,11 +79,16 @@ void InlineClient::send()
         const QString effort = ClaudeClient::effortFor(m_model, QStringLiteral("low"));
         if (!effort.isEmpty())
             body.insert("output_config", QJsonObject{{"effort", effort}});
+        if (m_fastTokens > 0)
+            body.insert("thinking", QJsonObject{{"type", "disabled"}});
         req = ClaudeClient::makeRequest(m_key);
     } else {
+        QJsonObject generation{{"thinkingConfig", QJsonObject{{"thinkingLevel", m_fastTokens > 0 ? "minimal" : "low"}}}};
+        if (m_fastTokens > 0)
+            generation.insert("maxOutputTokens", m_fastTokens);
         body = QJsonObject{{"systemInstruction", QJsonObject{{"parts", QJsonArray{QJsonObject{{"text", m_system}}}}}},
                            {"contents", m_contents},
-                           {"generationConfig", QJsonObject{{"thinkingConfig", QJsonObject{{"thinkingLevel", "low"}}}}}};
+                           {"generationConfig", generation}};
         req = QNetworkRequest(QUrl(QStringLiteral("https://generativelanguage.googleapis.com/v1beta/models/%1:streamGenerateContent?alt=sse").arg(m_model)));
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         req.setRawHeader("x-goog-api-key", m_key.toUtf8());

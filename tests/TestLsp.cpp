@@ -1,6 +1,9 @@
 #include "Suites.h"
 
+#include "app/QodeFiles.h"
 #include "lsp/JarSource.h"
+#include "platform/AppPaths.h"
+#include "platform/Platform.h"
 
 #include <QDir>
 #include <QFile>
@@ -169,4 +172,77 @@ void TestLsp::declarationFoundInJavaAndKotlin()
     k.close();
     QCOMPARE(JarSource::declarationIn(kt, QStringLiteral("trim")), P(3, 18));
     QCOMPARE(JarSource::declarationIn(kt, QStringLiteral("Pair")), P(5, 18));
+}
+
+// Kotlin server indexes: found through the server logs under QODE's cache, and the unused ones removed (project gone,
+// not opened for 60 days, or moved from the old JetBrains folder into QODE's own), never the open project's.
+void TestLsp::kotlinIndexesFoundAndPruned()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString kept = tmp.filePath(QStringLiteral("kept")), gone = tmp.filePath(QStringLiteral("gone"));
+    QVERIFY(QDir().mkpath(kept));
+    const QString home = QodeFiles::kotlinIndexHome();
+    QVERIFY(!home.isEmpty());
+    QVERIFY(Platform::isUnder(home, AppPaths::cache()));
+    auto makeIndex = [](const QString &dir) {
+        QVERIFY(QDir().mkpath(dir + QStringLiteral("/index/kotlin-server/rocks")));
+        QFile f(dir + QStringLiteral("/index/kotlin-server/rocks/000001.sst"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QByteArray(4096, 'x'));
+    };
+    auto makeLog = [](const QString &key, const QString &project, const QStringList &indexes) {
+        const QString logs = AppPaths::cache(QStringLiteral("lsp/kotlin/%1/system/log").arg(key));
+        QVERIFY(QDir().mkpath(logs));
+        QFile f(logs + QStringLiteral("/intellij-server.log"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("\"rootUri\": \"" + QUrl::fromLocalFile(project).toString().toUtf8() + "\",\n");
+        for (const QString &i : indexes)
+            f.write("INFO - Index directory: " + i.toUtf8() + "/index/kotlin-server\n");
+    };
+    const QString ws = home + QStringLiteral("/JetBrains/IntelliJServer/workspaces/");
+    const QString oldWs = tmp.filePath(QStringLiteral("JetBrains/IntelliJServer/workspaces/"));
+    const QString keptNew = ws + QStringLiteral("aaaa"), keptOld = oldWs + QStringLiteral("aaaa"), goneIdx = ws + QStringLiteral("bbbb");
+    makeIndex(keptNew);
+    makeIndex(keptOld);
+    makeIndex(goneIdx);
+    makeLog(QStringLiteral("k1"), kept, {keptOld, keptNew});
+    makeLog(QStringLiteral("k2"), gone, {goneIdx});
+
+    const QList<QodeFiles::KotlinIndex> all = QodeFiles::kotlinIndexes();
+    QCOMPARE(all.size(), 3);
+    for (const QodeFiles::KotlinIndex &i : all)
+        QVERIFY2(i.lastUsed.secsTo(QDateTime::currentDateTime()) < 600, qPrintable(i.dir));
+    int listed = 0;
+    for (const QodeFiles::Item &item : QodeFiles::created(false))
+        if (item.id.startsWith(QLatin1String("kotlin-index-"))) {
+            ++listed;
+            QVERIFY(!item.project.isEmpty());
+        }
+    QCOMPARE(listed, 3); // two share a hash: the ids still differ
+
+    // The rule on its own: a missing project, age, and the open project.
+    QodeFiles::KotlinIndex old{keptNew, kept, QString(), QDateTime::currentDateTime().addDays(-61)};
+    const QDateTime now = QDateTime::currentDateTime();
+    bool projectGone = true;
+    QVERIFY(QodeFiles::kotlinIndexUnused(old, {}, 60, now, &projectGone));
+    QVERIFY(!projectGone);
+    QVERIFY(!QodeFiles::kotlinIndexUnused(old, {kept}, 60, now));
+    old.lastUsed = now.addDays(-10);
+    QVERIFY(!QodeFiles::kotlinIndexUnused(old, {}, 60, now));
+    old.project = gone;
+    QVERIFY(QodeFiles::kotlinIndexUnused(old, {}, 60, now, &projectGone));
+    QVERIFY(projectGone);
+
+    qint64 bytes = 0;
+    QCOMPARE(QodeFiles::pruneKotlinIndexes({}, 60, &bytes), 2);
+    QVERIFY(bytes >= 2 * 4096);
+    QVERIFY(QFileInfo(keptNew).isDir());
+    QVERIFY(!QFileInfo::exists(keptOld)); // moved into QODE's cache: the old one is not used again
+    QVERIFY(!QFileInfo::exists(goneIdx));
+    QVERIFY(!QFileInfo::exists(AppPaths::cache(QStringLiteral("lsp/kotlin/k2")))); // its server folder too
+    QVERIFY(QFileInfo(AppPaths::cache(QStringLiteral("lsp/kotlin/k1"))).isDir());
+    QCOMPARE(QodeFiles::kotlinIndexes().size(), 1);
+    QVERIFY(Platform::removeTree(AppPaths::cache(QStringLiteral("lsp/kotlin/k1"))));
+    QVERIFY(Platform::removeTree(home));
 }

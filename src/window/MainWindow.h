@@ -300,6 +300,7 @@ private:
     void showDependencies(bool updates);
     void showJdkManager();
     void setupMachineTool(const QString &id); // the welcome page's "Your machine" chips
+    void pruneKotlinIndexes(); // unused Kotlin server indexes, once a day in the background
     QString jdkStartupCommand(const QString &shell) const;
     void updateJvmStatus();
     // The Kotlin / Java server cannot import the Gradle build (no installed JDK runs its Gradle, or its toolchain is

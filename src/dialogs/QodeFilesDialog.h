@@ -17,7 +17,8 @@ class QodeFilesDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit QodeFilesDialog(QWidget *parent = nullptr);
+    // `openProject`: the project open in this window (its Kotlin index is in use, so it cannot be deleted here).
+    explicit QodeFilesDialog(const QString &openProject, QWidget *parent = nullptr);
 
     // A folder's entries one level down: name, bytes, is a folder.
     struct Entry {
@@ -33,6 +34,8 @@ public:
 private:
     void showCreated(const Scan &scan, bool counted);
     void openSelected();
+    void deleteSelected(); // a Kotlin index: the server rebuilds it when the project is opened again
+    void rescan();
     QString selectedPath() const;
     QString listText() const;
 
@@ -41,4 +44,6 @@ private:
     QTreeWidgetItem *m_installed = nullptr;
     QPushButton *m_open = nullptr;
     QPushButton *m_copy = nullptr;
+    QPushButton *m_delete = nullptr;
+    QString m_openProject;
 };

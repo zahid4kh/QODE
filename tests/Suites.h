@@ -181,6 +181,7 @@ private slots:
     void jdkSourcesFromAnotherJdkOfTheSameVersion();
     void jdkWithoutSourcesSaysWhatToInstall();
     void declarationFoundInJavaAndKotlin();
+    void kotlinIndexesFoundAndPruned();
 };
 
 class TestWelcome : public QObject

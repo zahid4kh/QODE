@@ -7,7 +7,9 @@
 #include "ai/AiModels.h"
 #include "ai/AiEnv.h"
 #include "app/InstanceRegistry.h"
+#include "app/QodeFiles.h"
 #include "app/StartupProfile.h"
+#include "platform/AppPaths.h"
 #include "cpp/CppTools.h"
 #include "debug/DebugPanel.h"
 #include "debug/DebugSession.h"
@@ -65,6 +67,9 @@
 #include "webdev/DevServerBar.h"
 #include "webdev/WebPreview.h"
 
+#include <QLocale>
+#include <QPointer>
+#include <QThread>
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
@@ -644,6 +649,38 @@ MainWindow::MainWindow(QWidget *parent)
     StartupProfile::mark(QStringLiteral("window: wiring, settings, git"));
     updateStatus();
     updateActions();
+    QTimer::singleShot(20000, this, &MainWindow::pruneKotlinIndexes);
+}
+
+// The Kotlin server's project indexes (100–600 MB each) are never removed by the server: drop those of projects that
+// no longer exist or were not opened in 60 days, at most once a day, in the background. Opening such a project again
+// rebuilds its index.
+void MainWindow::pruneKotlinIndexes()
+{
+    const QString stamp = AppPaths::cache(QStringLiteral("lsp/kotlin-pruned"));
+    const QFileInfo last(stamp);
+    if (!QFileInfo(AppPaths::cache(QStringLiteral("lsp/kotlin"))).isDir() ||
+        (last.exists() && last.lastModified().secsTo(QDateTime::currentDateTime()) < 24 * 3600))
+        return;
+    QFile f(stamp);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return;
+    f.close();
+    const QStringList open = m_projects->hasProject() ? QStringList{m_projects->root()} : QStringList();
+    QPointer<MainWindow> self(this);
+    QThread *worker = QThread::create([self, open] {
+        qint64 bytes = 0;
+        const int removed = QodeFiles::pruneKotlinIndexes(open, 60, &bytes);
+        if (removed <= 0)
+            return;
+        QMetaObject::invokeMethod(qApp, [self, removed, bytes] {
+            if (self)
+                self->statusBar()->showMessage(tr("Removed %n unused Kotlin index(es), %1 freed", nullptr, removed)
+                                                   .arg(QLocale().formattedDataSize(bytes)), 8000);
+        }, Qt::QueuedConnection);
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start(QThread::LowPriority);
 }
 
 void MainWindow::restoreSettings()

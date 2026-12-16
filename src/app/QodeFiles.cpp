@@ -28,18 +28,35 @@ bool exists(const QString &path)
     return fi.exists() || fi.isSymLink();
 }
 
-struct KotlinWorkspace {
-    QString dir, project;
-};
+// When the server last used an index: it writes into its RocksDB folder on every start.
+QDateTime newestChange(const QString &dir)
+{
+    const QString rocks = dir + QStringLiteral("/index/kotlin-server/rocks");
+    const QString where = QFileInfo(rocks).isDir() ? rocks : dir;
+    QDateTime newest = QFileInfo(where).lastModified();
+    for (const QFileInfo &e : QDir(where).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden))
+        if (e.lastModified() > newest)
+            newest = e.lastModified();
+    return newest;
+}
+
+} // namespace
+
+namespace QodeFiles {
+
+QString kotlinIndexHome()
+{
+    return Platform::osTag() == QLatin1String("win") ? QString() : AppPaths::cache(QStringLiteral("kotlin-index"));
+}
 
 // kotlin-lsp writes a project's index to <JetBrains cache>/IntelliJServer/workspaces/<hash>/ whatever --system-path
 // says, and the hash is not derived from anything QODE knows. Each start logs it ("Index directory: …/workspaces/<hash>/
 // index/kotlin-server") into the server's log under QODE's --system-path ({cache}/system/log/intellij-server.log*),
 // next to the project's rootUri. So the folders QODE's servers used are exactly those its logs name; a folder made by
 // kotlin-lsp in another editor is never listed. A few MB of log per project: plain byte searches, no line splitting.
-QList<KotlinWorkspace> kotlinWorkspaces()
+QList<KotlinIndex> kotlinIndexes()
 {
-    QList<KotlinWorkspace> out;
+    QList<KotlinIndex> out;
     QStringList seen;
     const QDir servers(AppPaths::cache(QStringLiteral("lsp/kotlin")));
     for (const QString &key : servers.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
@@ -72,16 +89,65 @@ QList<KotlinWorkspace> kotlinWorkspaces()
                 if (dir.size() <= ws + 12 || seen.contains(Platform::pathKey(dir)) || !QFileInfo(dir).isDir())
                     continue;
                 seen << Platform::pathKey(dir);
-                out.append({dir, project});
+                out.append({dir, project, servers.filePath(key), newestChange(dir)});
             }
         }
     }
     return out;
 }
 
-} // namespace
+bool kotlinIndexUnused(const KotlinIndex &index, const QStringList &openProjects, int unusedDays, const QDateTime &now,
+                       bool *projectGone)
+{
+    if (projectGone)
+        *projectGone = false;
+    for (const QString &open : openProjects)
+        if (!index.project.isEmpty() && Platform::samePath(open, index.project))
+            return false;
+    if (!index.project.isEmpty() && !QFileInfo(index.project).isDir()) {
+        if (projectGone)
+            *projectGone = true;
+        return true;
+    }
+    return index.lastUsed.isValid() && index.lastUsed.daysTo(now) > unusedDays;
+}
 
-namespace QodeFiles {
+int pruneKotlinIndexes(const QStringList &openProjects, int unusedDays, qint64 *bytes)
+{
+    int removed = 0;
+    qint64 freed = 0;
+    const QDateTime now = QDateTime::currentDateTime();
+    QStringList gone;
+    const QList<KotlinIndex> all = kotlinIndexes();
+    // A project whose index has moved into kotlinIndexHome() no longer uses its old one in the JetBrains folder.
+    const QString home = kotlinIndexHome();
+    QStringList moved;
+    for (const KotlinIndex &i : all)
+        if (!home.isEmpty() && !i.project.isEmpty() && Platform::isUnder(i.dir, home))
+            moved << Platform::pathKey(i.project);
+    for (const KotlinIndex &i : all) {
+        bool projectGone = false;
+        const bool superseded = !Platform::isUnder(i.dir, home) && moved.contains(Platform::pathKey(i.project));
+        if (!superseded && !kotlinIndexUnused(i, openProjects, unusedDays, now, &projectGone))
+            continue;
+        const qint64 size = sizeOf(i.dir);
+        if (Platform::removeTree(i.dir) || !QFileInfo::exists(i.dir)) {
+            ++removed;
+            freed += size;
+        }
+        if (projectGone && !gone.contains(i.serverCache))
+            gone << i.serverCache;
+    }
+    // The server's own folder (logs, settings, the import script) of a project that no longer exists.
+    for (const QString &dir : std::as_const(gone)) {
+        const qint64 size = sizeOf(dir);
+        if (Platform::removeTree(dir))
+            freed += size;
+    }
+    if (bytes)
+        *bytes = freed;
+    return removed;
+}
 
 qint64 sizeOf(const QString &path)
 {
@@ -139,11 +205,14 @@ QList<Item> created(bool sizes)
         add({QStringLiteral("kotlin-link"), link, tr("Command link to the Kotlin language server QODE downloaded"), false, true});
     // The Kotlin server keeps each project's index in a JetBrains folder of its own, not under the --system-path QODE
     // gives it. Only the workspaces QODE's servers used are listed (their logs name them); others belong to other editors.
-    for (const KotlinWorkspace &w : kotlinWorkspaces()) {
-        add({QStringLiteral("kotlin-index-") + QFileInfo(w.dir).fileName(), w.dir,
+    for (const KotlinIndex &w : kotlinIndexes()) {
+        QString id = QStringLiteral("kotlin-index-") + QFileInfo(w.dir).fileName();
+        for (int n = 2; std::any_of(out.cbegin(), out.cend(), [&id](const Item &i) { return i.id == id; }); ++n)
+            id = QStringLiteral("kotlin-index-%1-%2").arg(QFileInfo(w.dir).fileName()).arg(n); // same hash, old and new folder
+        add({id, w.dir,
              w.project.isEmpty() ? tr("Kotlin language server index of a project opened in QODE (rebuilt when needed)")
                                  : tr("Kotlin language server index of %1 (rebuilt when needed)").arg(QDir::toNativeSeparators(w.project)),
-             true, true});
+             true, true, -1, w.project});
     }
 
     // JDKs QODE downloaded into the shared ~/.jdks (inside the data folder for portable QODE: already covered).

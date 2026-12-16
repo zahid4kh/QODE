@@ -1,4 +1,5 @@
 #include "LspManager.h"
+#include "app/QodeFiles.h"
 #include "filesystem/WatchGuard.h"
 #include "platform/AppPaths.h"
 #include "platform/Platform.h"
@@ -474,6 +475,11 @@ void LspManager::startServer(Server &s, const QString &rootPath)
         if (!props.isEmpty())
             s.client->setEnvironmentValue(QStringLiteral("JAVA_TOOL_OPTIONS"),
                                           (old.isEmpty() ? QString() : old + QLatin1Char(' ')) + props.join(QLatin1Char(' ')));
+        // Its project indexes (100–600 MB each) go to <XDG_CACHE_HOME>/JetBrains/IntelliJServer/workspaces whatever
+        // --system-path says: point the variable into QODE's cache so they stay among QODE's own files.
+        const QString indexHome = QodeFiles::kotlinIndexHome();
+        if (!indexHome.isEmpty() && QDir().mkpath(indexHome))
+            s.client->setEnvironmentValue(QStringLiteral("XDG_CACHE_HOME"), indexHome);
     }
     s.state.importError.clear();
     if (jdkMissing)

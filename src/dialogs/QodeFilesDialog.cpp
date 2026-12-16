@@ -12,6 +12,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLocale>
+#include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
 #include <QThread>
@@ -23,7 +24,7 @@
 
 namespace {
 
-enum Role { PathRole = Qt::UserRole, OpenableRole };
+enum Role { PathRole = Qt::UserRole, OpenableRole, KotlinIndexRole, ProjectRole };
 enum Column { LocationCol, SizeCol, WhatCol };
 
 QString sizeText(qint64 bytes)
@@ -62,7 +63,7 @@ QTreeWidgetItem *section(QTreeWidget *tree, const QString &title)
 
 } // namespace
 
-QodeFilesDialog::QodeFilesDialog(QWidget *parent) : QDialog(parent)
+QodeFilesDialog::QodeFilesDialog(const QString &openProject, QWidget *parent) : QDialog(parent), m_openProject(openProject)
 {
     setWindowTitle(tr("QODE's Files"));
     setAttribute(Qt::WA_DeleteOnClose);
@@ -119,8 +120,15 @@ QodeFilesDialog::QodeFilesDialog(QWidget *parent) : QDialog(parent)
     m_open = buttons->addButton(tr("Open"), QDialogButtonBox::ActionRole);
     m_copy = buttons->addButton(tr("Copy Path"), QDialogButtonBox::ActionRole);
     QPushButton *copyAll = buttons->addButton(tr("Copy List"), QDialogButtonBox::ActionRole);
+    m_delete = buttons->addButton(tr("Delete Index…"), QDialogButtonBox::ActionRole);
+    m_delete->setToolTip(tr("Delete the selected Kotlin language server index. The server builds it again the next time "
+                            "you open that project. Indexes of projects that are gone or not opened in 60 days are "
+                            "deleted automatically."));
     m_open->setEnabled(false);
     m_copy->setEnabled(false);
+    m_delete->setVisible(false);
+    m_delete->setAutoDefault(false); // Enter never deletes
+    m_open->setAutoDefault(false);
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(m_open, &QPushButton::clicked, this, &QodeFilesDialog::openSelected);
@@ -130,13 +138,22 @@ QodeFilesDialog::QodeFilesDialog(QWidget *parent) : QDialog(parent)
         const QTreeWidgetItem *item = m_tree->currentItem();
         m_open->setEnabled(item && item->data(LocationCol, OpenableRole).toBool());
         m_copy->setEnabled(!selectedPath().isEmpty());
+        m_delete->setVisible(item && item->data(LocationCol, KotlinIndexRole).toBool());
     });
+    connect(m_delete, &QPushButton::clicked, this, &QodeFilesDialog::deleteSelected);
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this] { openSelected(); });
 
     // The list at once, the sizes when counted (gigabytes of language servers take a moment).
     Scan quick;
     quick.items = QodeFiles::created(false);
     showCreated(quick, false);
+    rescan();
+
+    resize(980, 600);
+}
+
+void QodeFilesDialog::rescan()
+{
     QPointer<QodeFilesDialog> self(this);
     QThread *worker = QThread::create([self] {
         const Scan s = scan();
@@ -147,8 +164,42 @@ QodeFilesDialog::QodeFilesDialog(QWidget *parent) : QDialog(parent)
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     worker->start(QThread::LowPriority);
+}
 
-    resize(980, 600);
+void QodeFilesDialog::deleteSelected()
+{
+    const QTreeWidgetItem *item = m_tree->currentItem();
+    if (!item || !item->data(LocationCol, KotlinIndexRole).toBool())
+        return;
+    const QString path = item->data(LocationCol, PathRole).toString();
+    const QString project = item->data(LocationCol, ProjectRole).toString();
+    if (!project.isEmpty() && !m_openProject.isEmpty() && Platform::samePath(project, m_openProject)) {
+        QMessageBox::information(this, tr("Delete Index"),
+                                 tr("The Kotlin language server is using this index for the open project. Close the project "
+                                    "first to delete it."));
+        return;
+    }
+    const QString size = item->text(SizeCol);
+    const QString text = project.isEmpty()
+        ? tr("Delete this Kotlin language server index%1?").arg(size.isEmpty() || size == tr("counting…") ? QString() : QStringLiteral(" (%1)").arg(size))
+        : tr("Delete the Kotlin language server index of %1%2?")
+              .arg(QDir::toNativeSeparators(project), size.isEmpty() || size == tr("counting…") ? QString() : QStringLiteral(" (%1)").arg(size));
+    if (QMessageBox::question(this, tr("Delete Index"),
+                              text + QStringLiteral("\n\n") + tr("The server builds it again the next time you open the project; "
+                                                                "until then completion and navigation there are slower."))
+        != QMessageBox::Yes)
+        return;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool ok = Platform::removeTree(path) || !QFileInfo::exists(path);
+    QApplication::restoreOverrideCursor();
+    if (!ok)
+        QMessageBox::warning(this, tr("Delete Index"),
+                             tr("Some files could not be deleted; a Kotlin language server may still be using them (another "
+                                "QODE window?)."));
+    Scan quick;
+    quick.items = QodeFiles::created(false);
+    showCreated(quick, false);
+    rescan();
 }
 
 void QodeFilesDialog::showCreated(const Scan &scan, bool counted)
@@ -160,10 +211,16 @@ void QodeFilesDialog::showCreated(const Scan &scan, bool counted)
         auto *row = new QTreeWidgetItem(m_created, {QDir::toNativeSeparators(item.path), counted ? sizeText(item.size) : tr("counting…"), item.what});
         row->setData(LocationCol, PathRole, item.path);
         row->setData(LocationCol, OpenableRole, true);
+        row->setData(LocationCol, KotlinIndexRole, item.id.startsWith(QLatin1String("kotlin-index-")));
+        row->setData(LocationCol, ProjectRole, item.project);
         row->setTextAlignment(SizeCol, Qt::AlignRight | Qt::AlignVCenter);
         row->setToolTip(WhatCol, item.what); // the columns are often narrower than the text
         row->setToolTip(LocationCol, QDir::toNativeSeparators(item.path));
-        total += qMax<qint64>(item.size, 0);
+        // An item inside another (Kotlin indexes in QODE's cache) is already counted in that one's size.
+        const bool nested = std::any_of(scan.items.cbegin(), scan.items.cend(),
+                                        [&item](const QodeFiles::Item &o) { return o.folder && Platform::isUnder(item.path, o.path); });
+        if (!nested)
+            total += qMax<qint64>(item.size, 0);
         for (const Entry &e : scan.children.value(item.path)) {
             const QString path = item.path + QLatin1Char('/') + e.name;
             auto *child = new QTreeWidgetItem(row, {e.folder ? e.name + QDir::separator() : e.name, sizeText(e.size)});

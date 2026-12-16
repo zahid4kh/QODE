@@ -3,6 +3,7 @@
 
 #include "SideSections.h"
 #include "dialogs/QodeFilesDialog.h"
+#include "project/ProjectManager.h"
 #include "editor/Breadcrumbs.h"
 #include "editor/CodeEditor.h"
 #include "editor/Document.h"
@@ -636,7 +637,7 @@ void MainWindow::createMenus()
 
     QMenu *help = menuBar()->addMenu(tr("&Help"));
     help->addAction(tr("What's New in QODE…"), this, &MainWindow::showWhatsNew);
-    help->addAction(tr("QODE's Files…"), this, [this] { (new QodeFilesDialog(this))->open(); });
+    help->addAction(tr("QODE's Files…"), this, [this] { (new QodeFilesDialog(m_projects->hasProject() ? m_projects->root() : QString(), this))->open(); });
     help->addAction(tr("Startup Time…"), this, &MainWindow::showStartupTime);
     help->addSeparator();
     help->addAction(m_aboutAct);

@@ -9,6 +9,8 @@
 
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QStandardPaths>
@@ -36,6 +38,7 @@ const QString kPackage = QStringLiteral("com.example.qodetestapp");
 QString g_serial, g_root, g_adb;
 MainWindow *g_window = nullptr;
 QSet<qint64> g_javaBefore;
+QElapsedTimer g_since; // valid once the suite has started building: only then are daemons stopped at the end
 
 QString run(const QString &program, const QStringList &args, int timeoutMs = 30000)
 {
@@ -48,14 +51,24 @@ QString run(const QString &program, const QStringList &args, int timeoutMs = 300
     return QString::fromUtf8(p.readAllStandardOutput());
 }
 
-QSet<qint64> javaDaemons()
+// Gradle / Kotlin daemons: java processes (the program itself, not any command line that mentions the words, such as
+// a shell running pgrep) that have been running for at most `maxAgeSeconds`.
+QSet<qint64> javaDaemons(qint64 maxAgeSeconds = -1)
 {
     QSet<qint64> out;
-    const QString ps = run(QStringLiteral("ps"), {QStringLiteral("-eo"), QStringLiteral("pid,args")});
-    for (const QString &line : ps.split(QLatin1Char('\n')))
-        if (line.contains(QStringLiteral("GradleDaemon")) || line.contains(QStringLiteral("KotlinCompileDaemon"))
-            || line.contains(QStringLiteral("GradleWrapperMain")) || line.contains(QStringLiteral("gradle-launcher")))
-            out.insert(line.trimmed().section(QLatin1Char(' '), 0, 0).toLongLong());
+    const QString ps = run(QStringLiteral("ps"), {QStringLiteral("-eo"), QStringLiteral("pid=,etimes=,args=")});
+    for (const QString &raw : ps.split(QLatin1Char('\n'))) {
+        const QStringList f = raw.simplified().split(QLatin1Char(' '));
+        if (f.size() < 4 || QFileInfo(f.at(2)).fileName() != QStringLiteral("java"))
+            continue;
+        const QString args = f.mid(3).join(QLatin1Char(' '));
+        if (!args.contains(QStringLiteral("GradleDaemon")) && !args.contains(QStringLiteral("KotlinCompileDaemon"))
+            && !args.contains(QStringLiteral("GradleWrapperMain")) && !args.contains(QStringLiteral("gradle-launcher")))
+            continue;
+        if (maxAgeSeconds >= 0 && f.at(1).toLongLong() > maxAgeSeconds)
+            continue;
+        out.insert(f.at(0).toLongLong());
+    }
     return out;
 }
 
@@ -94,6 +107,7 @@ void TestAndroidDevice::initTestCase()
     if (g_serial.isEmpty())
         QSKIP("no Android device connected");
     g_javaBefore = javaDaemons();
+    g_since.start();
 
     // A new app from QODE's template.
     const ProjectTemplates::Template *t = ProjectTemplates::find(QStringLiteral("android-compose"));
@@ -145,9 +159,12 @@ void TestAndroidDevice::cleanupTestCase()
     }
     if (!g_serial.isEmpty() && !g_adb.isEmpty())
         run(g_adb, {QStringLiteral("-s"), g_serial, QStringLiteral("uninstall"), kPackage});
-    // Stop the Gradle / Kotlin processes this suite started (never the user's own).
+    // Stop the Gradle / Kotlin processes this suite started, never the user's own: nothing when the suite skipped before
+    // building, and only java daemons that were not there before and are younger than the suite.
+    if (!g_since.isValid())
+        return;
     settle(1000);
-    for (qint64 pid : javaDaemons())
+    for (qint64 pid : javaDaemons(g_since.elapsed() / 1000 + 1))
         if (!g_javaBefore.contains(pid))
             run(QStringLiteral("kill"), {QString::number(pid)});
 }

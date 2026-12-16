@@ -135,6 +135,8 @@ public:
     void setInlineMarks(const QList<QTextEdit::ExtraSelection> &marks);
     // Applies server text edits (0-based line / UTF-16 column, positions as of the text the server saw) as one undo step.
     bool applyTextEdits(const QVector<LspTextEdit> &edits);
+    // The same on any text document (one undo step): a file the QODE chat edits without a tab.
+    static void applyTextEdits(QTextDocument *doc, const QVector<LspTextEdit> &edits);
     // Replaces character ranges (offsets into the document text, ascending, not overlapping) as one undo step.
     bool applyOffsetEdits(const QVector<MoveRefactor::TextEdit> &edits);
 

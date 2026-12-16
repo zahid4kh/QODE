@@ -555,7 +555,7 @@ QStringList AgentTools::indexedFiles() const
     return out;
 }
 
-// Edits live in editor tabs; a command (or git) works on the disk, so save what the agent changed first.
+// Edits of files open in tabs live there; a command (or git) works on the disk, so save what the agent changed first.
 void AgentTools::flushEdits()
 {
     if (!m_touched.isEmpty() && m_hooks.saveFiles)

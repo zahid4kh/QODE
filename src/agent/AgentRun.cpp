@@ -82,7 +82,7 @@ QString AgentRun::baseInstructions(const QString &root)
                "insert_lines with line numbers taken from a fresh read. Each edit answers with the lines as they now read - rely on that instead of "
                "re-reading, and remember that line numbers below an edit shift.\n"
                "- Keep edits minimal and in the style of the surrounding code. Do not rewrite or reformat code you were not asked to touch.\n"
-               "- Edits appear as unsaved, undoable changes in the user's editor tabs. run_command saves them first, so a build or test sees them.\n"
+               "- Edits to files open in the user's editor tabs appear there as unsaved, undoable changes (run_command saves them first, so a build or test sees them); other files are saved at once. Edited files are not opened for the user.\n"
                "- After changing code, verify when a build or test command is obvious from the project (look at the build files first): run it, read the "
                "errors, fix them, run it again. Stop after a few failed attempts and report what is wrong.\n"
                "- When a language server checks a file you edited, the last edit of that file in each turn answers with "

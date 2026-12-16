@@ -18,6 +18,7 @@
 #include <QTextBlock>
 #include <QTextDocument>
 #include <algorithm>
+#include <memory>
 
 namespace {
 constexpr qint64 kMaxFileBytes = 1024 * 1024;
@@ -87,8 +88,7 @@ QVector<AiEdits::Outcome> AiWorkspace::apply(const QVector<AiEdits::Edit> &edits
                     fail(i, QStringLiteral("the file could not be written"));
                 continue;
             }
-            LocalHistory::record(abs, code.toUtf8(), LocalHistory::Kind::QodeEdit);
-            m_editors->openFile(abs);
+            LocalHistory::record(abs, code.toUtf8(), LocalHistory::Kind::QodeEdit); // no tab: the chat's files stay closed
             outcomes[idx.first()].ok = true;
             outcomes[idx.first()].note = QStringLiteral("created (%1 lines)").arg(code.count(QLatin1Char('\n')));
             for (int k = 1; k < idx.size(); ++k)
@@ -102,20 +102,32 @@ QVector<AiEdits::Outcome> AiWorkspace::apply(const QVector<AiEdits::Edit> &edits
                 fail(i, QStringLiteral("the file does not exist"));
             continue;
         }
-        if (!m_editors->openFile(abs)) {
-            for (int i : idx)
-                fail(i, QStringLiteral("the file could not be opened"));
-            continue;
-        }
+        // A file open in a tab is edited there (unsaved, undoable with Ctrl+Z). Any other file is edited in a copy in
+        // memory and saved at once, without opening a tab: a long task would otherwise fill the editor with tabs.
         Document *doc = m_editors->documentForPath(abs);
         CodeEditor *editor = doc ? m_editors->editorFor(doc) : nullptr;
-        if (!editor || editor->isReadOnly()) {
+        if (doc && (!editor || editor->isReadOnly())) {
             for (int i : idx)
                 fail(i, QStringLiteral("the file is not editable"));
             continue;
         }
+        std::unique_ptr<QTextDocument> diskCopy;
+        bool crlf = false;
+        if (!editor) {
+            QString text;
+            if (!FileManager::readText(abs, &text)) {
+                for (int i : idx)
+                    fail(i, QStringLiteral("the file could not be read"));
+                continue;
+            }
+            const int crlfCount = int(text.count(QStringLiteral("\r\n")));
+            crlf = crlfCount > 0 && crlfCount >= int(text.count(QLatin1Char('\n'))) - crlfCount; // as Document::load decides
+            text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+            diskCopy = std::make_unique<QTextDocument>();
+            diskCopy->setPlainText(text);
+        }
 
-        QTextDocument *td = editor->document();
+        QTextDocument *td = editor ? editor->document() : diskCopy.get();
         const int blocks = td->blockCount();
         const bool endsWithNewline = td->findBlockByNumber(blocks - 1).length() <= 1;
         const int lines = endsWithNewline ? blocks - 1 : blocks; // lines as the model counted them
@@ -204,10 +216,25 @@ QVector<AiEdits::Outcome> AiWorkspace::apply(const QVector<AiEdits::Edit> &edits
             beforeText.insert(i, old.join(QLatin1Char('\n')));
         }
 
-        if (!editor->applyTextEdits(list)) {
+        if (editor && !editor->applyTextEdits(list)) {
             for (int i : usable)
                 fail(i, QStringLiteral("the editor refused the edit"));
             continue;
+        }
+        if (!editor) {
+            CodeEditor::applyTextEdits(td, list);
+            QString text = td->toRawText(); // keeps non-breaking spaces, as Document::text does
+            text.replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
+            if (crlf)
+                text.replace(QLatin1Char('\n'), QStringLiteral("\r\n"));
+            const LocalHistory::Reason reason(LocalHistory::Kind::QodeEdit);
+            const QByteArray bytes = FileManager::textBytes(abs, text); // keeps a BOM or UTF-16
+            LocalHistory::recordWrite(abs, bytes);
+            if (!FileManager::writeFile(abs, bytes, nullptr)) {
+                for (int i : usable)
+                    fail(i, QStringLiteral("the file could not be written"));
+                continue;
+            }
         }
         for (int i : usable) {
             const Edit &e = edits.at(i);

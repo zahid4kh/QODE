@@ -7,8 +7,9 @@
 
 class EditorManager;
 
-// The AI agent's view of the editor: reads files (open buffers first) and applies its edits as ordinary, undoable,
-// unsaved edits in the editor tabs - nothing is written to disk except new files.
+// The AI agent's view of the editor: reads files (open buffers first) and applies its edits. A file open in a tab is
+// edited there as an ordinary, undoable, unsaved edit; any other file (and a new one) is written to disk without opening
+// a tab, so a long task does not fill the editor.
 class AiWorkspace
 {
 public:

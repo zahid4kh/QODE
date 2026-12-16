@@ -600,7 +600,11 @@ AgentPanel::AgentPanel(QWidget *parent)
     hooks.readFile = [this](const QString &abs, QString *text) { return m_editors && AiWorkspace(m_editors, m_root).readFile(abs, text); };
     hooks.apply = [this](const QVector<AiEdits::Edit> &edits) {
         waitForTypingPause(edits);
-        return m_editors ? AiWorkspace(m_editors, m_root).apply(edits) : QVector<AiEdits::Outcome>();
+        if (!m_editors)
+            return QVector<AiEdits::Outcome>();
+        const QVector<AiEdits::Outcome> out = AiWorkspace(m_editors, m_root).apply(edits);
+        scheduleProjectChanged(); // files without a tab were written to disk: the Explorer, git and the index follow
+        return out;
     };
     hooks.projectFiles = [this] { return m_allFiles; };
     hooks.openFiles = [this] {
@@ -641,7 +645,7 @@ AgentPanel::AgentPanel(QWidget *parent)
         return collectDiagnostics(abs, rows, afterEdit, settle, [this] { return m_tools.cancelled(); });
     };
     hooks.knownDiagnostics = [this](const QString &abs, QVector<Diag> *rows) {
-        Document *d = m_editors && m_lsp ? m_editors->documentForPath(abs) : nullptr;
+        Document *d = m_editors && m_lsp ? lspDocument(abs, false) : nullptr;
         if (!d || m_lsp->diagnosticsVersion(d) < 0)
             return false;
         for (const LspDiagnostic &x : m_lsp->diagnostics(abs))
@@ -649,7 +653,7 @@ AgentPanel::AgentPanel(QWidget *parent)
         return true;
     };
     hooks.checksFile = [this](const QString &abs) {
-        Document *d = m_editors && m_lsp ? m_editors->documentForPath(abs) : nullptr;
+        Document *d = m_editors && m_lsp ? lspDocument(abs, false) : nullptr;
         if (!d || !m_lsp->tracks(d))
             return false;
         if (m_lsp->isServed(d))
@@ -1046,6 +1050,7 @@ void AgentPanel::setProject(const QString &root)
     if (root == m_root)
         return;
     abandonRun();
+    closeBackgroundDocuments();
     m_queue.clear();
     m_queueHeld = m_sendNow = false;
     updateQueue();
@@ -2319,9 +2324,48 @@ AgentTools::Hooks AgentPanel::ideHooks(std::function<bool()> cancelled)
     h.pathMoved = nullptr;
     h.approve = [](const QString &, const QString &, const QString &, const QJsonObject &, QString *) { return true; };
     h.diagnostics = [this, cancelled](const QString &abs, QVector<Diag> *rows, bool afterEdit, bool settle) {
-        return collectDiagnostics(abs, rows, afterEdit, settle, cancelled);
+        const QString out = collectDiagnostics(abs, rows, afterEdit, settle, cancelled);
+        if (!m_run) // Claude Code asked: no chat run closes the background copy later
+            closeBackgroundDocuments();
+        return out;
     };
     return h;
+}
+
+Document *AgentPanel::lspDocument(const QString &abs, bool open)
+{
+    if (!m_editors)
+        return nullptr;
+    if (Document *d = m_editors->documentForPath(abs))
+        return d;
+    Document *d = m_background.value(abs);
+    if (d && open) {
+        QString disk; // the chat wrote the file since it was loaded: the server gets the new text as an edit
+        if (FileManager::readText(abs, &disk) && disk.replace(QStringLiteral("\r\n"), QStringLiteral("\n")) != d->text()) {
+            QTextCursor c(d->textDocument());
+            c.select(QTextCursor::Document);
+            c.insertText(disk);
+        }
+    }
+    if (d || !open || !m_lsp)
+        return d;
+    d = new Document(this);
+    QString err;
+    if (!d->load(abs, &err)) {
+        delete d;
+        return nullptr;
+    }
+    d->setProperty("qodeBackground", true); // LspManager: a tab opened on the file replaces it
+    m_background.insert(abs, d);
+    m_lsp->documentOpened(d);
+    return d;
+}
+
+void AgentPanel::closeBackgroundDocuments()
+{
+    const auto docs = std::exchange(m_background, {});
+    for (Document *d : docs)
+        delete d; // the server hears didClose
 }
 
 QString AgentPanel::collectDiagnostics(const QString &abs, QVector<Diag> *rows, bool afterEdit, bool settle, const std::function<bool()> &cancelled)
@@ -2330,8 +2374,8 @@ QString AgentPanel::collectDiagnostics(const QString &abs, QVector<Diag> *rows, 
         return tr("language server integration is not available");
     QStringList paths;
     if (!abs.isEmpty()) {
-        if (!m_editors->documentForPath(abs))
-            m_editors->openFile(abs); // the server only analyses open files
+        if (!lspDocument(abs, true)) // the server only analyses open files: a copy in the background, no tab
+            return tr("%1 could not be read").arg(QFileInfo(abs).fileName());
         paths << abs;
     } else {
         for (const QString &p : m_editors->openFilePaths())
@@ -2340,7 +2384,7 @@ QString AgentPanel::collectDiagnostics(const QString &abs, QVector<Diag> *rows, 
     }
     auto served = [&] {
         for (const QString &p : std::as_const(paths))
-            if (Document *d = m_editors->documentForPath(p))
+            if (Document *d = lspDocument(p, false))
                 if (m_lsp->isServed(d))
                     return true;
         return false;
@@ -2365,14 +2409,14 @@ QString AgentPanel::collectDiagnostics(const QString &abs, QVector<Diag> *rows, 
     // the current ones, and an edit that changes nothing does not wait for a report that never comes.
     QVector<QPair<QString, int>> want; // path, version sent
     for (const QString &p : std::as_const(paths))
-        if (Document *d = m_editors->documentForPath(p)) {
+        if (Document *d = lspDocument(p, false)) {
             const int version = m_lsp->syncNow(d);
             if (version >= 0)
                 want.append({p, version});
         }
     auto fresh = [&] {
         for (const auto &w : std::as_const(want)) {
-            Document *d = m_editors->documentForPath(w.first);
+            Document *d = lspDocument(w.first, false);
             if (d && m_lsp->diagnosticsVersion(d) < w.second)
                 return false;
         }
@@ -2488,6 +2532,7 @@ void AgentPanel::finishRun(const QString &error)
         m_session.messages.append(e);
     }
     setBusy(false);
+    closeBackgroundDocuments();
     saveSession();
     saveJournal();
     scheduleProjectChanged();
@@ -2833,7 +2878,8 @@ QWidget *AgentPanel::emptyHint()
                              : tr("Running a command or deleting a file asks you first, except %1 commands you allowed (%2).").arg(allowed).arg(link);
     auto *l = new QLabel(tr("<p><b>Start talking to QODE.</b></p>"
                             "<p>QODE works on its own: it searches and reads your project, edits files, runs builds and tests, and reports what it did. "
-                            "Edits land as unsaved, undoable changes in your editor tabs and can be reviewed with the git gutter.</p>"
+                            "Files open in the editor get its edits as unsaved, undoable changes; other files are saved without opening a tab. "
+                            "Each change can be reviewed and rejected in the chat.</p>"
                             "<p>%1 Type <b>@</b> to point at a file.</p>").arg(asks));
     l->setWordWrap(true);
     l->setTextFormat(Qt::RichText);

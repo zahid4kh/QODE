@@ -1565,7 +1565,12 @@ bool CodeEditor::applyTextEdits(const QVector<LspTextEdit> &list)
 {
     if (isReadOnly())
         return false;
-    QTextDocument *doc = document();
+    applyTextEdits(document(), list);
+    return true;
+}
+
+void CodeEditor::applyTextEdits(QTextDocument *doc, const QVector<LspTextEdit> &list)
+{
     auto position = [doc](int line, int column) {
         const QTextBlock b = doc->findBlockByNumber(line);
         if (!b.isValid())
@@ -1597,7 +1602,6 @@ bool CodeEditor::applyTextEdits(const QVector<LspTextEdit> &list)
         c.insertText(e.text);
     }
     c.endEditBlock();
-    return true;
 }
 
 bool CodeEditor::applyOffsetEdits(const QVector<MoveRefactor::TextEdit> &edits)

@@ -53,6 +53,8 @@ A `.class` location opens the source file it was built from, taken from the libr
 
 Imports: **Alt+Enter** (`CodeEditor::codeActionsRequested` → `MainWindow::showCodeActions` → `LspManager::codeActions` / `runCodeAction`) lists the server's quick fixes ("Import → java.io.File", organize imports, refactorings); the client advertises `workspace.applyEdit`, and `workspace/applyEdit` is answered through `LspManager::setApplyEditHandler` → `MainWindow::applyWorkspaceEdit` → `CodeEditor::applyTextEdits` (one undo step per file). Kotlin completion items carry `command: jetbrains.kotlin.completion.apply` instead of a text edit (that command adds the import and inserts the text): `CodeEditor::acceptCompletion` hands such items to `setCompletionCommandRunner` → `LspManager::runCompletionCommand`, which re-requests completion at the current caret (the server's session is stale once more was typed), picks the same label/detail and runs the command, falling back to local insertion.
 
+**Documents without a tab.** `LspManager` tracks any `Document`, not only editor tabs: the QODE chat opens a background copy of a file it edited without a tab to get its diagnostics (`AgentPanel::lspDocument`, property `qodeBackground`). When a tab opens the same file, `track` untracks the background copy first (didClose before the tab's didOpen), so a server never sees one URI opened twice; deleting the copy later sends nothing.
+
 ## LSP assists (web servers first, any server that advertises the capability gets them)
 
 all requests go through `MainWindow` ([MainWindowAssist.cpp](src/window/MainWindowAssist.cpp): `wireAssists` per editor, `createAssistActions`), the editor-side state lives in [CodeEditorAssist.cpp](src/editor/CodeEditorAssist.cpp).

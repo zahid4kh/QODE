@@ -37,6 +37,8 @@ class QVBoxLayout;
 namespace mcp {
 class Manager;
 }
+class Document;
+
 namespace claudecode {
 class AttachmentBar;
 class ContextMeter;
@@ -49,7 +51,7 @@ class AgentRun;
 class AgentTurnView;
 
 // The AI panel's agent: describe a task and a Gemini or Claude model carries it out on its own with tool calls - it
-// searches and reads the project, edits files through the editor tabs, runs commands (after asking) and reports.
+// searches and reads the project, edits files (in their tab when open, else on disk), runs commands (after asking) and reports.
 // Its chats are kept apart from the plan-and-edit chat (own folder, own format).
 class AgentPanel : public QWidget
 {
@@ -136,6 +138,11 @@ private:
     void restoreTo(int index);
     QStringList revertFrom(int turn, QStringList *leftAlone); // undoes that turn and the later ones; the files changed since stay (their paths)
     QString collectDiagnostics(const QString &abs, QVector<Diag> *rows, bool afterEdit, bool settle, const std::function<bool()> &cancelled);
+    // The document the language server checks for `abs`: its editor tab, else (with `open`) a copy loaded from the disk
+    // in the background (m_background) so the chat's edits are checked without opening a tab; reloaded when the file
+    // changed since. Closed when the run ends (closeBackgroundDocuments); a tab opened meanwhile takes over (LspManager).
+    Document *lspDocument(const QString &abs, bool open);
+    void closeBackgroundDocuments();
     bool writeText(const QString &abs, const QString &text);
     void updateSlash();
     void scheduleProjectChanged();
@@ -295,6 +302,7 @@ private:
     claudecode::ContextMeter *m_meter = nullptr; // how full the context is; click compacts
     QPushButton *m_modelBtn;
     QToolButton *m_modeBtn = nullptr;     // Act / Plan / Ask
+    QHash<QString, Document *> m_background; // lspDocument: files the chat checks without a tab
     QList<QPointer<AgentRun>> m_explores; // explore sub-tasks while they run (several side by side: exploreAhead)
     QHash<QString, ToolResult> m_exploreReady; // their answers, waiting for the round's explore calls
     QVector<Message::PlanStep> m_pendingPlan;  // Apply Plan: the steps for the run it starts (Message::plan)

@@ -837,6 +837,13 @@ void LspManager::documentOpened(Document *doc)
 
 void LspManager::track(Document *doc)
 {
+    // A tab opened on a file the QODE chat had open in the background (AgentPanel::lspDocument) takes over: the copy is
+    // closed on the server first, so the file is never open twice.
+    for (auto it = m_tracked.cbegin(); it != m_tracked.cend(); ++it)
+        if (it.key() != doc && it.key()->property("qodeBackground").toBool() && Platform::samePath(it->path, doc->filePath())) {
+            untrack(it.key(), true);
+            break;
+        }
     const LspServerSpec *spec = LspServers::forFile(doc->filePath());
     if (!spec || doc->isLarge())
         return; // a large file would be parsed again on every edit, and its tokens / symbols cross the pipe each time

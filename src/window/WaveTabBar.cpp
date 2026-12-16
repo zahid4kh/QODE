@@ -27,7 +27,10 @@ public:
         setFocusPolicy(Qt::NoFocus);
         setCursor(Qt::PointingHandCursor);
         setToolTip(QTabBar::tr("Close Tab"));
-        setFixedSize(20 + int(WaveTabBar::kButtonMargin), 20); // Qt puts the button flush with the tab's edge
+        // Qt puts the button flush with the tab's right edge and centres it on the whole tab, while the
+        // label is centred on the selected shape (kShapeInset lower): the margin and the extra height
+        // at the top line the X up with the label.
+        setFixedSize(20 + int(WaveTabBar::kButtonMargin), 20 + int(WaveTabBar::kShapeInset));
         setAttribute(Qt::WA_Hover);
     }
 
@@ -40,6 +43,7 @@ protected:
         const Theme t = Theme::byName(SettingsManager::instance().theme());
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
+        p.translate(0, WaveTabBar::kShapeInset);
         const bool hot = underMouse();
         if (hot) {
             p.setPen(Qt::NoPen);
@@ -48,7 +52,7 @@ protected:
         }
         auto *bar = static_cast<QTabBar *>(parentWidget());
         const QPoint inBar = bar->mapFromGlobal(QCursor::pos());
-        const int index = bar->tabAt(mapToParent(rect().center()));
+        const int index = bar->tabAt(mapToParent(QPoint(10, 10 + int(WaveTabBar::kShapeInset))));
         const bool active = hot || index == bar->currentIndex() || index == bar->tabAt(inBar);
         QPen pen(active ? t.editorFg : t.textMuted, 1.5);
         pen.setCapStyle(Qt::RoundCap);

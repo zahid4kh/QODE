@@ -36,6 +36,7 @@ SOURCES += \
     $$PWD/TestChatFeatures.cpp \
     $$PWD/TestGhostText.cpp \
     $$PWD/TestInlineEdit.cpp \
+    $$PWD/TestSelection.cpp \
     $$PWD/TestMeaningSearch.cpp \
     $$PWD/TestMcp.cpp \
     $$PWD/TestAndroidDevice.cpp \

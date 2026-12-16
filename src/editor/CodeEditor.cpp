@@ -154,6 +154,7 @@ CodeEditor::CodeEditor(QWidget *parent)
     setupAssists();
     setupPredictions();
     setupGhost();
+    setupSelection();
 
     setFrameShape(QFrame::NoFrame);
     setStyleSheet(QStringLiteral("QPlainTextEdit { border: none; border-radius: 0; }")); // no focus ring inside the island
@@ -543,12 +544,8 @@ void CodeEditor::refreshSelections()
     updateGuideScope();
     QList<QTextEdit::ExtraSelection> extra;
 
-    QTextEdit::ExtraSelection line;
-    line.format.setBackground(m_currentLine);
-    line.format.setProperty(QTextFormat::FullWidthSelection, true);
-    line.cursor = textCursor();
-    line.cursor.clearSelection();
-    extra.append(line);
+    // The current line and the selections (the extra carets' too) are painted under the text by paintText().
+    viewport()->update();
     if (!m_breakpoints.isEmpty() || m_execLine >= 0) {
         const Theme theme = Theme::byName(SettingsManager::instance().theme());
         QColor bp = theme.danger, exec = theme.warning;
@@ -635,7 +632,6 @@ void CodeEditor::refreshSelections()
         extra.append(sel);
     }
     appendPredictionSelections(extra);
-    appendCursorSelections(extra);
     extra += m_inlineMarks;
     setExtraSelections(extra);
     m_lineArea->update();
@@ -996,7 +992,7 @@ void CodeEditor::updateGuideScope()
 
 void CodeEditor::paintEvent(QPaintEvent *event)
 {
-    QPlainTextEdit::paintEvent(event);
+    paintText(event); // QPlainTextEdit::paintEvent, with the selections painted under the text
     if (m_indentGuides)
         paintIndentGuides();
     paintFoldMarkers();

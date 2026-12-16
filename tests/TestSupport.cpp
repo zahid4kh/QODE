@@ -5,6 +5,7 @@
 #include "agent/AgentPanel.h"
 #include "mcp/McpManager.h"
 #include "ai/AiInput.h"
+#include "editor/CodeEditor.h"
 #include "editor/EditorManager.h"
 #include "settings/SettingsManager.h"
 #include "window/MainWindow.h"
@@ -499,4 +500,27 @@ void QodeTest::openFinishedChat(AgentPanel *chat)
 QString QodeTest::rulesFile(AgentPanel *chat)
 {
     return chat->rulesFile();
+}
+
+QHash<qint64, QPair<qreal, qreal>> QodeTest::selectionSpans(CodeEditor *ed)
+{
+    QHash<qint64, QPair<qreal, qreal>> out;
+    for (auto it = ed->m_selSpans.cbegin(); it != ed->m_selSpans.cend(); ++it)
+        out.insert(it.key(), {it->x1, it->x2});
+    return out;
+}
+
+bool QodeTest::selectionMoving(CodeEditor *ed)
+{
+    return ed->m_selTimer->isActive();
+}
+
+qreal QodeTest::selectionFade(CodeEditor *ed)
+{
+    return ed->m_fadeAlpha;
+}
+
+qint64 QodeTest::selectionKey(int blockNumber, int line)
+{
+    return CodeEditor::lineKey(blockNumber, line);
 }

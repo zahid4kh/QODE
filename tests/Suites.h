@@ -156,3 +156,16 @@ private slots:
     void closeWithProposalOpen();
     void ghostStaysOutOfTheWay();
 };
+
+class TestSelection : public QObject
+{
+    Q_OBJECT
+private slots:
+    void growsFromTheAnchorAndSettles();
+    void multiLineSelectionCoversLineBreaks();
+    void clearedSelectionFadesOut();
+    void typingOverASelectionDoesNotFade();
+    void selectedTextKeepsSyntaxColours();
+    void cornersAreRounded();
+    void extraCaretsSelectionsArePainted();
+};

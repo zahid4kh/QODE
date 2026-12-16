@@ -650,23 +650,6 @@ void CodeEditor::columnSelect(const QPoint &viewportPos)
 
 // --- Painting --------------------------------------------------------------------------------------------
 
-void CodeEditor::appendCursorSelections(QList<QTextEdit::ExtraSelection> &extra) const
-{
-    if (m_extraCursors.isEmpty())
-        return;
-    QTextCharFormat f;
-    f.setBackground(palette().brush(QPalette::Highlight));
-    f.setForeground(palette().brush(QPalette::HighlightedText));
-    for (const QTextCursor &c : m_extraCursors) {
-        if (!c.hasSelection())
-            continue;
-        QTextEdit::ExtraSelection sel;
-        sel.format = f;
-        sel.cursor = c;
-        extra.append(sel);
-    }
-}
-
 void CodeEditor::paintExtraCursors()
 {
     if (m_extraCursors.isEmpty())

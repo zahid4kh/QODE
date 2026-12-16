@@ -348,6 +348,7 @@ SOURCES += \
     src/editor/CodeEditorAssist.cpp \
     src/editor/CodeEditorPredict.cpp \
     src/editor/CodeEditorGhost.cpp \
+    src/editor/CodeEditorSelection.cpp \
     src/editor/GhostText.cpp \
     src/editor/CodeEditorFold.cpp \
     src/editor/CodeEditorTyping.cpp \

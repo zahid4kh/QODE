@@ -252,6 +252,50 @@ QString sourceEntry(const QString &sources, const QString &rel)
     return best;
 }
 
+// "21" for a JDK whose `release` file says JAVA_VERSION="21.0.9" ("1.8.0_412" -> "8"), "" when unknown.
+QString jdkMajor(const QString &home)
+{
+    QFile f(home + QStringLiteral("/release"));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    static const QRegularExpression re(QStringLiteral(R"(^JAVA_VERSION="(?:1\.)?(\d+))"), QRegularExpression::MultilineOption);
+    return re.match(QString::fromUtf8(f.readAll())).captured(1);
+}
+
+// The JDK's own sources: lib/src.zip (JDK 9+; a dangling link when the distro's source package is not installed),
+// src.zip (JDK 8).
+QString jdkSourcesOf(const QString &home)
+{
+    for (const QString &rel : {QStringLiteral("/lib/src.zip"), QStringLiteral("/src.zip")})
+        if (QFileInfo(home + rel).isFile()) // follows links: false for a dangling one
+            return home + rel;
+    return {};
+}
+
+// src.zip for the JDK at `home`, else that of another JDK of the same major version beside it (/usr/lib/jvm/*,
+// ~/.jdks/*): java.io.File of 21.0.8 and of 21.0.9 are read the same way.
+QString jdkSourcesZip(const QString &home)
+{
+    const QString own = jdkSourcesOf(home);
+    if (!own.isEmpty())
+        return own;
+    const QString major = jdkMajor(home);
+    if (major.isEmpty())
+        return {};
+    QStringList parents{QFileInfo(home).absolutePath(), QDir::homePath() + QStringLiteral("/.jdks")};
+    parents.removeDuplicates();
+    for (const QString &parent : std::as_const(parents))
+        for (const QFileInfo &d : QDir(parent).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            const QString other = d.absoluteFilePath();
+            if (jdkMajor(other) != major)
+                continue;
+            const QString zip = jdkSourcesOf(other);
+            if (!zip.isEmpty())
+                return zip;
+        }
+    return {};
+}
+
 } // namespace
 
 namespace JarSource {
@@ -259,6 +303,40 @@ namespace JarSource {
 QString lastFailure() { return g_failure; }
 QString lastMissingSourcesJar() { return g_missingJar; }
 bool lastWasClass() { return g_class; }
+
+QPair<int, int> declarationIn(const QString &path, const QString &word)
+{
+    QFile f(path);
+    if (word.isEmpty() || !f.open(QIODevice::ReadOnly))
+        return {-1, -1};
+    const bool java = path.endsWith(QLatin1String(".java"));
+    QString names = QRegularExpression::escape(word);
+    if (java && word.at(0).isLower()) {
+        const QString cap = word.at(0).toUpper() + word.mid(1);
+        names += QStringLiteral("|get") + QRegularExpression::escape(cap) + QStringLiteral("|is") + QRegularExpression::escape(cap);
+    }
+    const QRegularExpression type(QStringLiteral(R"(\b(?:class|object|interface|fun|val|var|typealias|enum|record|@interface)\s+(?:<[^>]*>\s*)?(?:[\w.<>?, ]+\.)?()") +
+                                  QRegularExpression::escape(word) + QStringLiteral(R"()\b)"));
+    // A Java method: modifiers, a return type, the name, "(" (calls inside bodies have no modifiers before them).
+    const QRegularExpression method(QStringLiteral(R"(^\s*(?:(?:public|protected|private|static|final|abstract|synchronized|native|default)\s+)+(?:<[^>]*>\s*)?[\w.<>\[\],? ]+\s+()") +
+                                    names + QStringLiteral(R"()\s*\()"));
+    QPair<int, int> firstMethod{-1, -1};
+    for (int n = 0; !f.atEnd(); ++n) {
+        const QString text = QString::fromUtf8(f.readLine());
+        const QString t = text.trimmed();
+        if (t.startsWith(QLatin1Char('*')) || t.startsWith(QLatin1String("/*")) || t.startsWith(QLatin1String("//")))
+            continue; // "the class File" in a doc comment
+        const QRegularExpressionMatch m = type.match(text);
+        if (m.hasMatch())
+            return {n, int(m.capturedStart(1))};
+        if (java && firstMethod.first < 0) {
+            const QRegularExpressionMatch mm = method.match(text);
+            if (mm.hasMatch())
+                firstMethod = {n, int(mm.capturedStart(1))};
+        }
+    }
+    return firstMethod;
+}
 
 Coordinates coordinatesOf(const QString &jarPath)
 {
@@ -284,7 +362,7 @@ Coordinates coordinatesOf(const QString &jarPath)
     return {};
 }
 
-bool isJarUri(const QString &uri) { return uri.startsWith(QLatin1String("jar:")); }
+bool isJarUri(const QString &uri) { return uri.startsWith(QLatin1String("jar:")) || uri.startsWith(QLatin1String("jrt:")); }
 
 QString extract(const QString &uri, QString *error)
 {
@@ -297,6 +375,39 @@ QString extract(const QString &uri, QString *error)
     if (!split(uri, &jar, &entry)) {
         *e = QStringLiteral("Unsupported location: %1").arg(uri);
         return {};
+    }
+    if (uri.startsWith(QLatin1String("jrt:"))) {
+        // A JDK class: "jrt:///usr/lib/jvm/java-21-openjdk-amd64!/java.base/java/io/File.class" (kotlin-lsp). Its
+        // source is <module>/<package>/<Outer>.java in the JDK's src.zip ("java/io/File.java" in JDK 8's).
+        const QString home = jar;
+        const int slash = entry.indexOf(QLatin1Char('/'));
+        QString rel = entry.mid(slash + 1);
+        const QString cls = QFileInfo(rel).completeBaseName();
+        const QString outer = cls.left(cls.indexOf(QLatin1Char('$')) < 0 ? cls.size() : cls.indexOf(QLatin1Char('$')));
+        rel = rel.left(rel.lastIndexOf(QLatin1Char('/')) + 1) + outer + QStringLiteral(".java");
+        const QString zip = jdkSourcesZip(home);
+        if (zip.isEmpty()) {
+            // Debian / Ubuntu ship the sources apart: /usr/lib/jvm/java-21-openjdk-amd64 -> openjdk-21-source.
+            static const QRegularExpression debian(QStringLiteral(R"(^/usr/lib/jvm/java-(\d+)-openjdk)"));
+            const QRegularExpressionMatch m = debian.match(home);
+            g_failure = m.hasMatch() ? QStringLiteral("No JDK sources for %1: install the openjdk-%2-source package").arg(outer, m.captured(1))
+                                     : QStringLiteral("No JDK sources for %1: %2 has no src.zip").arg(outer, QDir::toNativeSeparators(home));
+            *e = g_failure;
+            return {};
+        }
+        QString found = sourceEntry(zip, entry.left(slash + 1) + rel);
+        if (found.isEmpty())
+            found = sourceEntry(zip, rel);
+        if (found.isEmpty()) {
+            g_failure = QStringLiteral("%1 is not in the JDK's src.zip").arg(outer);
+            *e = g_failure;
+            return {};
+        }
+        const QString path = extract(QStringLiteral("jar://") + QString::fromLatin1(QUrl::toPercentEncoding(zip, "/")) + QStringLiteral("!/") +
+                                         QString::fromLatin1(QUrl::toPercentEncoding(found, "/")),
+                                     error);
+        g_class = !path.isEmpty();
+        return path;
     }
     if (entry.endsWith(QLatin1String(".class"))) {
         // Compiled code is unreadable: open the source file it was built from, from the library's sources jar.

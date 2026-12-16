@@ -35,6 +35,7 @@ int main(int argc, char *argv[])
     run(TestGhostText());
     run(TestInlineEdit());
     run(TestSelection());
+    run(TestLsp());
     run(TestMeaningSearch());
     run(TestMcp());
     run(TestAndroidPure());

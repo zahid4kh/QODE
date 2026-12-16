@@ -429,21 +429,10 @@ void MainWindow::goToDefinition(CodeEditor *editor, int line, int column, LspMan
                 // Only the class was known: jump to where the name under the caret is declared, else the top.
                 target = 0;
                 col = 0;
-                QFile f(loc.path);
-                if (!word.isEmpty() && f.open(QIODevice::ReadOnly)) {
-                    const QRegularExpression re(QStringLiteral("\\b(?:class|object|interface|fun|val|var|typealias|enum class|data class|sealed class)\\s+(?:<[^>]*>\\s*)?(?:[\\w.<>?, ]+\\.)?(") +
-                                                QRegularExpression::escape(word) + QStringLiteral(")\\b"));
-                    int n = 0;
-                    while (!f.atEnd()) {
-                        const QString text = QString::fromUtf8(f.readLine());
-                        const QRegularExpressionMatch m = re.match(text);
-                        if (m.hasMatch()) {
-                            target = n;
-                            col = int(m.capturedStart(1));
-                            break;
-                        }
-                        ++n;
-                    }
+                const QPair<int, int> at = JarSource::declarationIn(loc.path, word);
+                if (at.first >= 0) {
+                    target = at.first;
+                    col = at.second;
                 }
             }
             m_editors->openFileAt(loc.path, target + 1, col + 1);

@@ -172,3 +172,13 @@ private slots:
     void chatInputWrappedLinesEachGetASpan();
     void chatInputPlaceholderStillShows();
 };
+
+class TestLsp : public QObject
+{
+    Q_OBJECT
+private slots:
+    void jdkClassOpensFromSrcZip();
+    void jdkSourcesFromAnotherJdkOfTheSameVersion();
+    void jdkWithoutSourcesSaysWhatToInstall();
+    void declarationFoundInJavaAndKotlin();
+};

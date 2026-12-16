@@ -161,7 +161,7 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 
 ---
 
-### 5. Meaning search with whichever key the user has
+### 5. Meaning search with whichever key the user has — ✅ DONE
 **Audit:** Improve, Medium. **Verdict:** **Needs rework** (see section 0).
 
 **Now:** `CodeIndex` ranks with BM25 (local, always on), plus Gemini `gemini-embedding-2` cosine when `ai/codeEmbeddings` is on and a **Gemini** key exists, merged by RRF. A Claude-only user gets keywords only, and the note says so.
@@ -181,6 +181,8 @@ Legend per item: **Audit** = the audit's own label (Improve/New, Micro/Medium/Bi
 **Test:** with a Claude-only key, semantic_search "where is the login handled" finds the auth file. With the switch off, no network request is made (check with `ANTHROPIC_BASE_URL` pointing at a dead port).
 
 **Files:** `agent/CodeIndex.{h,cpp}`, `agent/AgentPanel.cpp` (menu), `dev-docs/agent.md`.
+
+**Done (December 2026):** related words (weighted 0.4), declared-name boost and proximity boost in the keyword ranking; Claude reranking with Haiku as a third mode; the header menu offers Gemini Embeddings / Claude Reranking / Off. Symbol boosts use the index's own declared names instead of LSP `workspace/symbol` (same effect, no server needed). Tested against a local stand-in for the Messages API, not yet with a real Claude key.
 
 ---
 

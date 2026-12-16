@@ -26,6 +26,10 @@ bool isProse(const QString &rel);
 // escapesqlparams, escape, sql, param), lightly stemmed (sanitize / sanitized / sanitizing → sanitiz), stop words dropped.
 QStringList terms(const QString &text);
 quint32 termHash(const QString &term);
+// Terms that often name the same thing in code as `term` (a term as terms() gives it: "login" → auth, authent, signin,
+// credential…), from a small hand-made list; empty for most terms. A stop word terms() drops ("delete") is also a key,
+// given lowercased as typed. The keyword ranking counts them at a lower weight.
+QStringList relatedTerms(const QString &term);
 
 // What the embedding model reads for a section, and the key its vector is stored under (16 bytes of SHA-1).
 QString embedText(const QString &rel, const Section &section, const QStringList &lines);

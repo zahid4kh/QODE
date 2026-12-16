@@ -4,21 +4,29 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPair>
 #include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 
+class ClaudeClient;
 class QNetworkAccessManager;
 class QNetworkReply;
 class QThread;
 class QTimer;
 
 // The codebase index behind the chat's semantic_search tool: every text file of the project split into sections
-// (CodeChunks), ranked two ways and merged with reciprocal rank fusion:
-//   - keywords: BM25 over identifier parts, the section's declared names and its path; local, always on;
-//   - meaning: Gemini embeddings (gemini-embedding-2, 768 dims) when a Gemini key is set and the option is on.
+// (CodeChunks), ranked by keywords and, depending on the meaning mode (SettingsManager::codeMeaning), by meaning:
+//   - keywords: BM25 over identifier parts, the section's declared names and its path, plus related words at a lower
+//     weight (relatedTerms), a boost for sections that declare the name asked for and for sections where the query's
+//     words stand close together; local, always on;
+//   - "embeddings": Gemini embeddings (gemini-embedding-2, 768 dims) when a Gemini key is set, merged with the keyword
+//     ranking by reciprocal rank fusion;
+//   - "rerank": Claude Haiku reorders the best keyword matches of each search (one small request per search) when a
+//     Claude key is set: meaning search for those without a Gemini key, since Anthropic has no embeddings API;
+//   - "off": keywords only, nothing leaves the computer.
 // Sections are rebuilt from disk on a worker thread when a file's mtime/size changes; vectors are stored under a hash of
 // the text they were made from (~/.cache/QODE-AGENTIC/code-index/<project>.vec), so only new or changed sections are
 // sent to Google, also across restarts. The model never sees the index, only the sections a search returns.
@@ -31,11 +39,15 @@ public:
         int start = 0, end = 0;  // 1-based lines, inclusive
         QString symbol;
         bool keyword = false, meaning = false; // which ranking found it
+        bool reranked = false;                 // Claude put it at this place
     };
     struct Status {
         bool building = false;
         int files = 0, sections = 0;
-        bool embeddingsOn = false, hasKey = false;
+        QString mode;           // embeddings | rerank | off
+        bool embeddingsOn = false, hasKey = false; // hasKey: a Gemini key
+        bool hasClaudeKey = false;
+        QString rerankError;    // last reranking failure
         int embedded = 0;       // sections in the embedding scope with a vector
         int embedTotal = 0;     // sections in the embedding scope (all of them without a scope)
         bool paused = false;    // embedding paused by the user
@@ -56,9 +68,10 @@ public:
     // Drops the sections (not the vectors) and indexes everything again.
     void rebuild();
 
+    static QString meaningMode();
     static bool embeddingsEnabled();
-    void setEmbeddingsEnabled(bool on);
-    // The Gemini key may have been added or removed.
+    void setMeaningMode(const QString &mode);
+    // A Gemini or Claude key may have been added or removed.
     void keyChanged();
     // Per project (SettingsManager::codeIndexOptions): no embedding requests while paused (searches still embed their
     // query), and only sections under these project-relative folders are embedded ("" list = the whole project).
@@ -107,8 +120,13 @@ private:
     void dropFile(const QString &rel);
     void refreshNow(const QString &scope);
     bool waitForJob(int ms);
-    double bm25(const Entry &e, const QVector<quint32> &query) const;
+    double bm25(const Entry &e, const QVector<QPair<quint32, double>> &query) const;
     double idf(quint32 term) const;
+
+    // Claude reranking: `blocks` are the candidates' texts as Claude reads them; `order` gets the positions of the
+    // relevant ones in `blocks`, best first (empty: none of them helps).
+    bool rerank(const QString &query, const QStringList &blocks, QVector<int> *order, QString *error);
+    QString claudeKey() const;
 
     // embeddings
     QString apiKey() const;
@@ -148,4 +166,10 @@ private:
     int m_batchChars = 60000;              // adapts to the key's per-minute token limit
     int m_gapMs = 700;                     // between batches
     QHash<QString, QVector<float>> m_queryCache;
+
+    ClaudeClient *m_claude = nullptr;
+    QHash<QByteArray, QVector<int>> m_rerankCache; // hash of query + candidates → order
+    QString m_rerankError;
+    bool m_rerankBlocked = false;          // the Claude key was rejected: wait for keyChanged()
+    qint64 m_rerankPauseUntil = 0;         // after another failure, keywords only until then (ms since epoch)
 };

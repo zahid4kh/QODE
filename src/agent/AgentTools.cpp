@@ -802,7 +802,10 @@ ToolResult AgentTools::semanticSearch(const QJsonObject &a)
         if (h.start > end)
             continue;
         files.insert(h.path);
-        const QString found = h.keyword && h.meaning ? QStringLiteral("keywords+meaning") : h.meaning ? QStringLiteral("meaning") : QStringLiteral("keywords");
+        const QString found = h.reranked                 ? QStringLiteral("keywords, ranked by Claude")
+                              : h.keyword && h.meaning ? QStringLiteral("keywords+meaning")
+                              : h.meaning              ? QStringLiteral("meaning")
+                                                       : QStringLiteral("keywords");
         const QString head = QStringLiteral("%1:%2-%3%4  [%5]")
                                  .arg(h.path, QString::number(h.start), QString::number(end), h.symbol.isEmpty() ? QString() : QStringLiteral("  ") + h.symbol, found);
         if (out.size() >= kTotalChars) {

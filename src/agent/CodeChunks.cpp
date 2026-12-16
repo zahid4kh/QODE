@@ -4,6 +4,7 @@
 
 #include <QCryptographicHash>
 #include <QFileInfo>
+#include <QHash>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -274,6 +275,69 @@ QVector<Section> split(const QStringList &lines, bool prose)
         }
     }
     return out;
+}
+
+QStringList relatedTerms(const QString &term)
+{
+    // Words a question uses for what code calls by another name. Generic verbs (get, run, new, check) are left out:
+    // they would pull in half the project.
+    static const char *const groups[] = {
+        "auth authenticate authentication authenticator login logon logout signin signon signout credential password session",
+        "authorize authorization permission role access privilege acl",
+        "delete remove erase destroy unlink drop purge trash",
+        "create insert add append",
+        "update modify edit patch",
+        "fetch retrieve download load request",
+        "save store persist write upload",
+        "config configuration setting settings option options preference preferences",
+        "error exception failure fault panic crash",
+        "user account profile member customer",
+        "start launch begin boot startup",
+        "stop terminate shutdown quit exit kill abort cancel",
+        "send post publish dispatch emit notify",
+        "search find lookup query filter match",
+        "render draw paint display",
+        "parse decode deserialize unmarshal",
+        "serialize encode marshal stringify",
+        "log logger logging trace",
+        "cache memo memoize",
+        "db database sql sqlite repository dao",
+        "http api endpoint route router handler controller",
+        "theme color colour palette style",
+        "message notification alert toast",
+        "copy clone duplicate",
+        "sort order rank",
+        "validate validation verify sanitize sanitizer",
+        "retry backoff timeout",
+        "test spec",
+        "image picture photo bitmap icon",
+        "email mail smtp",
+        "payment billing invoice checkout",
+        "upload attachment file",
+        "schedule cron timer job",
+    };
+    static const QHash<QString, QStringList> map = [] {
+        QHash<QString, QStringList> m;
+        for (const char *g : groups) {
+            QStringList stems, dropped; // dropped: stop words ("delete", "new"), which only lead to the others
+            for (const QString &w : QString::fromLatin1(g).split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+                const QStringList ts = terms(w);
+                if (ts.isEmpty())
+                    dropped << w;
+                for (const QString &t : ts)
+                    if (!stems.contains(t))
+                        stems << t;
+            }
+            for (const QString &t : std::as_const(stems))
+                for (const QString &other : std::as_const(stems))
+                    if (other != t && !m[t].contains(other))
+                        m[t] << other;
+            for (const QString &w : std::as_const(dropped))
+                m[w] = stems;
+        }
+        return m;
+    }();
+    return map.value(term);
 }
 
 QStringList terms(const QString &text)

@@ -283,9 +283,11 @@ public:
     // offers a choice (PowerShell or Git Bash).
     QString aiShell() const;
     void setAiShell(const QString &id);
-    // The codebase index also ranks by meaning with Gemini embeddings (sends code sections to Google), global; default on.
-    bool codeEmbeddings() const;
-    void setCodeEmbeddings(bool on);
+    // How the codebase index ranks by meaning, global: "embeddings" (Gemini embeddings, sends code sections to Google;
+    // the default), "rerank" (Claude Haiku reorders each search's best keyword matches) or "off" (keywords only).
+    // Read from the older ai/codeEmbeddings switch until it is set.
+    QString codeMeaning() const;
+    void setCodeMeaning(const QString &mode);
     // The welcome page's "Set up QODE chat" card was closed with Not now (global).
     bool chatSetupDismissed() const;
     // The QODE version that last ran ("" before the first start): an upgrade shows a What's new button once.

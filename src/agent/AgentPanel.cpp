@@ -763,8 +763,7 @@ void AgentPanel::editApiKeyFor(AiEnv::Provider p)
     AiKeyDialog dlg(p, this);
     dlg.exec();
     updateNotice();
-    if (p == AiEnv::Provider::Gemini)
-        m_index->keyChanged();
+    m_index->keyChanged();
 }
 
 void AgentPanel::focusInput()
@@ -967,6 +966,8 @@ void AgentPanel::updateIndexButton()
         tip += tr("\n%1 files, %2 sections").arg(QLocale().toString(st.files), QLocale().toString(st.sections));
     if (st.embeddingsOn && st.hasKey && st.sections > 0 && !st.building)
         tip += tr("\nMeaning: %1 of %2 sections").arg(QLocale().toString(st.embedded), QLocale().toString(st.sections));
+    else if (st.mode == QLatin1String("rerank") && st.hasClaudeKey)
+        tip += tr("\nMeaning: Claude reranks each search");
     m_indexBtn->setToolTip(tip);
 }
 
@@ -983,9 +984,16 @@ void AgentPanel::rebuildIndexMenu()
     }
     info(st.building ? tr("Indexing the project…")
                      : tr("%1 files, %2 sections indexed").arg(QLocale().toString(st.files), QLocale().toString(st.sections)));
-    if (!st.embeddingsOn)
+    if (st.mode == QLatin1String("off"))
         info(tr("Keyword ranking only"));
-    else if (!st.hasKey)
+    else if (st.mode == QLatin1String("rerank")) {
+        if (!st.hasClaudeKey)
+            info(tr("Claude reranking needs a Claude API key"));
+        else if (!st.rerankError.isEmpty())
+            info(st.rerankError.left(120));
+        else
+            info(tr("Claude Haiku reranks the best keyword matches of each search"));
+    } else if (!st.hasKey)
         info(tr("Meaning search needs a Gemini API key"));
     else if (!st.error.isEmpty())
         info(st.error.left(120));
@@ -998,15 +1006,32 @@ void AgentPanel::rebuildIndexMenu()
         info(line);
     } else
         info(tr("Meaning search ready"));
-    if (!m_index->embedScope().isEmpty())
+    if (st.embeddingsOn && !m_index->embedScope().isEmpty())
         info(tr("Embedding only: %1").arg(m_index->embedScope().join(QStringLiteral(", "))).left(160));
     menu->addSeparator();
-    QAction *meaning = menu->addAction(tr("Search by meaning with Gemini embeddings"));
-    meaning->setCheckable(true);
-    meaning->setChecked(st.embeddingsOn);
-    meaning->setToolTip(tr("Sends the project's code sections (never secret files) to Google's embedding API once; "
-                           "afterwards only new or changed sections are sent. Off: keyword ranking only, nothing leaves this computer."));
-    connect(meaning, &QAction::toggled, this, [this](bool on) { m_index->setEmbeddingsEnabled(on); });
+    info(tr("Search by meaning with:")); // a section title does not show in every style
+    auto *modes = new QActionGroup(menu);
+    auto addMode = [&](const QString &mode, const QString &label, const QString &tip) {
+        QAction *a = menu->addAction(label);
+        a->setCheckable(true);
+        a->setChecked(st.mode == mode);
+        a->setToolTip(tip);
+        modes->addAction(a);
+        connect(a, &QAction::triggered, this, [this, mode] { m_index->setMeaningMode(mode); });
+    };
+    addMode(QStringLiteral("embeddings"), tr("Gemini Embeddings"),
+            tr("Sends the project's code sections (never secret files) to Google's embedding API once; afterwards only new or "
+               "changed sections are sent. Each search sends its question. Needs a Gemini API key."));
+    addMode(QStringLiteral("rerank"), tr("Claude Reranking"),
+            tr("Each search sends its question and the first lines of its 30 best keyword matches (never secret files, secrets "
+               "masked) to Claude Haiku, which puts the relevant ones first. One small request per search (a few thousand "
+               "tokens, billed to your Claude key); nothing is sent ahead of time. Needs a Claude API key."));
+    addMode(QStringLiteral("off"), tr("Off (keywords only, nothing leaves this computer)"),
+            tr("Keyword ranking only: names, related words and how close the words stand. No network requests."));
+    menu->setToolTipsVisible(true);
+    menu->addSeparator();
+    if (st.mode == QLatin1String("rerank") && !st.hasClaudeKey)
+        menu->addAction(tr("Claude API key…"), this, [this] { editApiKeyFor(AiEnv::Provider::Claude); });
     if (st.embeddingsOn && !st.hasKey)
         menu->addAction(tr("Gemini API key…"), this, [this] { editApiKeyFor(AiEnv::Provider::Gemini); });
     if (st.embeddingsOn && st.hasKey) {

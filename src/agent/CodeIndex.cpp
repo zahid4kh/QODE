@@ -2,12 +2,16 @@
 #include "platform/Platform.h"
 #include "app/NetworkManager.h"
 
+#include "agent/AgentToolHelpers.h"
 #include "ai/AiEnv.h"
+#include "ai/ClaudeClient.h"
 #include "ai/GeminiClient.h"
 #include "settings/SettingsManager.h"
 #include "editor/TextEncoding.h"
 
+#include <QCryptographicHash>
 #include <QDataStream>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -19,6 +23,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QThread>
 #include <QTimer>
@@ -43,6 +48,10 @@ constexpr int kFusionK = 60;         // reciprocal rank fusion constant
 constexpr quint32 kMagic = 0x51434958; // "QCIX"
 constexpr quint32 kVersion = 1;
 const char kModel[] = "gemini-embedding-2";
+const char kRerankModel[] = "claude-haiku-5-5";
+constexpr int kRerankCandidates = 30; // keyword matches Claude reorders, at most 3 per file
+constexpr int kRerankLines = 12;      // lines of each section it reads
+constexpr double kRelatedWeight = 0.4;
 
 QString endpoint(const char *method)
 {
@@ -67,6 +76,47 @@ QStringList linesOf(const QString &text)
     if (!lines.isEmpty() && lines.last().isEmpty())
         lines.removeLast();
     return lines;
+}
+
+// A declared name as the query might spell it: the last part of a qualified name, lowercased, without underscores.
+QString plainName(QString name)
+{
+    for (const QLatin1String sep : {QLatin1String("::"), QLatin1String(".")})
+        if (name.contains(sep))
+            name = name.section(sep, -1);
+    return name.toLower().remove(QLatin1Char('_'));
+}
+
+// How close together the query's words stand in a section: the share of neighbouring query terms (in the query's order)
+// found within three terms of each other. 0 for a one-word query.
+double proximity(const QStringList &lines, int start, int end, const QStringList &queryTerms)
+{
+    if (queryTerms.size() < 2)
+        return 0;
+    QHash<QString, QVector<int>> at;
+    int pos = 0;
+    for (int i = start - 1; i < end && i < lines.size(); ++i)
+        for (const QString &t : terms(lines.at(i).left(400))) {
+            if (queryTerms.contains(t))
+                at[t].append(pos);
+            ++pos;
+        }
+    int near = 0;
+    for (int q = 0; q + 1 < queryTerms.size(); ++q) {
+        const QVector<int> a = at.value(queryTerms.at(q)), b = at.value(queryTerms.at(q + 1));
+        bool found = false;
+        for (int x : a) {
+            for (int y : b)
+                if (std::abs(x - y) <= 3) {
+                    found = true;
+                    break;
+                }
+            if (found)
+                break;
+        }
+        near += found;
+    }
+    return double(near) / (queryTerms.size() - 1);
 }
 
 struct JobTask {
@@ -188,6 +238,10 @@ void CodeIndex::setProject(const QString &root, const QString &cacheFile)
     m_vectors.clear();
     m_skip.clear();
     m_queryCache.clear();
+    m_rerankCache.clear();
+    m_rerankError.clear();
+    m_rerankBlocked = false;
+    m_rerankPauseUntil = 0;
     m_error.clear();
     m_blocked = false;
     m_vectorsDirty = false;
@@ -390,18 +444,18 @@ double CodeIndex::idf(quint32 term) const
     return std::log(1.0 + (n - df + 0.5) / (df + 0.5));
 }
 
-double CodeIndex::bm25(const Entry &e, const QVector<quint32> &query) const
+double CodeIndex::bm25(const Entry &e, const QVector<QPair<quint32, double>> &query) const
 {
     constexpr double k1 = 1.2, b = 0.75;
     const double avg = m_sectionCount > 0 ? double(m_totalLength) / m_sectionCount : 1.0;
     double score = 0;
-    for (quint32 q : query) {
+    for (const auto &[q, weight] : query) {
         const quint64 low = quint64(q) << 32;
         const auto it = std::lower_bound(e.terms.cbegin(), e.terms.cend(), low);
         if (it == e.terms.cend() || quint32(*it >> 32) != q)
             continue;
         const double tf = double(*it & 0xffffffffu);
-        score += idf(q) * tf * (k1 + 1) / (tf + k1 * (1 - b + b * e.length / avg));
+        score += weight * idf(q) * tf * (k1 + 1) / (tf + k1 * (1 - b + b * e.length / avg));
     }
     return score;
 }
@@ -457,13 +511,51 @@ QVector<CodeIndex::Hit> CodeIndex::search(const QString &query, const QString &s
         return {};
     }
 
-    // keywords
-    QVector<quint32> qterms;
-    for (const QString &t : terms(query)) {
-        const quint32 h = termHash(t);
-        if (!qterms.contains(h))
-            qterms.append(h);
+    // Section lines, read once per search (the overlay's text for unsaved buffers); proximity and reranking need them.
+    QHash<QString, QStringList> lineCache;
+    auto linesFor = [&](const QString &rel) -> QStringList {
+        const auto it = lineCache.constFind(rel);
+        if (it != lineCache.cend())
+            return *it;
+        QString text;
+        if (overlay.contains(rel)) {
+            text = overlay.value(rel);
+        } else {
+            QFile f(m_root + QLatin1Char('/') + rel);
+            if (f.open(QIODevice::ReadOnly) && f.size() <= kMaxFileBytes)
+                text = TextEncoding::decode(f.readAll()).text;
+        }
+        text.remove(QLatin1Char('\r'));
+        const QStringList lines = linesOf(text);
+        lineCache.insert(rel, lines);
+        return lines;
+    };
+
+    // keywords: the query's terms, then related words at a lower weight
+    QStringList queryTerms;
+    for (const QString &t : terms(query))
+        if (!queryTerms.contains(t))
+            queryTerms << t;
+    QVector<QPair<quint32, double>> qterms;
+    QSet<quint32> seen;
+    for (const QString &t : std::as_const(queryTerms))
+        if (!seen.contains(termHash(t))) {
+            seen.insert(termHash(t));
+            qterms.append({termHash(t), 1.0});
+        }
+    // A declared name the query spells out ("open file", "openFile", "open_file") ranks its section first.
+    QString joined;
+    QStringList words;
+    for (const QString &w : query.toLower().split(QRegularExpression(QStringLiteral("[^a-z0-9_]+")), Qt::SkipEmptyParts)) {
+        words << QString(w).remove(QLatin1Char('_'));
+        joined += words.last();
     }
+    for (const QString &t : queryTerms + words)
+        for (const QString &r : relatedTerms(t))
+            if (!seen.contains(termHash(r))) {
+                seen.insert(termHash(r));
+                qterms.append({termHash(r), kRelatedWeight});
+            }
     QVector<QPair<double, int>> byKeyword;
     if (!qterms.isEmpty()) {
         for (int i = 0; i < refs.size(); ++i) {
@@ -472,6 +564,24 @@ QVector<CodeIndex::Hit> CodeIndex::search(const QString &query, const QString &s
                 byKeyword.append({s, i});
         }
         std::sort(byKeyword.begin(), byKeyword.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+        byKeyword.resize(qMin(byKeyword.size(), qsizetype(kRanked * 3)));
+        for (auto &k : byKeyword) {
+            const Ref &ref = refs.at(k.second);
+            double boost = 1.0;
+            for (const QString &name : ref.entry->section.symbols) {
+                const QString plain = plainName(name);
+                if (plain.size() < 3)
+                    continue;
+                if (plain == joined)
+                    boost = qMax(boost, 2.0);
+                else if (plain.size() >= 4 && words.contains(plain))
+                    boost = qMax(boost, 1.4);
+            }
+            if (!quick && queryTerms.size() >= 2)
+                boost *= 1.0 + 0.5 * proximity(linesFor(*ref.path), ref.entry->section.start, ref.entry->section.end, queryTerms);
+            k.first *= boost;
+        }
+        std::stable_sort(byKeyword.begin(), byKeyword.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
         byKeyword.resize(qMin(byKeyword.size(), qsizetype(kRanked)));
     }
 
@@ -495,7 +605,7 @@ QVector<CodeIndex::Hit> CodeIndex::search(const QString &query, const QString &s
         if (withVector < refs.size() * 9 / 10)
             notes << QStringLiteral("meaning search covers %1 of %2 sections so far; the rest ranked by keywords").arg(withVector).arg(refs.size());
     } else if (quick || !embeddingsEnabled()) {
-        // keyword ranking only, by the caller's or the user's choice: nothing to say
+        // keyword ranking only (or Claude reranks it below), by the caller's or the user's choice: nothing to say
     } else if (apiKey().isEmpty()) {
         notes << QStringLiteral("keyword ranking only (no Gemini key for meaning search)");
     } else if (m_vectors.isEmpty() && notes.isEmpty()) {
@@ -518,10 +628,11 @@ QVector<CodeIndex::Hit> CodeIndex::search(const QString &query, const QString &s
         order.append({it.value(), it.key()});
     std::sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.first > b.first || (a.first == b.first && a.second < b.second); });
 
-    QVector<Hit> hits;
+    // Copied out first: the reranking request runs an event loop, during which a finished index job may replace the
+    // sections `refs` points into.
+    QVector<Hit> ranked;
+    ranked.reserve(order.size());
     for (const auto &o : std::as_const(order)) {
-        if (hits.size() >= max)
-            break;
         const Ref &ref = refs.at(o.second);
         Hit h;
         h.path = *ref.path;
@@ -530,8 +641,66 @@ QVector<CodeIndex::Hit> CodeIndex::search(const QString &query, const QString &s
         h.symbol = ref.entry->section.symbol;
         h.keyword = kw.contains(o.second);
         h.meaning = mn.contains(o.second);
-        hits.append(h);
+        ranked.append(h);
     }
+    refs.clear();
+
+    // Claude reranking: the best keyword matches (at most 3 per file, so more files get a say), each as its place and
+    // first lines, go to Haiku, which returns the relevant ones best first; they lead, the rest follow in keyword order.
+    if (!quick && meaningMode() == QLatin1String("rerank") && ranked.size() >= 2) {
+        if (claudeKey().isEmpty()) {
+            notes << QStringLiteral("keyword ranking only (no Claude key for reranking)");
+        } else if (m_rerankBlocked) {
+            notes << QStringLiteral("keyword ranking only (the Claude key was rejected)");
+        } else if (m_rerankPauseUntil > QDateTime::currentMSecsSinceEpoch()) {
+            notes << QStringLiteral("keyword ranking only (%1; trying again in two minutes)").arg(m_rerankError);
+        } else {
+            QVector<int> candidates; // positions in `ranked`
+            QStringList blocks;
+            QHash<QString, int> perFile;
+            for (int i = 0; i < ranked.size() && candidates.size() < kRerankCandidates; ++i) {
+                const Hit &h = ranked.at(i);
+                if (perFile.value(h.path) >= 3)
+                    continue;
+                ++perFile[h.path];
+                const QStringList lines = linesFor(h.path);
+                QString block = QStringLiteral("[%1] %2:%3-%4").arg(candidates.size() + 1).arg(h.path).arg(h.start).arg(h.end);
+                if (!h.symbol.isEmpty())
+                    block += QStringLiteral("  ") + h.symbol;
+                int shown = 0;
+                for (int l = h.start - 1; l < h.end && l < lines.size() && shown < kRerankLines; ++l) {
+                    const QString line = lines.at(l).trimmed();
+                    if (line.isEmpty())
+                        continue;
+                    block += QLatin1Char('\n') + agent::maskSecrets(line.left(160)); // per line: a pair must not reach across lines
+                    ++shown;
+                }
+                candidates.append(i);
+                blocks << block;
+            }
+            QVector<int> picked;
+            QString err;
+            if (!rerank(query, blocks, &picked, &err)) {
+                notes << QStringLiteral("Claude reranking unavailable (%1); keyword ranking only").arg(err);
+            } else if (picked.isEmpty()) {
+                notes << QStringLiteral("Claude judged none of the keyword matches relevant; try other words or search_text");
+            } else {
+                QVector<Hit> front;
+                QSet<int> taken;
+                for (int p : std::as_const(picked)) {
+                    front.append(ranked.at(candidates.at(p)));
+                    front.last().reranked = true;
+                    taken.insert(candidates.at(p));
+                }
+                for (int i = 0; i < ranked.size(); ++i)
+                    if (!taken.contains(i))
+                        front.append(ranked.at(i));
+                ranked = front;
+            }
+        }
+    }
+
+    const QVector<Hit> hits = ranked.mid(0, max);
     *note = notes.join(QStringLiteral("; "));
     return hits;
 }
@@ -552,8 +721,11 @@ CodeIndex::Status CodeIndex::status() const
             if (m_vectors.contains(e.key))
                 ++s.embedded;
     }
-    s.embeddingsOn = embeddingsEnabled();
+    s.mode = meaningMode();
+    s.embeddingsOn = s.mode == QLatin1String("embeddings");
     s.hasKey = !apiKey().isEmpty();
+    s.hasClaudeKey = !claudeKey().isEmpty();
+    s.rerankError = m_rerankError;
     s.paused = m_paused;
     s.embedding = m_reply != nullptr || (s.embeddingsOn && s.hasKey && !m_blocked && !m_paused && s.embedded < s.embedTotal && m_error.isEmpty());
     if (s.embedding && !m_reply && m_pumpTimer->isActive())
@@ -564,16 +736,24 @@ CodeIndex::Status CodeIndex::status() const
 
 // --- embeddings -----------------------------------------------------------------------------------------------------
 
-bool CodeIndex::embeddingsEnabled()
+QString CodeIndex::meaningMode()
 {
-    return SettingsManager::instance().codeEmbeddings();
+    return SettingsManager::instance().codeMeaning();
 }
 
-void CodeIndex::setEmbeddingsEnabled(bool on)
+bool CodeIndex::embeddingsEnabled()
 {
-    SettingsManager::instance().setCodeEmbeddings(on);
-    if (!on && m_reply)
+    return meaningMode() == QLatin1String("embeddings");
+}
+
+void CodeIndex::setMeaningMode(const QString &mode)
+{
+    SettingsManager::instance().setCodeMeaning(mode);
+    if (!embeddingsEnabled() && m_reply)
         m_reply->abort();
+    m_rerankError.clear();
+    m_rerankBlocked = false;
+    m_rerankPauseUntil = 0;
     m_error.clear();
     m_blocked = false;
     schedulePump(300);
@@ -627,11 +807,91 @@ bool CodeIndex::inEmbedScope(const QString &rel) const
 void CodeIndex::keyChanged()
 {
     m_blocked = false;
+    m_rerankBlocked = false;
+    m_rerankPauseUntil = 0;
+    m_rerankError.clear();
+    m_rerankCache.clear();
     m_error.clear();
     m_skip.clear();
     m_queryCache.clear();
     schedulePump(300);
     emit statusChanged();
+}
+
+QString CodeIndex::claudeKey() const
+{
+    return m_root.isEmpty() ? QString() : AiEnv::apiKey(AiEnv::Provider::Claude, m_root);
+}
+
+bool CodeIndex::rerank(const QString &query, const QStringList &blocks, QVector<int> *order, QString *error)
+{
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    hash.addData(query.simplified().toUtf8());
+    for (const QString &b : blocks)
+        hash.addData(b.toUtf8());
+    const QByteArray cacheKey = hash.result();
+    if (m_rerankCache.contains(cacheKey)) {
+        *order = m_rerankCache.value(cacheKey);
+        return true;
+    }
+    if (!m_claude)
+        m_claude = new ClaudeClient(this);
+    ClaudeClient::Request req;
+    req.apiKey = claudeKey();
+    req.model = QLatin1String(kRerankModel);
+    req.effort = QStringLiteral("low");
+    req.maxTokens = 2000;
+    req.system = QStringLiteral(
+        "You rank code search results for a coding assistant. You get a search question and numbered sections of a software "
+        "project (path, lines, declared name, first lines). Reply with only the numbers of the sections that help answer the "
+        "question, most relevant first, separated by commas, at most 12 of them. Reply with the single word none when none of "
+        "them helps. No other text.");
+    req.contents = QJsonArray{QJsonObject{
+        {"role", "user"},
+        {"parts", QJsonArray{QJsonObject{{"text", QStringLiteral("Question: %1\n\n%2").arg(query.simplified(), blocks.join(QStringLiteral("\n\n")))}}}}}};
+    ClaudeClient::Result result;
+    bool done = false;
+    QEventLoop loop;
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    connect(&timeout, &QTimer::timeout, m_claude, &ClaudeClient::cancel);
+    m_claude->generate(req, [&](const ClaudeClient::Result &r) {
+        result = r;
+        done = true;
+        loop.quit();
+    });
+    timeout.start(15000);
+    if (!done)
+        loop.exec();
+    timeout.stop();
+    if (!result.ok) {
+        if (result.httpStatus == 401 || result.httpStatus == 403)
+            m_rerankBlocked = true; // a key that does not work: wait for a new one
+        else
+            m_rerankPauseUntil = QDateTime::currentMSecsSinceEpoch() + 120000; // offline or overloaded: not on every search
+        *error = result.error == QLatin1String("Cancelled") ? QStringLiteral("no answer within 15 s") : result.error.section(QLatin1Char('\n'), 0, 0).left(160);
+        m_rerankError = tr("Claude reranking failed: %1").arg(*error);
+        emit statusChanged();
+        return false;
+    }
+    m_rerankError.clear();
+    m_rerankPauseUntil = 0;
+    order->clear();
+    static const QRegularExpression num(QStringLiteral("\\d+"));
+    QRegularExpressionMatchIterator it = num.globalMatch(result.text);
+    while (it.hasNext()) {
+        const int n = it.next().captured(0).toInt() - 1;
+        if (n >= 0 && n < blocks.size() && !order->contains(n))
+            order->append(n);
+    }
+    if (order->isEmpty() && !result.text.contains(QLatin1String("none"), Qt::CaseInsensitive)) {
+        *error = QStringLiteral("unexpected answer");
+        return false;
+    }
+    if (m_rerankCache.size() > 64)
+        m_rerankCache.clear();
+    m_rerankCache.insert(cacheKey, *order);
+    return true;
 }
 
 QString CodeIndex::apiKey() const

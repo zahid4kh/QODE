@@ -1169,14 +1169,17 @@ void SettingsManager::setAiShell(const QString &id)
     m_settings.setValue(QStringLiteral("ai/shell"), id);
 }
 
-bool SettingsManager::codeEmbeddings() const
+QString SettingsManager::codeMeaning() const
 {
-    return m_settings.value(QStringLiteral("ai/codeEmbeddings"), true).toBool();
+    const QString mode = m_settings.value(QStringLiteral("ai/codeMeaning")).toString();
+    if (mode == QLatin1String("embeddings") || mode == QLatin1String("rerank") || mode == QLatin1String("off"))
+        return mode;
+    return m_settings.value(QStringLiteral("ai/codeEmbeddings"), true).toBool() ? QStringLiteral("embeddings") : QStringLiteral("off");
 }
 
-void SettingsManager::setCodeEmbeddings(bool on)
+void SettingsManager::setCodeMeaning(const QString &mode)
 {
-    m_settings.setValue(QStringLiteral("ai/codeEmbeddings"), on);
+    m_settings.setValue(QStringLiteral("ai/codeMeaning"), mode);
 }
 
 QString SettingsManager::lastSeenVersion() const

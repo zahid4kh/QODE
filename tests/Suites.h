@@ -182,3 +182,14 @@ private slots:
     void jdkWithoutSourcesSaysWhatToInstall();
     void declarationFoundInJavaAndKotlin();
 };
+
+class TestWelcome : public QObject
+{
+    Q_OBJECT
+private slots:
+    void projectKinds();
+    void timeAgo();
+    void gitBranchAndChanges();
+    void machineToolParsing();
+    void pageShowsRecentProjects();
+};

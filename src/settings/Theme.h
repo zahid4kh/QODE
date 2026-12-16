@@ -51,6 +51,14 @@ struct Theme {
 
     QColor gitColor(GitKind kind) const;
     QColor onAccent() const { return dark ? window : QColor(Qt::white); } // text on accent-filled buttons
+    // A surface `amount` (0..1) above the editor background: towards editorFg in dark themes, towards white in light
+    // ones (the welcome page's cards and chips). blend(a, b, t) is the colour t of the way from a to b.
+    QColor raised(qreal amount) const { return blend(editorBg, dark ? editorFg : QColor(Qt::white), amount); }
+    static QColor blend(const QColor &a, const QColor &b, qreal t)
+    {
+        return QColor::fromRgbF(float(a.redF() + (b.redF() - a.redF()) * t), float(a.greenF() + (b.greenF() - a.greenF()) * t),
+                                float(a.blueF() + (b.blueF() - a.blueF()) * t), float(a.alphaF() + (b.alphaF() - a.alphaF()) * t));
+    }
     // Claude Code's brand colour: its top bar button and send button keep it in every theme, unlike brandClaude.
     static QColor claudeCode() { return QColor(0xd9, 0x77, 0x57); }
     QString styleSheet() const;

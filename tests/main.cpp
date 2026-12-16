@@ -35,6 +35,7 @@ int main(int argc, char *argv[])
     run(TestGhostText());
     run(TestInlineEdit());
     run(TestSelection());
+    run(TestWelcome());
     run(TestLsp());
     run(TestMeaningSearch());
     run(TestMcp());

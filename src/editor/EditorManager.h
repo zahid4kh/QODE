@@ -12,6 +12,7 @@
 class CodeEditor;
 class Document;
 class WelcomePage;
+struct MachineTool;
 class FindBar;
 class QFileSystemWatcher;
 class QSplitter;
@@ -77,6 +78,7 @@ public:
     void setProjectRoot(const QString &root); // breadcrumbs show paths relative to it
     void setRecentProjects(const QStringList &paths); // listed on the welcome page
     void setChatSetup(bool show, bool claudeCode);    // the welcome page's "Set up QODE chat" card
+    void setMachineTools(const QList<MachineTool> &tools); // the welcome page's "Your machine"
 
     void nextTab();
     void previousTab();
@@ -112,6 +114,8 @@ signals:
     void clearRecentProjectsRequested();
     void chatKeyRequested(bool claude);
     void claudeCodeRequested();
+    void toolSetupRequested(const QString &id); // welcome page, "Your machine": a MachineTool id
+    void welcomeShown();
     void chatSetupDismissed();
 
 protected:

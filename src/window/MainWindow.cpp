@@ -30,6 +30,7 @@
 #include "jvm/GradleProperties.h"
 #include "jvm/JvmNewFile.h"
 #include "jvm/JvmTools.h"
+#include "app/MachineTools.h"
 #include "ktor/KtorBar.h"
 #include "lsp/JarSource.h"
 #include "lsp/LspManager.h"
@@ -70,6 +71,7 @@
 #include <QCloseEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDesktopServices>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QFileInfo>
@@ -397,6 +399,14 @@ MainWindow::MainWindow(QWidget *parent)
         setAgentVisible(true);
     });
     connect(m_editors, &EditorManager::chatSetupDismissed, this, [] { SettingsManager::instance().setChatSetupDismissed(true); });
+    connect(m_editors, &EditorManager::welcomeShown, this, [this] {
+        if (!m_machineTools) {
+            m_machineTools = new MachineTools(this);
+            connect(m_machineTools, &MachineTools::ready, m_editors, &EditorManager::setMachineTools);
+        }
+        m_machineTools->refresh();
+    });
+    connect(m_editors, &EditorManager::toolSetupRequested, this, &MainWindow::setupMachineTool);
     updateChatSetup();
     connect(&SettingsManager::instance(), &SettingsManager::recentProjectsChanged, this, &MainWindow::refreshRecentProjects);
     refreshRecentProjects();
@@ -939,6 +949,30 @@ void MainWindow::updateChatSetup()
     const QString root = m_projects->root();
     const bool noKey = AiEnv::apiKey(AiEnv::Provider::Gemini, root).isEmpty() && AiEnv::apiKey(AiEnv::Provider::Claude, root).isEmpty();
     m_editors->setChatSetup(noKey && !SettingsManager::instance().chatSetupDismissed(), !claudecode::executable().isEmpty());
+}
+
+void MainWindow::setupMachineTool(const QString &id)
+{
+    if (id == QLatin1String("jdk")) {
+        showJdkManager();
+    } else if (id == QLatin1String("android")) {
+        showAndroidSdk();
+    } else if (id == QLatin1String("claude")) {
+        m_ai->setPage(AiHub::Page::ClaudeCode); // its page checks the install and offers it
+        setAgentVisible(true);
+    } else {
+        static const QHash<QString, QString> sites = {
+            {QStringLiteral("python"), QStringLiteral("https://www.python.org/downloads/")},
+            {QStringLiteral("node"), QStringLiteral("https://nodejs.org/en/download")},
+            {QStringLiteral("git"), QStringLiteral("https://git-scm.com/downloads")},
+            {QStringLiteral("rust"), QStringLiteral("https://rustup.rs/")},
+        };
+        if (sites.contains(id))
+            QDesktopServices::openUrl(QUrl(sites.value(id)));
+        return;
+    }
+    if (m_machineTools)
+        QTimer::singleShot(0, this, [this] { m_machineTools->refresh(true); });
 }
 
 void MainWindow::openRecentProject(const QString &path)

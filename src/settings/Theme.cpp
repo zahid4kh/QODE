@@ -546,6 +546,7 @@ QLabel#emptyTitle { color: %9; font-size: 22pt; font-weight: bold; }
 QLabel#emptyText { color: %7; }
 QFrame#welcomeSetup { background: %5; border: 1px solid %3; border-radius: 10px; }
 QFrame#welcomeSetup QLabel { background: transparent; }
+QFrame#welcomeSetup QPushButton { border-radius: 8px; padding: 5px 14px; }
 QTabWidget::pane { border: none; }
 QTabBar { background: %1; qproperty-drawBase: 0; }
 QTabBar::tab { background: %1; color: %7; padding: 5px 10px; border: none; border-right: 1px solid %3; min-width: 60px; }

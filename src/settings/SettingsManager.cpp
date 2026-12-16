@@ -1109,11 +1109,16 @@ void SettingsManager::setScopedValue(const QString &globalKey, const QString &pr
 
 QString SettingsManager::projectFilePath() const
 {
-    if (m_projectRoot.isEmpty())
+    return projectFileFor(m_projectRoot);
+}
+
+QString SettingsManager::projectFileFor(const QString &root)
+{
+    if (root.isEmpty())
         return {};
-    QString name = QFileInfo(m_projectRoot).fileName();
+    QString name = QFileInfo(root).fileName();
     name.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]")), QStringLiteral("_"));
-    const QString hash = QString::fromLatin1(QCryptographicHash::hash(m_projectRoot.toUtf8(), QCryptographicHash::Sha1).toHex().left(8));
+    const QString hash = QString::fromLatin1(QCryptographicHash::hash(root.toUtf8(), QCryptographicHash::Sha1).toHex().left(8));
     const QString dir = AppPaths::config(QStringLiteral("projects"));
     return dir + QLatin1Char('/') + name + QLatin1Char('-') + hash + QStringLiteral(".json");
 }

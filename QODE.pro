@@ -64,6 +64,7 @@ SOURCES += \
     src/webdev/WebPreview.cpp \
     src/main.cpp \
     src/app/Application.cpp \
+    src/app/MachineTools.cpp \
     src/app/DesktopNotify.cpp \
     src/app/QodeFiles.cpp \
     src/app/InstanceRegistry.cpp \
@@ -443,6 +444,7 @@ HEADERS += \
     src/webdev/EnvDialog.h \
     src/webdev/WebPreview.h \
     src/app/Application.h \
+    src/app/MachineTools.h \
     src/platform/AppPaths.h \
     src/platform/Platform.h \
     src/platform/ProcessTree.h \

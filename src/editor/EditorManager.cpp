@@ -178,6 +178,8 @@ EditorManager::EditorManager(QWidget *parent)
     connect(m_welcome, &WelcomePage::chatKeyRequested, this, &EditorManager::chatKeyRequested);
     connect(m_welcome, &WelcomePage::claudeCodeRequested, this, &EditorManager::claudeCodeRequested);
     connect(m_welcome, &WelcomePage::chatSetupDismissed, this, &EditorManager::chatSetupDismissed);
+    connect(m_welcome, &WelcomePage::toolSetupRequested, this, &EditorManager::toolSetupRequested);
+    connect(m_welcome, &WelcomePage::shown, this, &EditorManager::welcomeShown);
 
     m_stack = new QStackedWidget(this);
     m_stack->addWidget(m_welcome);
@@ -622,6 +624,11 @@ void EditorManager::setRecentProjects(const QStringList &paths)
 void EditorManager::setChatSetup(bool show, bool claudeCode)
 {
     m_welcome->setChatSetup(show, claudeCode);
+}
+
+void EditorManager::setMachineTools(const QList<MachineTool> &tools)
+{
+    m_welcome->setMachineTools(tools);
 }
 
 void EditorManager::setProjectRoot(const QString &root)

@@ -164,6 +164,7 @@ public:
     // project open these accessors work on a throwaway in-memory copy that is never saved.
     void setProject(const QString &root); // empty = no project
     QString projectFilePath() const;
+    static QString projectFileFor(const QString &root); // that file for any project root (the welcome page reads it)
     // Folder next to the project's JSON file for bigger per-project data (AI chat sessions); empty without a project.
     QString projectDataDir() const;
 

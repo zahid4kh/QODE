@@ -37,6 +37,7 @@ SOURCES += \
     $$PWD/TestGhostText.cpp \
     $$PWD/TestInlineEdit.cpp \
     $$PWD/TestSelection.cpp \
+    $$PWD/TestWelcome.cpp \
     $$PWD/TestLsp.cpp \
     $$PWD/TestMeaningSearch.cpp \
     $$PWD/TestMcp.cpp \

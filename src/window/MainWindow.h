@@ -24,6 +24,7 @@
 #include <QDialog> // QPointer<QDialog> m_androidSdkDialog needs the full type (Qt 6.4)
 
 class CodeEditor;
+class MachineTools;
 class GhostText;
 class DevServer;
 class DevServerBar;
@@ -298,6 +299,7 @@ private:
     QList<QPair<QString, std::function<void()>>> localCodeActions(Document *doc, CodeEditor *editor);
     void showDependencies(bool updates);
     void showJdkManager();
+    void setupMachineTool(const QString &id); // the welcome page's "Your machine" chips
     QString jdkStartupCommand(const QString &shell) const;
     void updateJvmStatus();
     // The Kotlin / Java server cannot import the Gradle build (no installed JDK runs its Gradle, or its toolchain is
@@ -615,6 +617,7 @@ private:
     AndroidBar *m_androidBar = nullptr;
     QAction *m_androidBarAct = nullptr;
     AndroidDevices *m_androidDevices = nullptr;
+    MachineTools *m_machineTools = nullptr; // created when the welcome page is first shown
     AndroidAppDebug *m_androidDebug = nullptr;
     bool m_androidSession = false; // the DebugSession running is the one attached through m_androidDebug
     qint64 m_androidBuildSince = 0; // an assemble / bundle started then: its output is announced when the build ends

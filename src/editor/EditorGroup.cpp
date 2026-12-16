@@ -4,12 +4,15 @@
 #include "settings/Theme.h"
 
 #include <QContextMenuEvent>
+#include <QCursor>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
+#include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -34,8 +37,27 @@ protected:
         m_pressed = e->button() == Qt::LeftButton ? tabAt(e->position().toPoint()) : -1;
         QTabBar::mousePressEvent(e);
     }
+    bool event(QEvent *e) override
+    {
+        // Qt repaints only the tabs whose hover state changed; the dividers beside them change too.
+        if (e->type() == QEvent::HoverMove || e->type() == QEvent::HoverLeave || e->type() == QEvent::HoverEnter) {
+            const int hovered = tabAt(mapFromGlobal(QCursor::pos()));
+            if (hovered != m_hovered || e->type() != QEvent::HoverMove) {
+                m_hovered = hovered;
+                update();
+            }
+        }
+        return QTabBar::event(e);
+    }
+    void paintEvent(QPaintEvent *e) override
+    {
+        paintTabShapes();
+        QTabBar::paintEvent(e); // labels, icons; the style sheet leaves #editorTabs' tab backgrounds transparent
+    }
     void mouseMoveEvent(QMouseEvent *e) override
     {
+        if (m_pressed >= 0)
+            update(); // the selected shape follows the dragged tab
         if (m_pressed >= 0 && (e->buttons() & Qt::LeftButton)) {
             const QPoint p = e->position().toPoint();
             if (!rect().adjusted(-40, -12, 40, 12).contains(p)) {
@@ -63,7 +85,90 @@ protected:
     }
 
 private:
+    // Qt draws a tab being dragged as a pixmap in a plain QWidget child (QMovableTabWidget, no Q_OBJECT)
+    // laid over the bar; its pixmap is transparent apart from the label, so the shape is painted under it.
+    QWidget *movingTab() const
+    {
+        for (QObject *o : children()) {
+            auto *w = qobject_cast<QWidget *>(o);
+            if (w && w->isVisible() && w->metaObject() == &QWidget::staticMetaObject)
+                return w;
+        }
+        return nullptr;
+    }
+
+    void paintTabShapes()
+    {
+        const Theme t = Theme::byName(SettingsManager::instance().theme());
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const int current = currentIndex();
+        const QWidget *moving = movingTab();
+        const int hovered = moving || !underMouse() ? -1 : tabAt(mapFromGlobal(QCursor::pos()));
+
+        // Short dividers between unselected tabs, left out beside the selected and the hovered one.
+        QColor divider = t.textMuted;
+        divider.setAlpha(t.dark ? 70 : 90);
+        for (int i = 0; i + 1 < count(); ++i) {
+            if (i == current || i + 1 == current || i == hovered || i + 1 == hovered)
+                continue;
+            const QRect r = tabRect(i);
+            const qreal x = r.right() + 0.5;
+            const qreal h = r.height() * 0.4;
+            const qreal mid = r.top() + 2 + r.height() / 2.0;
+            p.setPen(QPen(divider, 1));
+            p.drawLine(QPointF(x, mid - h / 2), QPointF(x, mid + h / 2));
+        }
+        p.setPen(Qt::NoPen);
+
+        if (hovered >= 0 && hovered != current) {
+            const QRectF r = QRectF(tabRect(hovered)).adjusted(3, 6, -3, -3);
+            p.setBrush(t.currentLine);
+            p.drawRoundedRect(r, 7, 7);
+        }
+
+        if (current < 0)
+            return;
+        QRectF r = tabRect(current);
+        if (moving) {
+            const int overlap = style()->pixelMetric(QStyle::PM_TabBarTabOverlap, nullptr, this);
+            r = QRectF(moving->geometry()).adjusted(overlap, 0, -overlap, 0);
+        }
+        p.setBrush(t.editorBg);
+        p.drawPath(tabShape(r, height()));
+    }
+
+public:
+    // The selected tab: rounded top corners, and bottom corners that curve outwards into the editor below,
+    // so the tab and the page read as one surface. No flare where the tab meets the bar's left edge.
+    static QPainterPath tabShape(const QRectF &tab, qreal barHeight)
+    {
+        const qreal r = 8;     // top corners
+        const qreal f = 6;     // bottom flares
+        const qreal top = tab.top() + 4;
+        const qreal bottom = barHeight;
+        const qreal left = tab.left();
+        const qreal right = tab.right();
+        QPainterPath path;
+        if (left - f >= 0) {
+            path.moveTo(left - f, bottom);
+            path.arcTo(QRectF(left - 2 * f, bottom - 2 * f, 2 * f, 2 * f), 270, 90);
+        } else {
+            path.moveTo(left, bottom);
+        }
+        path.lineTo(left, top + r);
+        path.arcTo(QRectF(left, top, 2 * r, 2 * r), 180, -90);
+        path.lineTo(right - r, top);
+        path.arcTo(QRectF(right - 2 * r, top, 2 * r, 2 * r), 90, -90);
+        path.lineTo(right, bottom - f);
+        path.arcTo(QRectF(right, bottom - 2 * f, 2 * f, 2 * f), 180, 90);
+        path.closeSubpath();
+        return path;
+    }
+
+private:
     int m_pressed = -1;
+    int m_hovered = -1;
 };
 
 class GroupTabs : public QTabWidget
@@ -190,6 +295,7 @@ EditorGroup::EditorGroup(QWidget *parent)
     : QWidget(parent)
 {
     auto *bar = new GroupTabBar;
+    bar->setObjectName(QStringLiteral("editorTabs")); // its shapes are painted by GroupTabBar (Theme.cpp)
     m_tabs = new GroupTabs(bar, this);
     m_tabs->setDocumentMode(true);
     m_tabs->setTabsClosable(true);

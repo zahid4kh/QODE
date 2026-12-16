@@ -551,6 +551,9 @@ QTabBar { background: %1; qproperty-drawBase: 0; }
 QTabBar::tab { background: %1; color: %7; padding: 5px 10px; border: none; border-right: 1px solid %3; min-width: 60px; }
 QTabBar::tab:selected { background: %8; color: %2; border-top: 2px solid %9; }
 QTabBar::tab:hover:!selected { background: %4; }
+QTabBar#editorTabs { background: %15; }
+QTabBar#editorTabs::tab, QTabBar#editorTabs::tab:selected, QTabBar#editorTabs::tab:hover { background: transparent; border: none; padding: 7px 14px 3px 14px; }
+QTabBar#editorTabs::tab:selected, QTabBar#editorTabs::tab:hover { color: %2; }
 QTabBar#terminalTabs { background: transparent; }
 QTabBar#terminalTabs::tab { background: transparent; color: %7; padding: 3px 8px; margin: 4px 2px 4px 0; border: 1px solid transparent; border-radius: 6px; min-width: 0; }
 QTabBar#terminalTabs::tab:selected { background: %8; color: %2; border: 1px solid %3; }

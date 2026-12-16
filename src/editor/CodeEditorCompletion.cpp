@@ -392,6 +392,8 @@ void CodeEditor::showCompletions(const QVector<LspCompletionItem> &listed, bool 
         hideCompletion();
         return;
     }
+    // The list takes Tab now: a suggested next line still drawn behind it would look as if Tab took that.
+    clearGhostText();
     QTextCursor anchor(document());
     anchor.setPosition(m_completionAnchor);
     const QRect r = cursorRect(anchor);

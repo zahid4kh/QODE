@@ -115,16 +115,16 @@ private:
             const QRect r = tabRect(i);
             const qreal x = r.right() + 0.5;
             const qreal h = r.height() * 0.4;
-            const qreal mid = r.top() + 2 + r.height() / 2.0;
+            const qreal mid = r.top() + r.height() / 2.0;
             p.setPen(QPen(divider, 1));
             p.drawLine(QPointF(x, mid - h / 2), QPointF(x, mid + h / 2));
         }
         p.setPen(Qt::NoPen);
 
         if (hovered >= 0 && hovered != current) {
-            const QRectF r = QRectF(tabRect(hovered)).adjusted(3, 6, -3, -3);
+            const QRectF r = QRectF(tabRect(hovered)).adjusted(4, 5, -4, -5);
             p.setBrush(t.currentLine);
-            p.drawRoundedRect(r, 7, 7);
+            p.drawRoundedRect(r, 8, 8);
         }
 
         if (current < 0)
@@ -145,7 +145,7 @@ public:
     {
         const qreal r = 8;     // top corners
         const qreal f = 6;     // bottom flares
-        const qreal top = tab.top() + 4;
+        const qreal top = tab.top() + 5; // level with the hover pill
         const qreal bottom = barHeight;
         const qreal left = tab.left();
         const qreal right = tab.right();

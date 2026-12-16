@@ -532,6 +532,7 @@ void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent *event)
 
 CodeEditor::~CodeEditor()
 {
+    emit closing();
     // The document (and its highlighter) may outlive the editor: the highlighter must not call back into it.
     if (auto *hl = document() ? document()->findChild<SyntaxHighlighter *>() : nullptr)
         hl->setGapProvider({});

@@ -160,6 +160,7 @@ InlineEdit::InlineEdit(CodeEditor *editor, Document *doc, const QString &project
     connect(editor->verticalScrollBar(), &QScrollBar::valueChanged, this, &InlineEdit::reposition);
     connect(editor->horizontalScrollBar(), &QScrollBar::valueChanged, this, &InlineEdit::reposition);
     editor->installEventFilter(this);
+    connect(editor, &CodeEditor::closing, this, &InlineEdit::editorClosing);
     setState(State::Idle);
     takeSnapshot();
     updateMarks();
@@ -831,8 +832,27 @@ void InlineEdit::close(bool restoreTrigger)
     releaseEditor();
     if (ed) {
         ed->setInlineMarks({});
-        ed->setFocus();
+        if (!m_editorClosing)
+            ed->setFocus();
     }
+    hide();
+    deleteLater();
+}
+
+// The tab closed with the box open. The box is a child of the editor and is only deleted after the CodeEditor part is
+// gone, so it must not touch the editor after this: a proposal is taken out of the text now (as Reject does; the document
+// may live on in another split), and the box forgets the editor.
+void InlineEdit::editorClosing()
+{
+    m_editorClosing = true;
+    m_client->disconnect(this);
+    m_client->cancel();
+    if (m_hasProposal)
+        reject();
+    releaseEditor();
+    if (m_editor)
+        m_editor->setInlineMarks({});
+    m_editor = nullptr;
     hide();
     deleteLater();
 }

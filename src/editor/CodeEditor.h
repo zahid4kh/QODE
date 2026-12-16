@@ -361,6 +361,9 @@ signals:
     // the two characters were, so closing the box without asking can put them back.
     void inlineAskRequested(int position);
     void cursorsChanged(); // carets were added or removed
+    // Sent first thing in the destructor, while the editor is still whole: child widgets that hold on to it (the inline
+    // edit box) let go here, since they are only deleted after the CodeEditor part is gone.
+    void closing();
     // Ctrl+click on a path (absolute) or a file:// link; line / column are 0-based, -1 when the link names none.
     void fileLinkRequested(const QString &path, int line, int column);
     void codeLensResolveRequested(int generation, int index); // an unresolved lens came on screen

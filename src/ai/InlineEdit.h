@@ -73,6 +73,7 @@ private:
     void escape();
     void close(bool restoreTrigger);
     void releaseEditor();
+    void editorClosing();
 
     QPointer<CodeEditor> m_editor;
     QPointer<Document> m_doc;
@@ -90,6 +91,7 @@ private:
     bool m_asked = false;
     bool m_wasReadOnly = false;
     bool m_locked = false;    // editor read-only and saving refused by us
+    bool m_editorClosing = false; // the editor is being destroyed: never touch it again
     bool m_insertMode = false;
 
     State m_state = State::Idle;

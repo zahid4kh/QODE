@@ -33,7 +33,7 @@ protected:
     void mousePressEvent(QMouseEvent *e) override
     {
         m_pressed = e->button() == Qt::LeftButton ? tabAt(e->position().toPoint()) : -1;
-        QTabBar::mousePressEvent(e);
+        WaveTabBar::mousePressEvent(e);
     }
     void mouseMoveEvent(QMouseEvent *e) override
     {

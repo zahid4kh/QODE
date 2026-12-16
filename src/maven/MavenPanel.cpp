@@ -6,6 +6,7 @@
 #include "settings/Icons.h"
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
+#include "window/WaveTabBar.h"
 #include "filesystem/FileManager.h"
 #include "window/ElidedLabel.h"
 
@@ -170,16 +171,14 @@ MavenPanel::MavenPanel(QWidget *parent)
     ml->addWidget(moduleLabel);
     ml->addWidget(m_moduleCombo, 1);
 
-    m_tabs = new QTabBar(this);
-    m_tabs->setDrawBase(false);
+    m_tabs = new WaveTabBar(this);
     m_tabs->setExpanding(false);
     m_tabs->addTab(tr("Lifecycle"));
     m_tabs->addTab(tr("Plugins"));
     m_tabs->addTab(tr("Dependencies"));
     auto *tabRow = new QHBoxLayout;
-    tabRow->setContentsMargins(8, 6, 8, 0);
-    tabRow->addWidget(m_tabs);
-    tabRow->addStretch(1);
+    tabRow->setContentsMargins(0, 4, 0, 0);
+    tabRow->addWidget(m_tabs, 1); // the full width: the darker strip the selected tab rises from
 
     m_filter = new QLineEdit(this);
     m_filter->setPlaceholderText(tr("Filter"));

@@ -551,11 +551,12 @@ QTabBar { background: %1; qproperty-drawBase: 0; }
 QTabBar::tab { background: %1; color: %7; padding: 5px 10px; border: none; border-right: 1px solid %3; min-width: 60px; }
 QTabBar::tab:selected { background: %8; color: %2; border-top: 2px solid %9; }
 QTabBar::tab:hover:!selected { background: %4; }
-QTabBar#editorTabs { background: %15; }
-QTabBar#editorTabs::tab, QTabBar#editorTabs::tab:selected, QTabBar#editorTabs::tab:hover { background: transparent; border: none; padding: 9px 10px 9px 16px; }
-QTabBar#editorTabs::tab:selected, QTabBar#editorTabs::tab:hover { color: %2; }
-QTabBar#editorTabs CloseButton { min-width: 28px; max-width: 28px; min-height: 20px; max-height: 20px; }
-QTabBar#editorTabs::close-button { margin: 0 8px 0 0; padding: 3px; border-radius: 6px; }
+WaveTabBar { background: %15; }
+WaveTabBar::tab, WaveTabBar::tab:selected, WaveTabBar::tab:hover, WaveTabBar::tab:hover:!selected { background: transparent; border: none; padding: 9px 16px; }
+WaveTabBar#editorTabs::tab { padding: 9px 10px 9px 16px; }
+WaveTabBar::tab:selected, WaveTabBar::tab:hover { color: %2; }
+WaveTabBar CloseButton { min-width: 28px; max-width: 28px; min-height: 20px; max-height: 20px; }
+WaveTabBar::close-button { margin: 0 8px 0 0; padding: 3px; border-radius: 6px; }
 QTabBar#terminalTabs { background: transparent; }
 QTabBar#terminalTabs::tab { background: transparent; color: %7; padding: 3px 8px; margin: 4px 2px 4px 0; border: 1px solid transparent; border-radius: 6px; min-width: 0; }
 QTabBar#terminalTabs::tab:selected { background: %8; color: %2; border: 1px solid %3; }

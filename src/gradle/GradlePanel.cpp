@@ -33,6 +33,7 @@
 #include "settings/Icons.h"
 #include "settings/SettingsManager.h"
 #include "settings/Theme.h"
+#include "window/WaveTabBar.h"
 #include "filesystem/FileManager.h"
 #include "window/ElidedLabel.h"
 
@@ -199,8 +200,7 @@ GradlePanel::GradlePanel(QWidget *parent)
     m_pages = new QStackedWidget(this);
     m_pages->addWidget(tasksPage);
     m_pages->addWidget(m_buildView);
-    m_tabs = new QTabBar(this);
-    m_tabs->setDrawBase(false);
+    m_tabs = new WaveTabBar(this);
     m_tabs->setExpanding(false);
     m_tabs->addTab(tr("Tasks"));
     m_tabs->addTab(tr("Build"));
@@ -210,9 +210,8 @@ GradlePanel::GradlePanel(QWidget *parent)
             m_buildView->refresh();
     });
     auto *tabRow = new QHBoxLayout;
-    tabRow->setContentsMargins(8, 4, 8, 0);
-    tabRow->addWidget(m_tabs);
-    tabRow->addStretch(1);
+    tabRow->setContentsMargins(0, 4, 0, 0);
+    tabRow->addWidget(m_tabs, 1); // the full width: the darker strip the selected tab rises from
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);

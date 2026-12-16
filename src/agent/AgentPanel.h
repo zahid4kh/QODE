@@ -15,6 +15,7 @@
 #include <QWidget>
 
 class AiInput;
+class QodeTest; // tests/: reaches into the chat
 class AiQuote;
 class QEventLoop;
 class QHBoxLayout;
@@ -56,6 +57,7 @@ class AgentTurnView;
 class AgentPanel : public QWidget
 {
     Q_OBJECT
+    friend class ::QodeTest;
 public:
     explicit AgentPanel(QWidget *parent = nullptr);
 

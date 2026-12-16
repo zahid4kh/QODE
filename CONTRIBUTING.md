@@ -30,11 +30,12 @@ The packaging scripts (`scripts/build-*.sh`, `scripts\win\build-installer.ps1`) 
 
 ## Checking a change
 
-There is no test suite yet. Before you open a pull request:
+Before you open a pull request:
 
 1. `scripts/compile.sh` builds cleanly, **with no new warnings**.
-2. The code still builds with **Qt 6.4**, the oldest supported version (Ubuntu 24.04's): `QODE_QMAKE=/usr/bin/qmake6 scripts/compile.sh`. Don't use Qt APIs newer than 6.4, and include the headers you use directly (6.11 pulls in more indirectly).
-3. You tried the feature in a running QODE, on a real project.
+2. `scripts/test.sh` passes (headless QtTest suites in `tests/`, no API key or money needed; `QODE_SUITE=Name` runs one area). See [dev-docs/testing.md](dev-docs/testing.md).
+3. The code still builds with **Qt 6.4**, the oldest supported version (Ubuntu 24.04's): `QODE_QMAKE=/usr/bin/qmake6 scripts/compile.sh`. Don't use Qt APIs newer than 6.4, and include the headers you use directly (6.11 pulls in more indirectly).
+4. You tried the feature in a running QODE, on a real project.
 
 If you can only test on one OS, say which one in the pull request.
 

@@ -13,7 +13,7 @@ kv "qmake" "$QMAKE"
 qt_prepare_build_dir build
 cd build
 "$QMAKE" ../QODE.pro CONFIG+=release "$@"
-make -j"$(nproc)"
+make -j"${QODE_JOBS:-$(nproc)}" # QODE_JOBS=4: fewer parallel jobs
 if grep -q QODE_HAS_WEBENGINE Makefile; then web="yes (Qt WebEngine)"; else web="no"; fi
 echo
 ok "Built $(pwd)/qode"

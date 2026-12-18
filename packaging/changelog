@@ -1,3 +1,20 @@
+qode (2.4.0) unstable; urgency=low
+
+  * QODE chat: Act / Plan / Ask modes, an explore helper for research, edit an earlier message or restore the project to before it, approvals as cards, command permissions, queued messages, image attachments, a context ring
+  * QODE chat: run_tests, @problems / @git / @terminal / @selection / @preview / @logcat mentions, move_path with reference updates, Reject / Restore per file, meaning search; edited files no longer open as tabs
+  * Fix with QODE on the debugger's exceptions, failed .http requests, failed Gradle builds, merge conflicts and Android crashes (with the log and screen that led to them)
+  * MCP servers over HTTP as well as local commands
+  * Debugger: breakpoint conditions, hit counts, logpoints and exception breakpoints; C / C++ / Rust with gdb or lldb-dap; Python with debugpy
+  * Python: a server bar for Django / Flask / FastAPI apps with preview and auto-reload
+  * Web: Web App (Next.js) template, route list in the preview, error overlay notices with Fix with QODE, failed requests in the console, missing env variables
+  * Android: emulator manager, Launch Activity or Deep Link, changes since the last good run, Compose Preview gallery for the whole module, Translate Missing in the strings table, Gradle Build Doctor
+  * Editor: rounded selection that eases into place, wave-shaped tabs, Suggest Next Lines as You Type (off by default), Kotlin Go to Definition on JDK classes
+  * Look: Dark is now walnut brown, Monochrome Light has a warm paper chat; the welcome page gets a Resume card and a Your machine strip; Help > What's New in QODE
+  * Kotlin server indexes kept in QODE's cache and old ones removed automatically; Delete Index... in QODE's Files
+  * Inline edit: diagnostics and related code sent with the request; closing a tab with the box open no longer crashes
+
+ -- zahid4kh <halilzahid@gmail.com>  Fri, 18 Dec 2026 02:07:41 +0100
+
 qode (2.3.0) unstable; urgency=low
 
   * Android app development: Android App (Compose) template, SDK setup, build variants, run on a phone or emulator with live reload, debugger, Logcat panel with crash and ANR notices
